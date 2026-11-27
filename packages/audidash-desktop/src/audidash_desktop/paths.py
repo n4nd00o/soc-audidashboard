@@ -16,12 +16,21 @@ def _bundled_dir() -> Path | None:
     return candidate if candidate.is_dir() else None
 
 
-def _repo_dir() -> Path | None:
-    """Nearest ``plugins/`` above this package (development checkout)."""
-    for parent in Path(__file__).resolve().parents:
-        candidate = parent / "plugins"
-        if candidate.is_dir():
-            return candidate
+def _is_repo_root(root: Path) -> bool:
+    return (
+        (root / "plugins").is_dir()
+        and (root / "packages" / "audidash-core").is_dir()
+        and (root / "pyproject.toml").is_file()
+    )
+
+
+def _repo_dir(start: Path | None = None) -> Path | None:
+    """``plugins/`` of the development checkout containing this package, never when frozen."""
+    if getattr(sys, "frozen", False):
+        return None
+    for parent in (start or Path(__file__)).resolve().parents:
+        if _is_repo_root(parent):
+            return parent / "plugins"
     return None
 
 

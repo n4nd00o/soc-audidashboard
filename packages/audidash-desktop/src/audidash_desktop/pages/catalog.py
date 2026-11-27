@@ -11,7 +11,6 @@ from audidash_core.catalog import CatalogEntry, Trust, load_catalog, packaged_pu
 from audidash_core.cli_format import (
     clean_line,
     has_invisible_chars,
-    read_sources,
     render_source,
 )
 from audidash_core.client.config import default_config_dir
@@ -53,6 +52,9 @@ TROJAN_BANNER = (
     "(exibidos escapados como \\uXXXX); o código pode se comportar de forma diferente "
     "do que parece (CVE-2021-42574)."
 )
+STALE_HINT = "Lista de plugins verificados desatualizada — sincronize na aba Conta"
+TRUNCATED_MARK = "[arquivo truncado na visualização]"
+MAX_DISPLAY_BYTES = 512 * 1024
 INTEGRITY_BANNER = "Atenção: arquivos diferentes do manifesto — o plugin não será executado."
 
 _BANNER_STYLE = (
@@ -120,6 +122,8 @@ class CatalogPage(QWidget):
         self.choose_button = QPushButton("Escolher diretório de plugins…")
         self.choose_button.clicked.connect(self._choose_dir)
         self.empty_label = _plain_label(EMPTY_TEXT)
+        self.stale_label = _plain_label(STALE_HINT)
+        self.stale_label.hide()
 
         header = QHBoxLayout()
         header.addWidget(title)
@@ -166,6 +170,7 @@ class CatalogPage(QWidget):
         layout.addLayout(header)
         layout.addWidget(self.dir_label)
         layout.addWidget(self.empty_label)
+        layout.addWidget(self.stale_label)
         layout.addWidget(self.content, 1)
         self._style_banners()
 
@@ -197,13 +202,15 @@ class CatalogPage(QWidget):
         self.empty_label.setVisible(not has_dir)
         self.content.setVisible(has_dir)
         self.dir_label.setVisible(has_dir)
+        self.stale_label.hide()
         self.table.setRowCount(0)
         self._entries = []
         self._clear_details()
         if directory is None:
             return
         self.dir_label.setText(f"Diretório de plugins: {directory}")
-        verified, _stale = cached_verified(default_config_dir())
+        verified, stale = cached_verified(default_config_dir())
+        self.stale_label.setVisible(stale)
         self._entries = load_catalog(directory, self._key(), verified)
         self.table.setRowCount(len(self._entries))
         for row, entry in enumerate(self._entries):
@@ -264,12 +271,34 @@ class CatalogPage(QWidget):
     def _show_source(self, entry: CatalogEntry) -> None:
         self.code_view.set_language(entry.manifest.runtime.value, self._tokens)
         try:
-            files = read_sources(entry)
+            files, truncated = _read_for_display(entry)
         except OSError as exc:
             self.code_view.setPlainText(clean_line(f"Não foi possível ler o código: {exc}"))
             self.integrity_banner.show()
             self.trojan_banner.hide()
             return
-        self.integrity_banner.setVisible(not matches_hashes(entry.manifest, files))
+        # Oversize files cannot be fully reviewed, so they count as not matching.
+        self.integrity_banner.setVisible(
+            bool(truncated) or not matches_hashes(entry.manifest, files)
+        )
         self.trojan_banner.setVisible(has_invisible_chars(files))
-        self.code_view.setPlainText(render_source(files))
+        parts = []
+        for rel, data in files.items():
+            parts.append(render_source({rel: data}))
+            if rel in truncated:
+                parts.append(TRUNCATED_MARK)
+        self.code_view.setPlainText(chr(10).join(parts))
+
+
+def _read_for_display(entry: CatalogEntry) -> tuple[dict[str, bytes], set[str]]:
+    """Manifest-listed files, each capped at MAX_DISPLAY_BYTES; returns (files, truncated)."""
+    files: dict[str, bytes] = {}
+    truncated: set[str] = set()
+    for rel in sorted(entry.manifest.files):
+        with (entry.path / rel).open("rb") as handle:
+            data = handle.read(MAX_DISPLAY_BYTES + 1)
+        if len(data) > MAX_DISPLAY_BYTES:
+            data = data[:MAX_DISPLAY_BYTES]
+            truncated.add(rel)
+        files[rel] = data
+    return files, truncated
