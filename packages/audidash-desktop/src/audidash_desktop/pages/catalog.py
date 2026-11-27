@@ -1,22 +1,19 @@
 """Catálogo page: plugin list with trust badges, details and escaped source review.
 
-The catalog is loaded on the GUI thread: it is fast local IO and involves no network.
+The catalog (a shared ``CatalogModel``) is loaded on the GUI thread: it is fast local IO and
+involves no network.
 Every plugin-derived string is rendered as plain text (never rich text).
 """
 
-import logging
 from pathlib import Path
 
-from audidash_core.catalog import CatalogEntry, Trust, load_catalog, packaged_public_key
+from audidash_core.catalog import CatalogEntry, Trust
 from audidash_core.cli_format import (
     clean_line,
     has_invisible_chars,
     render_source,
 )
-from audidash_core.client.config import default_config_dir
-from audidash_core.client.service import cached_verified
 from audidash_core.manifest import matches_hashes
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
@@ -34,11 +31,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from audidash_desktop.paths import PLUGINS_DIR_KEY, plugins_dir
+from audidash_desktop.catalog_model import CatalogModel
 from audidash_desktop.theme import ThemeMode, ThemeTokens
 from audidash_desktop.widgets.code_view import CodeView
-
-logger = logging.getLogger(__name__)
 
 HEADERS = ["ID", "Versão", "Confiança", "Runtime", "Alvos"]
 EMPTY_TEXT = "Nenhum diretório de plugins encontrado"
@@ -76,6 +71,15 @@ def _item(text: str) -> QTableWidgetItem:
     return item
 
 
+def badge_color(tokens: ThemeTokens, trust: Trust) -> str:
+    """Theme colour of a trust badge (always shown next to the PT-BR text label)."""
+    return {
+        Trust.official: tokens.band_low,
+        Trust.verified: tokens.accent,
+        Trust.community: tokens.band_moderate,
+    }[trust]
+
+
 def format_details(entry: CatalogEntry) -> str:
     """PT-BR plain-text summary of a manifest, including permissions and parameters."""
     m = entry.manifest
@@ -105,13 +109,19 @@ def format_details(entry: CatalogEntry) -> str:
 
 
 class CatalogPage(QWidget):
-    def __init__(self, settings: QSettings, mode: ThemeMode = "dark") -> None:
+    def __init__(
+        self, settings: QSettings, mode: ThemeMode = "dark", model: CatalogModel | None = None
+    ) -> None:
         super().__init__()
-        self._settings = settings
         self._tokens = ThemeTokens.for_mode(mode)
         self._entries: list[CatalogEntry] = []
         self._build_ui()
-        self.reload()
+        self.model = model if model is not None else CatalogModel(settings, self)
+        self.model.changed.connect(self._render)
+        if model is None:
+            self.model.reload()
+        else:
+            self._render()
 
     # ------------------------------------------------------------------ UI
 
@@ -188,16 +198,11 @@ class CatalogPage(QWidget):
 
     # ---------------------------------------------------------------- data
 
-    @staticmethod
-    def _key() -> Ed25519PublicKey | None:
-        try:
-            return packaged_public_key()
-        except (ValueError, OSError) as exc:
-            logger.warning("ignoring malformed packaged public key: %s", exc)
-            return None
-
     def reload(self) -> None:
-        directory = plugins_dir(self._settings)
+        self.model.reload()
+
+    def _render(self) -> None:
+        directory = self.model.directory
         has_dir = directory is not None
         self.empty_label.setVisible(not has_dir)
         self.content.setVisible(has_dir)
@@ -209,9 +214,8 @@ class CatalogPage(QWidget):
         if directory is None:
             return
         self.dir_label.setText(f"Diretório de plugins: {directory}")
-        verified, stale = cached_verified(default_config_dir())
-        self.stale_label.setVisible(stale)
-        self._entries = load_catalog(directory, self._key(), verified)
+        self.stale_label.setVisible(self.model.stale)
+        self._entries = list(self.model.entries)
         self.table.setRowCount(len(self._entries))
         for row, entry in enumerate(self._entries):
             m = entry.manifest
@@ -227,12 +231,7 @@ class CatalogPage(QWidget):
         self._paint_badges()
 
     def _badge_color(self, trust: Trust) -> str:
-        t = self._tokens
-        return {
-            Trust.official: t.band_low,
-            Trust.verified: t.accent,
-            Trust.community: t.band_moderate,
-        }[trust]
+        return badge_color(self._tokens, trust)
 
     def _paint_badges(self) -> None:
         for row, entry in enumerate(self._entries):
@@ -241,9 +240,7 @@ class CatalogPage(QWidget):
                 item.setForeground(QBrush(QColor(self._badge_color(entry.trust))))
 
     def set_plugins_dir(self, path: Path) -> None:
-        self._settings.setValue(PLUGINS_DIR_KEY, str(path))
-        self._settings.sync()
-        self.reload()
+        self.model.set_plugins_dir(path)
 
     def _choose_dir(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, "Escolher diretório de plugins")

@@ -675,3 +675,84 @@ def test_nul_is_stripped_from_findings_warnings_and_stderr(tmp_path: Path) -> No
     assert "\\u0000" not in result.model_dump_json()
     assert result.findings[0].title == "t" and result.warnings[0] == "w"
     assert "error" in result.stderr_tail
+
+
+# ---------------------------------------------------------------- cancellation
+
+
+def test_cancel_kills_sleeping_plugin(tmp_path: Path) -> None:
+    import threading
+
+    pid_file = tmp_path / "child.pid"
+    body = """\
+    import subprocess, time
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    with open(payload["parameters"]["pid_file"], "w") as fh:
+        fh.write(str(child.pid))
+    time.sleep(60)
+    """
+    plugin = make_plugin(tmp_path, body)
+    cancel = threading.Event()
+    cancelled_at: list[float] = []
+
+    def trigger() -> None:
+        deadline = time.monotonic() + 30
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.2)  # let the writer finish the file
+        cancelled_at.append(time.monotonic())
+        cancel.set()
+
+    thread = threading.Thread(target=trigger, daemon=True)
+    thread.start()
+    result = run_local(
+        plugin, _input(parameters={"pid_file": str(pid_file)}), timeout_s=60, cancel_event=cancel
+    )
+    returned_at = time.monotonic()
+    thread.join(5)
+    assert cancelled_at, "plugin never started"
+    assert returned_at - cancelled_at[0] < 5
+    assert result.status is RunStatus.error
+    assert result.reason == "cancelled"
+    assert result.findings == []
+    pid = int(pid_file.read_text())
+    deadline = time.monotonic() + 5
+    while _pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not _pid_alive(pid)
+
+
+def test_cancel_set_before_start_does_not_run(tmp_path: Path) -> None:
+    import threading
+
+    marker = tmp_path / "ran.txt"
+    body = """\
+    open(payload["parameters"]["marker"], "w").close()
+    emit()
+    """
+    plugin = make_plugin(tmp_path, body)
+    cancel = threading.Event()
+    cancel.set()
+    result = run_local(plugin, _input(parameters={"marker": str(marker)}), cancel_event=cancel)
+    assert result.status is RunStatus.error
+    assert result.reason == "cancelled"
+    assert not marker.exists()
+
+
+def test_unset_cancel_event_keeps_normal_behaviour(tmp_path: Path) -> None:
+    import threading
+
+    plugin = make_plugin(tmp_path, "emit([finding()])\n")
+    result = run_local(plugin, _input(target="srv-1"), cancel_event=threading.Event())
+    assert result.status is RunStatus.ok, result
+    assert [f.target for f in result.findings] == ["srv-1"]
+
+
+def test_unset_cancel_event_still_times_out(tmp_path: Path) -> None:
+    import threading
+
+    plugin = make_plugin(tmp_path, "import time\ntime.sleep(30)\n")
+    started = time.monotonic()
+    result = run_local(plugin, _input(), timeout_s=1, cancel_event=threading.Event())
+    assert time.monotonic() - started < 15
+    assert result.status is RunStatus.timeout

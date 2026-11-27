@@ -12,8 +12,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from audidash_desktop.assets_model import AssetsModel
+from audidash_desktop.catalog_model import CatalogModel
 from audidash_desktop.pages.account import AccountPage
 from audidash_desktop.pages.catalog import CatalogPage
+from audidash_desktop.pages.run import RunPage
+from audidash_desktop.pages.targets import TargetsPage
 from audidash_desktop.theme import THEME_MODES, ThemeMode, apply_theme
 from audidash_desktop.widgets.nav import NavList
 from audidash_desktop.workers import shutdown_workers
@@ -52,12 +56,20 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("SOC AudiDashboard")
         self.resize(1000, 640)
 
-        self.catalog_page = CatalogPage(self._settings)
+        # One catalog and one asset list, shared so Catálogo/Executar and Alvos/Executar agree.
+        self.catalog_model = CatalogModel(self._settings, self)
+        self.assets_model = AssetsModel(parent=self)
+        self.catalog_page = CatalogPage(self._settings, model=self.catalog_model)
+        self.targets_page = TargetsPage(self.assets_model)
+        self.run_page = RunPage(self.catalog_model, self.assets_model)
         self.account_page = AccountPage()
         self.account_page.synced.connect(self.verified_synced)
-        self.verified_synced.connect(self.catalog_page.reload)
+        self.verified_synced.connect(self.catalog_model.reload)
+        self.catalog_model.reload()
         real_pages: dict[str, QWidget] = {
             "catalog": self.catalog_page,
+            "targets": self.targets_page,
+            "run": self.run_page,
             "account": self.account_page,
         }
         self.pages: dict[str, QWidget] = {
@@ -107,7 +119,9 @@ class MainWindow(QMainWindow):
         if isinstance(app, QApplication):
             apply_theme(app, self.theme_mode)
         self.catalog_page.set_theme(self.theme_mode)
+        self.run_page.set_theme(self.theme_mode)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt override
+        self.run_page.shutdown()
         shutdown_workers()
         super().closeEvent(event)

@@ -31,7 +31,6 @@ from audidash_core.findings import FindingStatus
 from audidash_core.manifest import (
     IntegrityError,
     ManifestError,
-    ParameterSpec,
     PluginManifest,
     TargetType,
     compute_hashes,
@@ -39,6 +38,7 @@ from audidash_core.manifest import (
     matches_hashes,
     verify_integrity,
 )
+from audidash_core.params import ParameterError, convert_params
 from audidash_core.runner import RunInput, RunResult, RunStatus, run_local
 from audidash_core.scoring import Criticality, ScoredFinding, asset_score, band
 
@@ -53,8 +53,6 @@ ETHICAL_NOTICE = (
     "Unauthorized scanning may be illegal."
 )
 
-_TRUE = {"true", "1", "yes"}
-_FALSE = {"false", "0", "no"}
 _HASH_SKIP_NAMES = {"plugin.yaml", "README.md"}
 _HASH_SKIP_DIRS = {"tests", "__pycache__"}
 
@@ -130,46 +128,16 @@ def _find(
 # ---------------------------------------------------------------- parameters
 
 
-def _parse_bool(value: str) -> bool:
-    lowered = value.lower()
-    if lowered in _TRUE:
-        return True
-    if lowered in _FALSE:
-        return False
-    raise ValueError("expected true/false/1/0/yes/no")
-
-
-def _parse_list(value: str) -> list[object]:
-    items = [item.strip() for item in value.split(",") if item.strip()]
-    if items and all(item.isascii() and item.isdigit() for item in items):
-        return [int(item) for item in items]
-    return list(items)
-
-
-def _convert(spec: ParameterSpec, value: str) -> object:
-    if spec.type == "integer":
-        return int(value)
-    if spec.type == "boolean":
-        return _parse_bool(value)
-    if spec.type == "list":
-        return _parse_list(value)
-    return value
-
-
 def _parse_params(manifest: PluginManifest, raw: list[str]) -> dict[str, object]:
     params: dict[str, object] = {}
     for item in raw:
         name, sep, value = item.partition("=")
         if not sep:
             raise UsageError(f"invalid --param {item!r}: expected k=v")
-        spec = manifest.parameters.get(name)
-        if spec is None:
-            valid = ", ".join(sorted(manifest.parameters)) or "(none)"
-            raise UsageError(f"unknown parameter {name!r}; valid parameters: {valid}")
         try:
-            params[name] = _convert(spec, value)
-        except ValueError as exc:
-            raise UsageError(f"invalid value for {name!r} ({spec.type}): {exc}") from exc
+            params.update(convert_params(manifest, {name: value}))
+        except ParameterError as exc:
+            raise UsageError(str(exc)) from exc
     return params
 
 
