@@ -23,9 +23,12 @@ class CatalogModel(QObject):
 
     changed = Signal()
 
-    def __init__(self, settings: QSettings, parent: QObject | None = None) -> None:
+    def __init__(
+        self, settings: QSettings, parent: QObject | None = None, config_dir: Path | None = None
+    ) -> None:
         super().__init__(parent)
         self._settings = settings
+        self._config_dir = config_dir
         self.directory: Path | None = None
         self.entries: list[CatalogEntry] = []
         self.stale = False
@@ -43,7 +46,9 @@ class CatalogModel(QObject):
         self.entries = []
         self.stale = False
         if self.directory is not None:
-            verified, self.stale = cached_verified(default_config_dir())
+            verified, self.stale = cached_verified(
+                self._config_dir if self._config_dir is not None else default_config_dir()
+            )
             self.entries = load_catalog(self.directory, self._key(), verified)
         self.changed.emit()
 

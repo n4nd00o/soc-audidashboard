@@ -5,7 +5,14 @@ from pathlib import Path
 from audidash_core.client import service
 from audidash_core.client.config import default_config_dir
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QGroupBox,
+    QHBoxLayout,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from audidash_desktop.dialogs.common import plain_label, show_error
 from audidash_desktop.dialogs.enroll import EnrollDialog
@@ -24,6 +31,7 @@ class AccountPage(QWidget):
         self._dir = directory if directory is not None else default_config_dir()
         self._dialogs: list[QWidget] = []
         self.last_error: str | None = None
+        self._syncing = False
         title = plain_label("Conta")
         title.setObjectName("pageTitle")
         self.status_label = plain_label()
@@ -49,15 +57,23 @@ class AccountPage(QWidget):
         layout.addWidget(self.session_label)
         layout.addLayout(buttons)
         layout.addWidget(self.message_label)
+        self._layout = layout
         layout.addStretch(1)
         self.refresh_status()
+
+    def add_section(self, title: str, widget: QWidget) -> None:
+        """Append a titled section (e.g. Configurações) below the account actions."""
+        box = QGroupBox(title)
+        inner = QVBoxLayout(box)
+        inner.addWidget(widget)
+        self._layout.insertWidget(self._layout.count() - 1, box)
 
     # ------------------------------------------------------------------ status
 
     def refresh_status(self) -> None:
         status = service.session_status(self._dir)  # local files only, never raises
         self.login_button.setEnabled(status.enrolled)
-        self.sync_button.setEnabled(status.enrolled)
+        self.sync_button.setEnabled(status.enrolled and not self._syncing)
         if not status.enrolled:
             self.status_label.setText(NOT_ENROLLED)
             self.device_label.setText("")
@@ -86,14 +102,13 @@ class AccountPage(QWidget):
         dialog.deleteLater()
 
     def open_enroll(self) -> EnrollDialog:
-        dialog = EnrollDialog(self._dir, self)
-        dialog.enrolled.connect(self.refresh_status)
+        # The page-level hook still runs if the dialog was closed while the call was running.
+        dialog = EnrollDialog(self._dir, self, on_success=self.refresh_status)
         self._open_dialog(dialog)
         return dialog
 
     def open_login(self) -> LoginDialog:
-        dialog = LoginDialog(self._dir, self)
-        dialog.logged_in.connect(self.refresh_status)
+        dialog = LoginDialog(self._dir, self, on_success=self.refresh_status)
         self._open_dialog(dialog)
         return dialog
 
@@ -101,6 +116,9 @@ class AccountPage(QWidget):
         return show_error(self, text)
 
     def sync_verified(self) -> None:
+        if self._syncing:
+            return
+        self._syncing = True
         self.sync_button.setEnabled(False)
         self.message_label.setText("Sincronizando…")
         run_in_thread(
@@ -111,6 +129,7 @@ class AccountPage(QWidget):
         )
 
     def _on_synced(self, hashes: object) -> None:
+        self._syncing = False
         count = len(hashes) if isinstance(hashes, frozenset) else 0
         self.message_label.setText(f"{count} plugin(s) verificado(s) sincronizado(s).")
         self.last_error = None
@@ -118,6 +137,7 @@ class AccountPage(QWidget):
         self.synced.emit()
 
     def _on_sync_failed(self, message: str) -> None:
+        self._syncing = False
         self.last_error = message
         self.message_label.setText(message)
         self.refresh_status()

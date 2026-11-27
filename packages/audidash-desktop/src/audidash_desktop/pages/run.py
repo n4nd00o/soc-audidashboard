@@ -123,6 +123,9 @@ class RunPage(QWidget):
     run_finished = Signal(object, object)
     # The RunResult (same object as in run_finished) after the server accepted its upload.
     uploaded = Signal(object)
+    # The RunResult when its automatic upload starts / fails (so Resultados leaves it alone).
+    upload_started = Signal(object)
+    upload_failed = Signal(object)
 
     def __init__(
         self,
@@ -444,13 +447,14 @@ class RunPage(QWidget):
             self.upload_label.setText(NOT_UPLOADED)
             return
         self.upload_label.setText("Enviando ao servidor…")
+        self.upload_started.emit(result)
         run_in_thread(
             service.upload,
             result,
             asset.name,
             directory=self._dir,
             on_ok=partial(self._on_uploaded, result=result),
-            on_err=self._on_upload_failed,
+            on_err=partial(self._on_upload_failed, result=result),
         )
 
     def _on_uploaded(self, summary: object, result: RunResult | None = None) -> None:
@@ -458,9 +462,13 @@ class RunPage(QWidget):
             self.upload_label.setText(upload_summary(summary))
             if result is not None:
                 self.uploaded.emit(result)
+        elif result is not None:
+            self._on_upload_failed("resposta inesperada do servidor", result=result)
 
-    def _on_upload_failed(self, message: str) -> None:
+    def _on_upload_failed(self, message: str, result: RunResult | None = None) -> None:
         self.upload_label.setText(clean_line(f"Falha no envio: {message}"))
+        if result is not None:
+            self.upload_failed.emit(result)
 
     def shutdown(self) -> None:
         """Cancel a running plugin and wait for its thread (window close)."""

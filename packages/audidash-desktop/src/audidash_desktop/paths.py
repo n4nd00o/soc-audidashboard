@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QSettings
 
 PLUGINS_DIR_KEY = "plugins_dir"
+PYTHON_PATH_KEY = "python_path"
 
 
 def _bundled_dir() -> Path | None:

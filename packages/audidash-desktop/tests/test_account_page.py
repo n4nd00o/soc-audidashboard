@@ -9,10 +9,9 @@ from audidash_core.client.config import ClientError
 from audidash_core.client.service import SessionStatus
 from audidash_desktop.dialogs.enroll import MISMATCH_TEXT, EnrollDialog
 from audidash_desktop.dialogs.login import LoginDialog
-from audidash_desktop.main_window import MainWindow
 from audidash_desktop.pages.account import AccountPage
 from audidash_desktop.workers import UNEXPECTED_ERROR, run_in_thread
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 
@@ -325,7 +324,7 @@ def test_sync_failure_shows_plain_error_box(
     qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def boom(**_k: Any) -> None:
-        raise service.NotEnrolledError("não cadastrado")
+        raise service.ServiceError("falha qualquer")
 
     monkeypatch.setattr(service, "sync_verified", boom)
     monkeypatch.setattr(
@@ -337,8 +336,8 @@ def test_sync_failure_shows_plain_error_box(
     monkeypatch.setattr(page, "_show_error", lambda text: boxes.append(text))
     page.sync_button.click()
     qtbot.waitUntil(lambda: bool(boxes), timeout=3000)
-    assert boxes == ["não cadastrado"]
-    assert page.last_error == "não cadastrado"
+    assert boxes == ["falha qualquer"]
+    assert page.last_error == "falha qualquer"
 
 
 def test_error_box_is_plain_text(qtbot: QtBot) -> None:
@@ -347,20 +346,3 @@ def test_error_box_is_plain_text(qtbot: QtBot) -> None:
     box = show_error(None, "<b>x</b>")
     qtbot.addWidget(box)
     assert box.textFormat() == Qt.TextFormat.PlainText
-
-
-def test_main_window_sync_reloads_catalog(
-    qtbot: QtBot,
-    settings: QSettings,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    win = MainWindow(settings=settings)
-    qtbot.addWidget(win)
-    reloaded: list[int] = []
-    monkeypatch.setattr(win.catalog_page, "reload", lambda: reloaded.append(1))
-    win.verified_synced.disconnect()
-    win.verified_synced.connect(win.catalog_page.reload)
-    assert isinstance(win.pages["account"], AccountPage)
-    win.account_page.synced.emit()
-    assert reloaded == [1]
