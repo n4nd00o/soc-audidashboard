@@ -6,7 +6,7 @@ requires-python = ">=3.12"
 license = "Apache-2.0"
 dependencies = [
     "audidash-core",
-    "pyside6>=6.8",
+    "PySide6-Essentials>=6.8",
 ]
 
 [project.gui-scripts]

@@ -5,7 +5,7 @@ description = "Security-audit plugin platform with a findings dashboard (student
 readme = "README.en.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = ["audidash-core", "audidash-server"]
+dependencies = ["audidash-core", "audidash-server", "audidash-desktop"]
 
 [tool.uv]
 package = false
@@ -17,11 +17,13 @@ members = ["packages/*"]
 audidash-core = { workspace = true }
 audidash-sdk = { workspace = true }
 audidash-server = { workspace = true }
+audidash-desktop = { workspace = true }
 
 [dependency-groups]
 dev = [
     "pytest>=8",
     "pytest-cov>=5",
+    "pytest-qt>=4.4",
     "ruff>=0.6",
     "mypy>=1.11",
     "types-PyYAML",
