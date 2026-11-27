@@ -153,6 +153,7 @@ class RunPage(QWidget):
         self._settings = settings
         # Frozen app without a usable system Python: Python plugins cannot run (see refresh_python).
         self.python_available = True
+        self._python_generation = 0
         self.catalog = catalog
         self.assets = assets
         self._dir = directory if directory is not None else default_config_dir()
@@ -329,17 +330,21 @@ class RunPage(QWidget):
 
     def refresh_python(self) -> None:
         """Re-check (off the GUI thread) that a Python for Python plugins exists."""
+        self._python_generation += 1
+        generation = self._python_generation
         run_in_thread(
             python_for_plugins,
             self._configured_python(),
-            on_ok=self._on_python_checked,
-            on_err=lambda _message: self._on_python_checked(None),
+            on_ok=lambda path: self._on_python_checked(path, generation),
+            on_err=lambda _message: self._on_python_checked(None, generation),
         )
 
     def _configured_python(self) -> Path | None:
         return configured_python(self._settings) if self._settings is not None else None
 
-    def _on_python_checked(self, path: object) -> None:
+    def _on_python_checked(self, path: object, generation: int | None = None) -> None:
+        if generation is not None and generation != self._python_generation:
+            return  # a newer probe was started (e.g. the setting changed): ignore this answer
         self.python_available = path is not None
         self._update_buttons()
 

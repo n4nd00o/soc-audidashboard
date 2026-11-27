@@ -94,3 +94,10 @@ def test_build_group_is_separate_from_dev() -> None:
     dev, build = groups.split("build", 1)
     assert "pyinstaller" not in dev
     assert "pyinstaller" in build
+
+
+def test_macos_archive_keeps_symlinks_and_smoke_has_no_dead_echo() -> None:
+    text = RELEASE.read_text(encoding="utf-8")
+    assert "ditto -c -k --keepParent" in text
+    assert 'echo "exit code' not in text
+    assert "BUNDLE(" not in SPEC.read_text(encoding="utf-8")

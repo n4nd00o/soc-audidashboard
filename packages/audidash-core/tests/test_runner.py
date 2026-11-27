@@ -784,8 +784,8 @@ def test_frozen_without_python_is_python_not_found_and_never_spawns(
 
 def test_frozen_with_explicit_python_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plugin = make_plugin(tmp_path, "emit([finding()])")
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    result = run_local(plugin, _input(), python=Path(sys.executable))
+    python = _bundle(tmp_path, monkeypatch, with_sdk=True)
+    result = run_local(plugin, _input(), python=python)
     assert result.status is RunStatus.ok
     assert len(result.findings) == 1
 
@@ -793,3 +793,62 @@ def test_frozen_with_explicit_python_runs(tmp_path: Path, monkeypatch: pytest.Mo
 def test_not_frozen_defaults_to_the_running_python(tmp_path: Path) -> None:
     plugin = make_plugin(tmp_path, "emit()")
     assert run_local(plugin, _input()).status is RunStatus.ok
+
+
+def _bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, with_sdk: bool) -> Path:
+    """Pretend to be frozen; returns the real Python (``sys.executable`` becomes the "app")."""
+    real_python = Path(sys.executable)
+    app = tmp_path / "app.exe"
+    app.write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys, "executable", str(app))
+    meipass = tmp_path / "meipass"
+    meipass.mkdir()
+    if with_sdk:
+        import audidash_sdk
+
+        src = Path(audidash_sdk.__file__).parent
+        (meipass / "audidash_sdk").mkdir()
+        for f in src.glob("*.py"):
+            (meipass / "audidash_sdk" / f.name).write_bytes(f.read_bytes())
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(meipass), raising=False)
+    return real_python
+
+
+def test_frozen_run_imports_the_sdk_from_the_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin = make_plugin(tmp_path / "p", "from audidash_sdk import Reporter\nemit()")
+    python = _bundle(tmp_path, monkeypatch, with_sdk=True)
+    result = run_local(plugin, _input(), python=python)
+    assert result.status is RunStatus.ok, result.reason
+
+
+@pytest.mark.parametrize("with_sdk", [False, True])
+def test_frozen_without_bundled_sdk_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_sdk: bool
+) -> None:
+    plugin = make_plugin(tmp_path / "p", "emit()")
+    python = _bundle(tmp_path, monkeypatch, with_sdk=with_sdk)
+    if with_sdk:  # present but not a package
+        (tmp_path / "meipass" / "audidash_sdk" / "__init__.py").unlink()
+    else:
+        monkeypatch.delattr(sys, "_MEIPASS")
+    monkeypatch.setattr(
+        "audidash_core.proc.ProcessGroup.spawn",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("must not spawn")),
+    )
+    result = run_local(plugin, _input(), python=python)
+    assert result.status is RunStatus.error
+    assert result.reason == "sdk_not_bundled"
+
+
+def test_frozen_refuses_the_frozen_executable_as_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin = make_plugin(tmp_path / "p", "emit()")
+    _bundle(tmp_path, monkeypatch, with_sdk=True)
+    # In a frozen app sys.executable IS the app: an explicit python equal to it is refused.
+    refused = run_local(plugin, _input(), python=Path(sys.executable))
+    assert refused.status is RunStatus.error
+    assert refused.reason == "python_not_allowed"

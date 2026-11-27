@@ -72,7 +72,8 @@ together with `SHA256SUMS.txt`.
   operating system will warn you.
   - Windows (SmartScreen): "More info" › **Run anyway**.
   - macOS: right-click the app › **Open** (or, in Terminal,
-    `xattr -d com.apple.quarantine <app>`).
+    `xattr -dr com.apple.quarantine <folder>` on the extracted folder). The macOS build is
+    Apple Silicon (arm64) only.
 - **Verify the hash before opening.** Also download `SHA256SUMS.txt` and compare:
   `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 -c SHA256SUMS.txt`
   (macOS) or `Get-FileHash <file>` in PowerShell (Windows) against the line for your file.
