@@ -1,0 +1,80 @@
+"""Login dialog: username, password and TOTP; the call runs in a worker thread."""
+
+from pathlib import Path
+
+from audidash_core.client import service
+from PySide6.QtCore import QRegularExpression, Signal
+from PySide6.QtGui import QRegularExpressionValidator
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from audidash_desktop.dialogs.common import ERROR_STYLE, plain_label
+from audidash_desktop.workers import run_in_thread
+
+TOTP_LENGTH = 6
+
+
+class LoginDialog(QDialog):
+    logged_in = Signal()
+
+    def __init__(self, directory: Path, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._dir = directory
+        self.setWindowTitle("Entrar")
+        self.username_edit = QLineEdit()
+        self.password_edit = QLineEdit()
+        self.password_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.totp_edit = QLineEdit()
+        self.totp_edit.setMaxLength(TOTP_LENGTH)
+        self.totp_edit.setValidator(
+            QRegularExpressionValidator(QRegularExpression(rf"\d{{0,{TOTP_LENGTH}}}"))
+        )
+        self.error_label = plain_label()
+        self.error_label.setStyleSheet(ERROR_STYLE)
+        self.submit_button = QPushButton("Entrar")
+        self.submit_button.clicked.connect(self.submit)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        buttons.rejected.connect(self.reject)
+        buttons.addButton(self.submit_button, QDialogButtonBox.ButtonRole.AcceptRole)
+
+        form = QFormLayout()
+        form.addRow("Usuário", self.username_edit)
+        form.addRow("Senha", self.password_edit)
+        form.addRow("Código TOTP (6 dígitos)", self.totp_edit)
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.error_label)
+        layout.addWidget(buttons)
+
+    def submit(self) -> None:
+        username = self.username_edit.text().strip()
+        password = self.password_edit.text()
+        totp = self.totp_edit.text()
+        # Secrets leave the widgets as soon as they are captured, whatever the outcome.
+        self.password_edit.clear()
+        self.totp_edit.clear()
+        if not username or not password or len(totp) != TOTP_LENGTH:
+            self.error_label.setText("Informe usuário, senha e o código TOTP de 6 dígitos.")
+            return
+        self.error_label.setText("")
+        self.submit_button.setEnabled(False)
+        run_in_thread(
+            service.login, username, password, totp, directory=self._dir,
+            on_ok=self._on_ok, on_err=self._on_err,
+        )  # fmt: skip
+
+    def _on_ok(self, _grant: object) -> None:
+        self.submit_button.setEnabled(True)
+        self.logged_in.emit()
+        self.accept()
+
+    def _on_err(self, message: str) -> None:
+        self.submit_button.setEnabled(True)
+        self.error_label.setText(message)
