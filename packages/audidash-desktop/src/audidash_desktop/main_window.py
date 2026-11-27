@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from audidash_desktop.pages.catalog import CatalogPage
 from audidash_desktop.theme import THEME_MODES, ThemeMode, apply_theme
 from audidash_desktop.widgets.nav import NavList
 
@@ -47,7 +48,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("SOC AudiDashboard")
         self.resize(1000, 640)
 
-        self.pages: dict[str, QWidget] = {key: _placeholder(label) for key, label in PAGE_DEFS}
+        self.catalog_page = CatalogPage(self._settings)
+        self.pages: dict[str, QWidget] = {
+            key: self.catalog_page if key == "catalog" else _placeholder(label)
+            for key, label in PAGE_DEFS
+        }
         self._stack = QStackedWidget()
         for page in self.pages.values():
             self._stack.addWidget(page)
@@ -91,3 +96,4 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if isinstance(app, QApplication):
             apply_theme(app, self.theme_mode)
+        self.catalog_page.set_theme(self.theme_mode)
