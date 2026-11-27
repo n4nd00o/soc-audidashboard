@@ -23,4 +23,4 @@ def test_workspace_versions_move_together() -> None:
         for path in projects
     }
     assert set(found.values()) == {RELEASE}, found
-    assert len(found) == 4
+    assert len(found) == 5
