@@ -2,7 +2,6 @@
 
 import argparse
 import sys
-from importlib import resources
 from pathlib import Path
 from typing import TextIO
 
@@ -10,7 +9,13 @@ import yaml
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from audidash_core import cli_server, demo
-from audidash_core.catalog import CatalogEntry, Trust, load_catalog, load_public_key
+from audidash_core.catalog import (
+    CatalogEntry,
+    Trust,
+    load_catalog,
+    load_public_key,
+    packaged_public_key,
+)
 from audidash_core.cli_format import (
     TROJAN_SOURCE_WARNING,
     clean,
@@ -43,7 +48,6 @@ EXIT_USAGE = 2
 EXIT_INTERRUPTED = 130
 
 DEFAULT_PLUGINS_DIR = "plugins"
-PACKAGED_KEY = ("keys", "catalog.pub")
 ETHICAL_NOTICE = (
     "NOTICE: use audidash only on infrastructure you are authorized to audit. "
     "Unauthorized scanning may be illegal."
@@ -81,12 +85,8 @@ def _packaged_key() -> Ed25519PublicKey | None:
 
     The trust root never comes from the (untrusted) plugins directory.
     """
-    resource = resources.files("audidash_core").joinpath(*PACKAGED_KEY)
-    if not resource.is_file():
-        return None
     try:
-        with resources.as_file(resource) as path:
-            return load_public_key(path)
+        return packaged_public_key()
     except (ValueError, OSError) as exc:
         _err(f"warning: ignoring malformed packaged public key: {exc}")
         return None

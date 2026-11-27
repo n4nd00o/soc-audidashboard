@@ -5,6 +5,7 @@ import json
 import logging
 from dataclasses import dataclass
 from enum import StrEnum
+from importlib import resources
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 INDEX_NAME = "index.json"
 SIGNATURE_NAME = "index.sig"
+PACKAGED_KEY = ("keys", "catalog.pub")
 
 
 class Trust(StrEnum):
@@ -51,6 +53,19 @@ def _b64_file(path: Path) -> bytes:
 def load_public_key(path: Path) -> Ed25519PublicKey:
     """Load a raw 32-byte Ed25519 public key stored as base64 text."""
     return Ed25519PublicKey.from_public_bytes(_b64_file(path))
+
+
+def packaged_public_key() -> Ed25519PublicKey | None:
+    """The maintainer's catalog key shipped inside the package, or None when absent.
+
+    The trust root never comes from the (untrusted) plugins directory. Raises
+    ValueError/OSError when the packaged key exists but is malformed.
+    """
+    resource = resources.files("audidash_core").joinpath(*PACKAGED_KEY)
+    if not resource.is_file():
+        return None
+    with resources.as_file(resource) as path:
+        return load_public_key(path)
 
 
 def load_private_key(path: Path) -> Ed25519PrivateKey:
