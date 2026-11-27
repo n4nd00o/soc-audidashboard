@@ -6,6 +6,7 @@ blocks the GUI thread and can be cancelled (the runner kills the plugin's proces
 """
 
 import logging
+from functools import partial
 from pathlib import Path
 
 from audidash_core.catalog import CatalogEntry, Trust
@@ -120,6 +121,8 @@ def upload_summary(summary: UploadSummary) -> str:
 class RunPage(QWidget):
     # (RunResult, asset name or None) — consumed by the Resultados page.
     run_finished = Signal(object, object)
+    # The RunResult (same object as in run_finished) after the server accepted its upload.
+    uploaded = Signal(object)
 
     def __init__(
         self,
@@ -446,13 +449,15 @@ class RunPage(QWidget):
             result,
             asset.name,
             directory=self._dir,
-            on_ok=self._on_uploaded,
+            on_ok=partial(self._on_uploaded, result=result),
             on_err=self._on_upload_failed,
         )
 
-    def _on_uploaded(self, summary: object) -> None:
+    def _on_uploaded(self, summary: object, result: RunResult | None = None) -> None:
         if isinstance(summary, UploadSummary):
             self.upload_label.setText(upload_summary(summary))
+            if result is not None:
+                self.uploaded.emit(result)
 
     def _on_upload_failed(self, message: str) -> None:
         self.upload_label.setText(clean_line(f"Falha no envio: {message}"))

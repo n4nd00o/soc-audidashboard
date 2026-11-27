@@ -16,6 +16,7 @@ from audidash_desktop.assets_model import AssetsModel
 from audidash_desktop.catalog_model import CatalogModel
 from audidash_desktop.pages.account import AccountPage
 from audidash_desktop.pages.catalog import CatalogPage
+from audidash_desktop.pages.results import ResultsPage
 from audidash_desktop.pages.run import RunPage
 from audidash_desktop.pages.targets import TargetsPage
 from audidash_desktop.theme import THEME_MODES, ThemeMode, apply_theme
@@ -62,6 +63,9 @@ class MainWindow(QMainWindow):
         self.catalog_page = CatalogPage(self._settings, model=self.catalog_model)
         self.targets_page = TargetsPage(self.assets_model)
         self.run_page = RunPage(self.catalog_model, self.assets_model)
+        self.results_page = ResultsPage(self.assets_model)
+        self.run_page.run_finished.connect(self.results_page.on_run_finished)
+        self.run_page.uploaded.connect(self.results_page.on_run_uploaded)
         self.account_page = AccountPage()
         self.account_page.synced.connect(self.verified_synced)
         self.verified_synced.connect(self.catalog_model.reload)
@@ -70,6 +74,7 @@ class MainWindow(QMainWindow):
             "catalog": self.catalog_page,
             "targets": self.targets_page,
             "run": self.run_page,
+            "results": self.results_page,
             "account": self.account_page,
         }
         self.pages: dict[str, QWidget] = {
@@ -120,6 +125,7 @@ class MainWindow(QMainWindow):
             apply_theme(app, self.theme_mode)
         self.catalog_page.set_theme(self.theme_mode)
         self.run_page.set_theme(self.theme_mode)
+        self.results_page.set_theme(self.theme_mode)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt override
         self.run_page.shutdown()
