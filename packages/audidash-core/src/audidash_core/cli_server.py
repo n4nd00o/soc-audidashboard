@@ -4,26 +4,24 @@ from __future__ import annotations
 
 import argparse
 import getpass
-import hmac
-import json
 import re
 import sys
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx
 
 from audidash_core.cli_format import clean_line, table
 from audidash_core.client import config as client_config
-from audidash_core.client import identity
-from audidash_core.client.api import ApiClient, ApiError, AssetInfo, enroll_device, fetch_ca_pem
+from audidash_core.client import identity, service
+from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientConfig, ClientError
-from audidash_core.manifest import TargetType
+from audidash_core.client.service import AssetOutcome, AssetSpec, EnrollRequest
 from audidash_core.runner import RunResult
-from audidash_core.scoring import Criticality, band
+from audidash_core.scoring import band
+
+__all__ = ["AssetOutcome", "AssetSpec"]  # re-exported for the demo
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
@@ -56,10 +54,10 @@ def _say(message: str, *, stderr: bool = False) -> None:
 
 
 def _https_url(raw: str, option: str) -> str:
-    parts = urlsplit(raw)
-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
-        raise ServerCliError(f"{option} must be an https:// URL without credentials", usage=True)
-    return raw.rstrip("/")
+    try:
+        return service.validate_https_url(raw, option)
+    except ClientError as exc:
+        raise ServerCliError(str(exc), usage=True) from None
 
 
 def _prompt(read: Callable[[], str]) -> str:
@@ -85,16 +83,7 @@ def _directory() -> Path:
 
 def _load(directory: Path) -> ClientConfig:
     try:
-        return client_config.load_config(directory)
-    except ClientError as exc:
-        raise ServerCliError(str(exc)) from None
-
-
-def _authed_client(directory: Path) -> ApiClient:
-    try:
-        config = client_config.load_config(directory)
-        token = client_config.load_token(directory)
-        return ApiClient(config, make_transport(directory), access_token=token)
+        return service.require_enrolled(directory)
     except ClientError as exc:
         raise ServerCliError(str(exc)) from None
 
@@ -134,23 +123,15 @@ def cmd_enroll(args: argparse.Namespace) -> int:
             usage=True,
         )
     directory = _directory()
-    if client_config.is_enrolled(directory) and not args.force:
-        raise ServerCliError(
-            f"this device is already enrolled ({directory}); use --force to replace the identity"
-        )
-
-    # 1. Download the (public) CA certificate and check it BEFORE anything secret is sent.
     try:
-        ca_pem = fetch_ca_pem(dashboard, transport=make_transport(directory))
-        actual = identity.cert_fingerprint(ca_pem)
-    except (ClientError, ValueError) as exc:
+        service.check_can_enroll(directory, args.force)
+        # 1. Download the (public) CA certificate and check it BEFORE anything secret is sent.
+        ca_pem, actual = service.fetch_server_ca(dashboard, transport=make_transport(directory))
+        if expected is not None:
+            service.verify_ca(ca_pem, expected)
+    except ClientError as exc:
         raise ServerCliError(str(exc)) from None
-    if expected is not None:
-        if not hmac.compare_digest(actual, expected):
-            raise ServerCliError(
-                "CA fingerprint mismatch — possible interception; the token was not sent"
-            )
-    else:
+    if expected is None:
         _confirm_insecure_ca(actual)
 
     # 2. Only now ask for / send the token: over TLS verified against that CA when it was
@@ -158,38 +139,18 @@ def cmd_enroll(args: argparse.Namespace) -> int:
     token = (args.token or _read_secret("Enrolment token")).strip()
     if not token:
         raise ServerCliError("an enrolment token is required", usage=True)
-    key = identity.generate_key()
     try:
-        result = enroll_device(
-            dashboard,
-            token=token,
-            device_name=args.name,
-            csr_pem=identity.build_csr(key, args.name).decode("ascii"),
+        result = service.enroll(
+            EnrollRequest(dashboard, api, args.name, expected),
+            token,
             ca_pem=ca_pem if expected is not None else None,
+            directory=directory,
             transport=make_transport(directory),
+            force=args.force,
+            confirmed_fingerprint=actual,
         )
-        # Exactly one CA, re-serialized: an appended certificate must never be pinned.
-        returned_pem = identity.canonical_pem(
-            identity.parse_single_ca_pem(result.ca_pem.encode("ascii"))
-        )
-        returned = identity.cert_fingerprint(returned_pem)
-    except (ClientError, ValueError) as exc:
-        raise ServerCliError(f"enrolment aborted, nothing saved: {exc}") from None
-    if not hmac.compare_digest(returned, actual):
-        raise ServerCliError("the server returned a different CA than /ca.pem — nothing saved")
-    try:
-        identity.check_issued_certificate(result.cert_pem, returned_pem, key)
-    except ValueError as exc:
+    except ClientError as exc:
         raise ServerCliError(str(exc)) from None
-    client_config.save_enrollment(
-        directory,
-        key_pem=identity.key_to_pem(key),
-        cert_pem=result.cert_pem.encode("ascii"),
-        ca_pem=returned_pem.encode("ascii"),
-        dashboard_url=dashboard,
-        api_url=api,
-        device_id=result.device_id,
-    )
     _say(f"Enrolled device {result.device_id} (CA sha256 {actual}).")
     _say(f"Identity saved in {directory}. Next: `audidash login`.")
     return 0
@@ -207,7 +168,7 @@ def _stdin_line(what: str) -> str:
 
 def cmd_login(args: argparse.Namespace) -> int:
     directory = _directory()
-    config = _load(directory)
+    _load(directory)
     if args.password_stdin and not args.username:
         raise ServerCliError("--password-stdin needs --username", usage=True)
     username = (args.username or _prompt(lambda: input("Username: "))).strip()
@@ -216,9 +177,9 @@ def cmd_login(args: argparse.Namespace) -> int:
     password = _stdin_line("password") if args.password_stdin else _read_secret("Password")
     totp = (args.totp_code or _prompt(lambda: input("TOTP code: "))).strip()
     try:
-        with ApiClient(config, make_transport(directory)) as client:
-            grant = client.login(username, password, totp)
-        client_config.save_token(directory, grant.access_token, grant.expires_at)
+        grant = service.login(
+            username, password, totp, directory=directory, transport=make_transport(directory)
+        )
     except ClientError as exc:
         raise ServerCliError(f"login failed: {exc}") from None
     _say(f"Logged in as {username}; session valid until {grant.expires_at.isoformat()}.")
@@ -227,8 +188,7 @@ def cmd_login(args: argparse.Namespace) -> int:
 
 def _list_assets(directory: Path) -> list[AssetInfo]:
     try:
-        with _authed_client(directory) as client:
-            return client.assets()
+        return service.list_assets(directory=directory, transport=make_transport(directory))
     except ClientError as exc:
         raise ServerCliError(str(exc)) from None
 
@@ -240,48 +200,14 @@ def cmd_assets(args: argparse.Namespace) -> int:
     return 0
 
 
-@dataclass(frozen=True)
-class AssetSpec:
-    name: str
-    address: str
-    asset_type: TargetType
-    criticality: Criticality
-    tags: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class AssetOutcome:
-    state: str  # "created" | "present" | "conflict"
-    existing_address: str | None = None
-
-
 def ensure_assets(specs: list[AssetSpec]) -> dict[str, AssetOutcome]:
-    """Create each missing asset. An existing one (409) is "present" when its address matches
-    the spec and "conflict" otherwise (a different asset already owns the name)."""
-    outcomes: dict[str, AssetOutcome] = {}
+    directory = _directory()
     try:
-        with _authed_client(_directory()) as client:
-            for spec in specs:
-                try:
-                    client.create_asset(
-                        name=spec.name,
-                        address=spec.address,
-                        asset_type=spec.asset_type,
-                        criticality=spec.criticality,
-                        tags=list(spec.tags),
-                    )
-                    outcomes[spec.name] = AssetOutcome("created")
-                except ApiError as exc:
-                    if exc.status != 409:
-                        raise
-                    existing = next((a for a in client.assets() if a.name == spec.name), None)
-                    if existing is not None and existing.address != spec.address:
-                        outcomes[spec.name] = AssetOutcome("conflict", existing.address)
-                    else:
-                        outcomes[spec.name] = AssetOutcome("present")
+        return service.ensure_assets(
+            specs, directory=directory, transport=make_transport(directory)
+        )
     except ClientError as exc:
         raise ServerCliError(str(exc)) from None
-    return outcomes
 
 
 def dashboard_url() -> str:
@@ -295,17 +221,14 @@ def sync_verified() -> frozenset[str]:
     """Fetch the server's verified-manifest allowlist and cache it for later `run`s."""
     directory = _directory()
     try:
-        with _authed_client(directory) as client:
-            hashes = client.verified()
-        client_config.save_verified(directory, hashes)
+        return service.sync_verified(directory=directory, transport=make_transport(directory))
     except ClientError as exc:
         raise ServerCliError(str(exc)) from None
-    return hashes
 
 
 def cached_verified() -> frozenset[str]:
     """Allowlist from the last `plugins list --sync-verified` (empty if never synced or >24 h)."""
-    hashes, stale = client_config.load_verified(_directory())
+    hashes, stale = service.cached_verified(_directory())
     if stale:
         print(
             "warning: cached verified-plugin list is older than 24 h and was ignored; "
@@ -351,11 +274,14 @@ def prepare_upload(args: argparse.Namespace) -> UploadPlan | None:
 
 def upload_result(plan: UploadPlan, result: RunResult, *, json_mode: bool) -> int:
     """Upload a finished local run; local output has already been printed."""
-    payload = json.loads(result.model_dump_json())
     try:
-        with _authed_client(plan.directory) as client:
-            summary = client.upload_run(str(uuid.uuid4()), plan.asset.name, payload)
-    except (ClientError, ServerCliError) as exc:
+        summary = service.upload(
+            result,
+            plan.asset.name,
+            directory=plan.directory,
+            transport=make_transport(plan.directory),
+        )
+    except ClientError as exc:
         _say(f"error: upload failed: {exc}", stderr=True)
         return 1
     _say(

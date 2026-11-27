@@ -150,6 +150,17 @@ def load_token(directory: Path) -> str:
     return token
 
 
+def token_valid_until(directory: Path) -> datetime | None:
+    """Expiry of the stored token if it is still valid, else None (never raises)."""
+    try:
+        load_token(directory)
+        body = json.loads((directory / "token.json").read_text(encoding="utf-8"))
+        expires_at = datetime.fromisoformat(str(body["expires_at"]))
+    except (ClientError, OSError, ValueError, KeyError, TypeError):
+        return None
+    return expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=UTC)
+
+
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
