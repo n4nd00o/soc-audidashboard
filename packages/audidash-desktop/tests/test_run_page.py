@@ -635,12 +635,12 @@ def test_no_plugins_disables_run(
 
 
 def test_main_window_shares_catalog_between_pages(
-    qtbot: QtBot, settings: QSettings, tmp_path: Path
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, isolated: Path
 ) -> None:
     make_plugin(tmp_path, "aaa-plugin")
     make_plugin(tmp_path, "bbb-plugin")
     settings.setValue("plugins_dir", str(tmp_path))
-    win = MainWindow(settings=settings)
+    win = MainWindow(settings=settings, config_dir=isolated)
     qtbot.addWidget(win)
     run_page = win.pages["run"]
     catalog_page = win.pages["catalog"]

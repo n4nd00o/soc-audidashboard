@@ -287,6 +287,12 @@ class CatalogPage(QWidget):
         self.code_view.setPlainText(chr(10).join(parts))
 
 
+def cap_for_display(files: dict[str, bytes]) -> tuple[dict[str, bytes], set[str]]:
+    """Each file capped at MAX_DISPLAY_BYTES; returns (capped files, names that were cut)."""
+    capped = {rel: data[:MAX_DISPLAY_BYTES] for rel, data in files.items()}
+    return capped, {rel for rel, data in files.items() if len(data) > MAX_DISPLAY_BYTES}
+
+
 def _read_for_display(entry: CatalogEntry) -> tuple[dict[str, bytes], set[str]]:
     """Manifest-listed files, each capped at MAX_DISPLAY_BYTES; returns (files, truncated)."""
     files: dict[str, bytes] = {}

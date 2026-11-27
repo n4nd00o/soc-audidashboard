@@ -5,14 +5,14 @@ QLineEdit. Values are converted by ``audidash_core.params.convert_params`` (as i
 
 Integer/boolean parameters without a manifest default get a "definir" checkbox and are left out
 unless it is ticked, so the plugin's own default applies (as when the CLI omits ``--param``).
-Plugin-derived tooltips are HTML-escaped (Qt auto-detects rich text in tooltips).
+Plugin-derived tooltips go through ``Qt.convertFromPlainText`` (Qt auto-detects rich text).
 """
-
-import html
 
 from audidash_core.cli_format import clean_line
 from audidash_core.manifest import ParameterSpec, PluginManifest
 from audidash_core.params import ParameterError, convert_params
+from PySide6.QtCore import Qt
+from PySide6.QtGui import Qt as QtGuiQt
 from PySide6.QtWidgets import (
     QCheckBox,
     QFormLayout,
@@ -31,8 +31,8 @@ SET_CHECK_TEXT = "definir"
 
 
 def plain_tooltip(text: str) -> str:
-    """Tooltip text that Qt can only render literally."""
-    return html.escape(clean_line(text))
+    """Tooltip that Qt renders literally: rich text with every metacharacter an entity."""
+    return QtGuiQt.convertFromPlainText(clean_line(text), Qt.WhiteSpaceMode.WhiteSpaceNormal)
 
 
 def _needs_set_check(spec: ParameterSpec) -> bool:

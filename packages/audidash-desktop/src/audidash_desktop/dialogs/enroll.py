@@ -6,6 +6,7 @@ step 2 accept the enrolment token. Editing any step-1 field discards the verific
 """
 
 import hmac
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,9 +52,15 @@ class _Verified:
 class EnrollDialog(QDialog):
     enrolled = Signal()
 
-    def __init__(self, directory: Path, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        parent: QWidget | None = None,
+        on_success: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__(parent)
         self._dir = directory
+        self._on_success = on_success
         self._verified: _Verified | None = None
         self._generation = 0
         self.setWindowTitle("Cadastrar dispositivo")
@@ -244,6 +251,10 @@ class EnrollDialog(QDialog):
         )
 
     def _on_enrolled(self, _result: object) -> None:
+        if self._on_success is not None:
+            # Page-level hook first: it must run even if this dialog was closed (and destroyed)
+            # while the call was running; the workers drop the RuntimeError the widgets raise then.
+            self._on_success()
         self.token_edit.clear()
         self.enroll_button.setEnabled(True)
         self.enrolled.emit()

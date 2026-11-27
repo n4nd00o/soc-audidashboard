@@ -17,13 +17,23 @@ from PySide6.QtWidgets import (
 )
 
 from audidash_desktop.dialogs.common import plain_label
-from audidash_desktop.pages.catalog import TROJAN_BANNER, TRUST_LABELS, format_details
+from audidash_desktop.pages.catalog import (
+    TROJAN_BANNER,
+    TRUNCATED_MARK,
+    TRUST_LABELS,
+    cap_for_display,
+    format_details,
+)
 from audidash_desktop.theme import ThemeTokens
 from audidash_desktop.widgets.code_view import CodeView
 
 ETHICAL_NOTICE = (
     "AVISO: use o AudiDashboard apenas em infraestrutura que você está autorizado a auditar. "
     "Varreduras não autorizadas podem ser ilegais."
+)
+OVERSIZE_BANNER = (
+    "Algum arquivo é grande demais para ser revisado por completo aqui (limite de 512 KiB "
+    "por arquivo): este plugin não pode ser executado."
 )
 REVIEW_CHECK_TEXT = "Revisei o código e quero executar"
 COMMUNITY_TEXT = (
@@ -64,6 +74,10 @@ class RunConfirmDialog(QDialog):
             )
         )
         self.trojan_banner.hide()
+        self.oversize_banner = plain_label(OVERSIZE_BANNER)
+        self.oversize_banner.setStyleSheet(self.trojan_banner.styleSheet())
+        self.oversize_banner.hide()
+        self._oversize = False
         self.code_view: CodeView | None = None
         self.review_check: QCheckBox | None = None
 
@@ -91,16 +105,31 @@ class RunConfirmDialog(QDialog):
         layout.addWidget(plain_label(COMMUNITY_TEXT))
         self.trojan_banner.setVisible(has_invisible_chars(files))
         layout.addWidget(self.trojan_banner)
+        layout.addWidget(self.oversize_banner)
+        shown, cut = cap_for_display(files)
+        self._oversize = bool(cut)
+        self.oversize_banner.setVisible(self._oversize)
         self.code_view = CodeView(self.entry.manifest.runtime.value, tokens)
-        self.code_view.setPlainText(render_source(files))
+        parts = []
+        for rel, data in shown.items():
+            parts.append(render_source({rel: data}))
+            if rel in cut:
+                parts.append(TRUNCATED_MARK)
+        self.code_view.setPlainText(chr(10).join(parts))
         layout.addWidget(self.code_view, 2)
         self.review_check = QCheckBox(REVIEW_CHECK_TEXT)
-        self.review_check.toggled.connect(self.run_button.setEnabled)
+        # An unreviewable (truncated) source can never be confirmed.
+        self.review_check.setEnabled(not self._oversize)
+        self.review_check.toggled.connect(
+            lambda on: self.run_button.setEnabled(on and not self._oversize)
+        )
         layout.addWidget(self.review_check)
         self.run_button.setEnabled(False)
 
     def reviewed(self) -> bool:
         """True when the run may proceed (community plugins need the explicit tick)."""
+        if self._oversize:
+            return False
         return self.review_check is None or self.review_check.isChecked()
 
     def accept(self) -> None:

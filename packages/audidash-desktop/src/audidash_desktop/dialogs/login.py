@@ -1,5 +1,6 @@
 """Login dialog: username, password and TOTP; the call runs in a worker thread."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 from audidash_core.client import service
@@ -24,14 +25,22 @@ TOTP_LENGTH = 6
 class LoginDialog(QDialog):
     logged_in = Signal()
 
-    def __init__(self, directory: Path, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        parent: QWidget | None = None,
+        on_success: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__(parent)
         self._dir = directory
+        self._on_success = on_success
         self.setWindowTitle("Entrar")
         self.username_edit = QLineEdit()
         self.password_edit = QLineEdit()
         self.password_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.totp_edit = QLineEdit()
+        # Not undoable once cleared, and never echoed back when the field is re-entered.
+        self.totp_edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
         self.totp_edit.setMaxLength(TOTP_LENGTH)
         self.totp_edit.setValidator(
             QRegularExpressionValidator(QRegularExpression(rf"\d{{0,{TOTP_LENGTH}}}"))
@@ -71,6 +80,10 @@ class LoginDialog(QDialog):
         )  # fmt: skip
 
     def _on_ok(self, _grant: object) -> None:
+        if self._on_success is not None:
+            # Page-level hook first: it must run even if this dialog was closed (and destroyed)
+            # while the call was running; the workers drop the RuntimeError the widgets raise then.
+            self._on_success()
         self.submit_button.setEnabled(True)
         self.logged_in.emit()
         self.accept()

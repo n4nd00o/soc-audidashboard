@@ -1,5 +1,8 @@
+from pathlib import Path
+
 import pytest
 from audidash_desktop.app import main
+from audidash_desktop.logging_setup import shutdown_logging
 from audidash_desktop.main_window import MainWindow
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QApplication, QListWidget, QStackedWidget
@@ -9,8 +12,10 @@ LABELS = ["Catálogo", "Alvos", "Executar", "Resultados", "Conta"]
 KEYS = ["catalog", "targets", "run", "results", "account"]
 
 
-def test_window_has_five_nav_entries_in_order(qtbot: QtBot, settings: QSettings) -> None:
-    win = MainWindow(settings=settings)
+def test_window_has_five_nav_entries_in_order(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path
+) -> None:
+    win = MainWindow(settings=settings, config_dir=tmp_path)
     qtbot.addWidget(win)
     assert win.windowTitle() == "SOC AudiDashboard"
     nav = win.findChild(QListWidget)
@@ -20,8 +25,8 @@ def test_window_has_five_nav_entries_in_order(qtbot: QtBot, settings: QSettings)
     assert nav.focusPolicy() != Qt.FocusPolicy.NoFocus
 
 
-def test_nav_selection_switches_page(qtbot: QtBot, settings: QSettings) -> None:
-    win = MainWindow(settings=settings)
+def test_nav_selection_switches_page(qtbot: QtBot, settings: QSettings, tmp_path: Path) -> None:
+    win = MainWindow(settings=settings, config_dir=tmp_path)
     qtbot.addWidget(win)
     nav = win.findChild(QListWidget)
     stack = win.findChild(QStackedWidget)
@@ -31,23 +36,25 @@ def test_nav_selection_switches_page(qtbot: QtBot, settings: QSettings) -> None:
     assert stack.currentWidget() is win.pages["results"]
 
 
-def test_theme_toggle_persists(qtbot: QtBot, settings: QSettings) -> None:
-    win = MainWindow(settings=settings)
+def test_theme_toggle_persists(qtbot: QtBot, settings: QSettings, tmp_path: Path) -> None:
+    win = MainWindow(settings=settings, config_dir=tmp_path)
     qtbot.addWidget(win)
     assert win.theme_mode == "dark"
     win.toggle_theme()
     assert str(win.theme_mode) == "light"
     assert settings.value("theme") == "light"
-    again = MainWindow(settings=settings)
+    again = MainWindow(settings=settings, config_dir=tmp_path)
     qtbot.addWidget(again)
     assert again.theme_mode == "light"
     again.toggle_theme()
     assert settings.value("theme") == "dark"
 
 
-def test_invalid_stored_theme_falls_back_to_dark(qtbot: QtBot, settings: QSettings) -> None:
+def test_invalid_stored_theme_falls_back_to_dark(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path
+) -> None:
     settings.setValue("theme", "neon")
-    win = MainWindow(settings=settings)
+    win = MainWindow(settings=settings, config_dir=tmp_path)
     qtbot.addWidget(win)
     assert win.theme_mode == "dark"
 
@@ -62,7 +69,11 @@ def test_version_flag(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.Mo
 
 
 def test_main_runs_event_loop(
-    qtbot: QtBot, settings: QSettings, monkeypatch: pytest.MonkeyPatch
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(QApplication, "exec", lambda: 7)
-    assert main([], settings=settings) == 7
+    try:
+        assert main([], settings=settings, config_dir=tmp_path) == 7
+    finally:
+        shutdown_logging()
+    assert (tmp_path / "logs" / "desktop.log").exists()

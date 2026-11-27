@@ -1,6 +1,6 @@
 """Run blocking service calls off the GUI thread.
 
-Only ``str(exc)`` of a ``ClientError`` (already a one-line, secret-free message) reaches the UI;
+Only the PT-BR text of a ``ClientError`` (see ``messages``) reaches the UI;
 anything else becomes a generic message and only the exception type name is logged.
 """
 
@@ -10,6 +10,8 @@ from typing import Any
 
 from audidash_core.client.config import ClientError
 from PySide6.QtCore import QObject, QThread, Signal, Slot
+
+from audidash_desktop.messages import client_error_text
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +34,7 @@ class ServiceWorker(QObject):
         try:
             result = self._fn()
         except ClientError as exc:
-            self.failed.emit(str(exc))
+            self.failed.emit(client_error_text(exc))
             return
         except Exception as exc:
             log.error("service call failed: %s", type(exc).__name__)

@@ -452,8 +452,8 @@ def test_run_finished_saves_and_uploaded_marks(qtbot: QtBot, isolated: Path) -> 
     assert HistoryStore(isolated).load_all()[0].asset == "web-01"
 
 
-def test_main_window_wires_results_page(qtbot: QtBot, settings: QSettings) -> None:
-    window = MainWindow(settings)
+def test_main_window_wires_results_page(qtbot: QtBot, settings: QSettings, isolated: Path) -> None:
+    window = MainWindow(settings, config_dir=isolated)
     qtbot.addWidget(window)
     assert isinstance(window.pages["results"], ResultsPage)
     result = make_result()

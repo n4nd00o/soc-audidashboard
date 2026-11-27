@@ -8,7 +8,7 @@ import logging
 from functools import partial
 from pathlib import Path
 
-from audidash_core.cli_format import clean_line
+from audidash_core.cli_format import clean, clean_line
 from audidash_core.client import service
 from audidash_core.client.api import AssetInfo, UploadSummary
 from audidash_core.client.config import default_config_dir
@@ -95,11 +95,11 @@ def score_text(result: RunResult, criticality: Criticality | None) -> str:
 def finding_detail(finding: Finding) -> str:
     parts = [clean_line(finding.title)]
     if finding.evidence:
-        parts.append("Evidência:\n" + finding.evidence)
+        parts.append("Evidência:\n" + clean(finding.evidence))
     if finding.recommendation:
-        parts.append("Recomendação:\n" + finding.recommendation)
+        parts.append("Recomendação:\n" + clean(finding.recommendation))
     if finding.references:
-        parts.append("Referências:\n" + "\n".join(finding.references))
+        parts.append("Referências:\n" + "\n".join(clean_line(r) for r in finding.references))
     return "\n\n".join(parts)
 
 
@@ -126,6 +126,7 @@ class ResultsPage(QWidget):
         self._findings: list[Finding] = []
         # id(result) -> (result, key): ties a finished run to its history file until it is uploaded.
         self._fresh: dict[int, tuple[RunResult, str]] = {}
+        # History keys with an upload in flight: our own Reenviar or the Run page's automatic one.
         self._uploading: set[str] = set()
         self.confirm_box: QMessageBox | None = None
         self._build_ui()
@@ -202,6 +203,9 @@ class ResultsPage(QWidget):
         """Reload the list from disk (local IO on the GUI thread: at most 50 small files)."""
         selected = self.current_entry()
         self._entries = self.store.load_all()
+        present = {e.key for e in self._entries}
+        self._fresh = {k: v for k, v in self._fresh.items() if v[1] in present}
+        self._uploading &= present
         table = self.runs_table
         table.blockSignals(True)
         table.setRowCount(len(self._entries))
@@ -241,10 +245,25 @@ class ResultsPage(QWidget):
         self._fresh[id(result)] = (result, entry.key)
         self.refresh()
 
+    def on_upload_started(self, result: object) -> None:
+        """The Run page is uploading this run: Reenviar must not start a second upload."""
+        known = self._fresh.get(id(result))
+        if known is not None:
+            self._uploading.add(known[1])
+            self._update_buttons()
+
+    def on_upload_failed(self, result: object) -> None:
+        """The Run page's upload failed: the entry may be re-sent manually again."""
+        known = self._fresh.get(id(result))
+        if known is not None:
+            self._uploading.discard(known[1])
+            self._update_buttons()
+
     def on_run_uploaded(self, result: object) -> None:
         """Mark the run's history file as uploaded (``RunPage.uploaded``)."""
         known = self._fresh.pop(id(result), None)
         if known is not None:
+            self._uploading.discard(known[1])
             self._mark_uploaded(known[1])
 
     def _mark_uploaded(self, key: str) -> None:
@@ -368,9 +387,11 @@ class ResultsPage(QWidget):
         )
 
     def _on_resent(self, key: str, summary: object) -> None:
+        if not isinstance(summary, UploadSummary):
+            self._on_resend_failed(key, "resposta inesperada do servidor")
+            return
         self._uploading.discard(key)
-        if isinstance(summary, UploadSummary):
-            self.status_label.setText(f"Enviado: pontuação do ativo {summary.asset_score:.1f}.")
+        self.status_label.setText(f"Enviado: pontuação do ativo {summary.asset_score:.1f}.")
         self._mark_uploaded(key)
 
     def _on_resend_failed(self, key: str, message: str) -> None:
