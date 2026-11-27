@@ -1,18 +1,34 @@
+import base64
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from audidash_core.manifest import compute_hashes
-from audidash_desktop.pages.catalog import CatalogPage
-from audidash_desktop.paths import plugins_dir
+from audidash_core.catalog import build_index, sign_index
+from audidash_core.manifest import compute_hashes, read_manifest
+from audidash_desktop.pages.catalog import (
+    MAX_DISPLAY_BYTES,
+    TRUNCATED_MARK,
+    CatalogPage,
+)
+from audidash_desktop.paths import _repo_dir, plugins_dir
 from audidash_desktop.theme import ThemeTokens
 from audidash_desktop.widgets.code_view import CodeView
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QLabel, QPlainTextEdit, QTableWidget
 from pytestqt.qtbot import QtBot
 
 BIDI = "\u202e"
+
+
+@pytest.fixture(autouse=True)
+def isolated_config(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Never read the developer's real verified.json."""
+    cfg = tmp_path_factory.mktemp("cfg")
+    monkeypatch.setattr("audidash_desktop.pages.catalog.default_config_dir", lambda: cfg)
 
 
 def make_plugin(
@@ -54,6 +70,12 @@ def cell(table: QTableWidget, row: int, col: int) -> str:
     item = table.item(row, col)
     assert item is not None
     return item.text()
+
+
+def badge_color(table: QTableWidget, row: int) -> str:
+    item = table.item(row, 2)
+    assert item is not None
+    return item.foreground().color().name()
 
 
 def table_of(page: CatalogPage) -> QTableWidget:
@@ -151,11 +173,75 @@ def test_missing_file_shows_error_not_crash(
     (plugin_dir / "run.py").unlink()
     page = make_page(qtbot, settings, tmp_path)
     page.show()
-    # Entry is community (integrity fails) but still listed; selecting must not raise.
     page.tabs.setCurrentIndex(1)
-    if table_of(page).rowCount():
-        table_of(page).selectRow(0)
-        assert page.integrity_banner.isVisible()
+    assert table_of(page).rowCount() == 1
+    table_of(page).selectRow(0)
+    assert page.integrity_banner.isVisible()
+
+
+def test_oversize_file_is_truncated_and_not_reviewable(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path
+) -> None:
+    make_plugin(tmp_path, source=("x = 1" + chr(10)) * (MAX_DISPLAY_BYTES // 3))
+    page = make_page(qtbot, settings, tmp_path)
+    page.show()
+    page.tabs.setCurrentIndex(1)
+    table_of(page).selectRow(0)
+    assert page.integrity_banner.isVisible()
+    assert TRUNCATED_MARK in page.code_view.toPlainText()
+
+
+def test_stale_verified_list_shows_hint(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_plugin(tmp_path)
+    monkeypatch.setattr(
+        "audidash_desktop.pages.catalog.cached_verified", lambda _d: (frozenset(), True)
+    )
+    page = make_page(qtbot, settings, tmp_path)
+    page.show()
+    assert page.stale_label.isVisible()
+    assert "desatualizada" in page.stale_label.text()
+
+
+def test_official_and_verified_badges(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = Ed25519PrivateKey.generate()
+    make_plugin(tmp_path, "off-plugin")
+    verified_dir = make_plugin(tmp_path, "ver-plugin")
+    make_plugin(tmp_path, "com-plugin")
+    # Sign the index while only the two intended plugins exist in it.
+    com_dir = tmp_path / "com-plugin"
+    stash = tmp_path.parent / (tmp_path.name + "-stash")
+    com_dir.rename(stash)
+    ver_stash = tmp_path.parent / (tmp_path.name + "-ver")
+    verified_dir.rename(ver_stash)
+    index = build_index(tmp_path)
+    (tmp_path / "index.json").write_bytes(index)
+    (tmp_path / "index.sig").write_bytes(base64.b64encode(sign_index(index, key)))
+    ver_stash.rename(verified_dir)
+    stash.rename(com_dir)
+    _, digest = read_manifest(verified_dir)
+    monkeypatch.setattr(
+        "audidash_desktop.pages.catalog.packaged_public_key", lambda: key.public_key()
+    )
+    monkeypatch.setattr(
+        "audidash_desktop.pages.catalog.cached_verified",
+        lambda _d: (frozenset({digest}), False),
+    )
+    page = make_page(qtbot, settings, tmp_path)
+    table = table_of(page)
+    tokens = ThemeTokens.for_mode("dark")
+    got = {
+        cell(table, r, 0): (cell(table, r, 2), badge_color(table, r))
+        for r in range(table.rowCount())
+    }
+    assert got == {
+        "com-plugin": ("Comunidade", tokens.band_moderate),
+        "off-plugin": ("Oficial", tokens.band_low),
+        "ver-plugin": ("Verificado", tokens.accent),
+    }
 
 
 def test_no_plugins_dir_shows_empty_state(
@@ -180,22 +266,41 @@ def test_set_plugins_dir_persists_and_reloads(
     assert table_of(page).rowCount() == 1
 
 
+REAL_REPO_PLUGINS = Path(__file__).resolve().parents[3] / "plugins"
+
+
 def test_plugins_dir_resolution(
     settings: QSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings.setValue("plugins_dir", str(tmp_path))
     assert plugins_dir(settings) == tmp_path
     settings.setValue("plugins_dir", str(tmp_path / "missing"))
-    # Missing configured dir falls back to the repo plugins/ in dev.
-    repo = plugins_dir(settings)
-    assert repo is not None
-    assert repo.name == "plugins"
+    assert plugins_dir(settings) == REAL_REPO_PLUGINS
     bundle = tmp_path / "bundle"
     (bundle / "plugins").mkdir(parents=True)
     settings.remove("plugins_dir")
     monkeypatch.setattr("sys.frozen", True, raising=False)
     monkeypatch.setattr("sys._MEIPASS", str(bundle), raising=False)
     assert plugins_dir(settings) == bundle / "plugins"
+
+
+def test_frozen_without_bundled_plugins_is_none(
+    settings: QSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("sys.frozen", True, raising=False)
+    monkeypatch.setattr("sys._MEIPASS", str(tmp_path), raising=False)
+    assert plugins_dir(settings) is None
+
+
+def test_stray_plugins_ancestor_is_not_accepted(tmp_path: Path) -> None:
+    (tmp_path / "plugins").mkdir()
+    nested = tmp_path / "a" / "b" / "pkg.py"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("", encoding="utf-8")
+    assert _repo_dir(nested) is None
+    (tmp_path / "packages" / "audidash-core").mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    assert _repo_dir(nested) == (tmp_path / "plugins").resolve()
 
 
 def test_code_view_is_read_only_and_highlights(qtbot: QtBot) -> None:
