@@ -179,6 +179,8 @@ def fetch_server_ca(
 
     No secret is involved. The caller must have the fingerprint verified (or confirmed by the
     user) before any enrolment token is requested or sent.
+    `transport` is a test seam that disables
+    certificate pinning; production callers must not pass it.
     """
     try:
         ca_pem = fetch_ca_pem(dashboard, transport=transport)
@@ -225,6 +227,10 @@ def enroll(
     CALLER must already have obtained the user's confirmation) the connection is unverified,
     and ``confirmed_fingerprint`` / ``ca_pem`` is the fingerprint of the CA the user
     confirmed, which the CA returned by the server must then equal.
+
+
+    `transport` is a test seam that disables
+    certificate pinning; production callers must not pass it.
     """
     dashboard = validate_https_url(req.dashboard_url, "dashboard URL")
     api = validate_https_url(req.api_url, "API URL")
@@ -237,10 +243,29 @@ def enroll(
     verified = req.ca_fingerprint is not None
     if req.ca_fingerprint is not None:
         actual = verify_ca(ca_pem, req.ca_fingerprint)
-    elif ca_pem is not None:
-        actual = identity.cert_fingerprint(ca_pem)
-    else:
-        actual = confirmed_fingerprint or ""
+    confirmed = (
+        identity.normalize_fingerprint(confirmed_fingerprint)
+        if confirmed_fingerprint is not None
+        else None
+    )
+    if not verified:
+        # Explicit insecure mode: refuse BEFORE any key or network use unless the CA the user
+        # confirmed is known, so the returned CA can always be compared against it.
+        if confirmed is None:
+            raise ServiceError(
+                "insecure first contact needs the confirmed CA fingerprint; the token was not sent"
+            )
+        if ca_pem is not None:
+            try:
+                downloaded = identity.cert_fingerprint(ca_pem)
+            except ValueError as exc:
+                raise ServiceError(str(exc)) from None
+            if not hmac.compare_digest(downloaded, confirmed):
+                raise ServiceError(
+                    "the CA certificate differs from the confirmed fingerprint; "
+                    "the token was not sent"
+                )
+        actual = confirmed
 
     key = identity.generate_key()
     try:
@@ -288,6 +313,9 @@ def login(
     directory: Path,
     transport: httpx.BaseTransport | None = None,
 ) -> TokenGrant:
+    """Log in and store the API token.
+    `transport` is a test seam that disables
+    certificate pinning; production callers must not pass it."""
     config = require_enrolled(directory)
     with ApiClient(config, transport) as client:
         grant = client.login(username, password, totp)
@@ -301,6 +329,9 @@ def login(
 def list_assets(
     *, directory: Path, transport: httpx.BaseTransport | None = None
 ) -> list[AssetInfo]:
+    """List the server's assets.
+    `transport` is a test seam that disables
+    certificate pinning; production callers must not pass it."""
     with _authed_client(directory, transport) as client:
         return client.assets()
 
@@ -312,7 +343,10 @@ def ensure_assets(
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, AssetOutcome]:
     """Create each missing asset. An existing one (409) is "present" when its address matches
-    the spec and "conflict" otherwise (a different asset already owns the name)."""
+    the spec and "conflict" otherwise (a different asset already owns the name).
+
+    `transport` is a test seam that disables
+    certificate pinning; production callers must not pass it."""
     outcomes: dict[str, AssetOutcome] = {}
     with _authed_client(directory, transport) as client:
         for spec in specs:
@@ -342,7 +376,9 @@ def ensure_assets(
 def sync_verified(
     *, directory: Path, transport: httpx.BaseTransport | None = None
 ) -> frozenset[str]:
-    """Fetch the server's verified-manifest allowlist and cache it for later runs."""
+    """Fetch the server's verified-manifest allowlist and cache it for later runs.
+    `transport` is a test seam that disables
+    certificate pinning; production callers must not pass it."""
     with _authed_client(directory, transport) as client:
         hashes = client.verified()
     client_config.save_verified(directory, hashes)
@@ -364,7 +400,9 @@ def upload(
     directory: Path,
     transport: httpx.BaseTransport | None = None,
 ) -> UploadSummary:
-    """Upload a finished local run under a fresh run id."""
+    """Upload a finished local run under a fresh run id.
+    `transport` is a test seam that disables
+    certificate pinning; production callers must not pass it."""
     payload = json.loads(result.model_dump_json())
     with _authed_client(directory, transport) as client:
         return client.upload_run(str(uuid.uuid4()), asset, payload)

@@ -216,13 +216,13 @@ def test_enroll_refuses_replacing_identity_without_force(env: Env) -> None:  # n
 
 
 @pytest.mark.parametrize(
-    ("dashboard", "api", "name"),
+    ("dashboard", "api", "name", "message"),
     [
-        ("http://testserver", API, "laptop"),
-        (SERVER, "https://u:p@testserver", "laptop"),
-        (SERVER, API, "bad\x00name"),
-        (SERVER, API, "x" * 129),
-        (SERVER, API, "  "),
+        ("http://testserver", API, "laptop", "dashboard URL must be an https"),
+        (SERVER, "https://u:p@testserver", "laptop", "API URL must be an https"),
+        (SERVER, API, "bad\x00name", "device name must be 1-128"),
+        (SERVER, API, "x" * 129, "device name must be 1-128"),
+        (SERVER, API, "  ", "device name must be 1-128"),
     ],
 )
 def test_enroll_validates_request_fields(
@@ -230,8 +230,9 @@ def test_enroll_validates_request_fields(
     dashboard: str,
     api: str,
     name: str,
+    message: str,
 ) -> None:
-    with pytest.raises(ServiceError):
+    with pytest.raises(ServiceError, match=message):
         service.enroll(
             EnrollRequest(dashboard, api, name, "ab" * 32),
             env.new_token(),
@@ -240,6 +241,65 @@ def test_enroll_validates_request_fields(
             transport=env.transport,
         )
     assert env.transport.requests == []
+
+
+def test_insecure_enroll_without_any_confirmed_ca_never_posts(env: Env) -> None:  # noqa: F811
+    with pytest.raises(ServiceError, match="confirmed CA fingerprint"):
+        service.enroll(
+            _request(None),
+            env.new_token(),
+            ca_pem=None,
+            directory=env.config_dir,
+            transport=env.transport,
+        )
+    assert ("POST", "/enroll") not in env.transport.requests
+    assert not env.config_dir.exists() or list(env.config_dir.glob("*")) == []
+
+
+def test_insecure_enroll_with_malformed_confirmed_fingerprint_never_posts(
+    env: Env,  # noqa: F811
+) -> None:
+    with pytest.raises(ServiceError, match="confirmed CA fingerprint"):
+        service.enroll(
+            _request(None),
+            env.new_token(),
+            ca_pem=None,
+            confirmed_fingerprint="nope",
+            directory=env.config_dir,
+            transport=env.transport,
+        )
+    assert env.transport.requests == []
+
+
+def test_insecure_enroll_with_malformed_ca_pem_never_posts(env: Env) -> None:  # noqa: F811
+    with pytest.raises(ServiceError):
+        service.enroll(
+            _request(None),
+            env.new_token(),
+            ca_pem="not a certificate",
+            confirmed_fingerprint="ab" * 32,
+            directory=env.config_dir,
+            transport=env.transport,
+        )
+    assert env.transport.requests == []
+
+
+def test_insecure_enroll_with_ca_not_matching_confirmation_never_posts(
+    env: Env,  # noqa: F811
+) -> None:
+    ca_pem, _fingerprint = service.fetch_server_ca(SERVER, transport=env.transport)
+    env.transport.requests.clear()
+    with pytest.raises(ServiceError, match="differs from the confirmed"):
+        service.enroll(
+            _request(None),
+            env.new_token(),
+            ca_pem=ca_pem,
+            confirmed_fingerprint="cd" * 32,
+            directory=env.config_dir,
+            transport=env.transport,
+        )
+    assert env.transport.requests == []
+    assert not client_config.is_enrolled(env.config_dir)
 
 
 # ------------------------------------------------------------------ login / session
