@@ -20,7 +20,7 @@ MIN_VERSION = (3, 12)
 VERSION_TIMEOUT_S = 10
 IS_WINDOWS = sys.platform == "win32"
 _VERSION_RE = re.compile(r"Python\s+(\d+)\.(\d+)\.(\d+)")
-_LAUNCHER_ARGS = ["py", "-3.12", "-c", "import sys; print(sys.executable)"]
+_LAUNCHER_ARGS = ["-3.12", "-c", "import sys; print(sys.executable)"]
 
 
 @dataclass(frozen=True)
@@ -75,9 +75,13 @@ def check_interpreter(path: str) -> InterpreterCheck:
 
 def _launcher_path() -> str | None:
     """Resolve the Windows ``py -3.12`` launcher to a real executable path."""
+    # A bare "py" would make Windows CreateProcess look in the CWD first: resolve and vet it.
+    launcher = shutil.which("py")
+    if not launcher or _in_cwd(launcher):
+        return None
     try:
-        proc = subprocess.run(  # noqa: S603 - fixed argument list
-            _LAUNCHER_ARGS,
+        proc = subprocess.run(  # noqa: S603 - absolute launcher path, fixed arguments
+            [launcher, *_LAUNCHER_ARGS],
             capture_output=True,
             text=True,
             timeout=VERSION_TIMEOUT_S,

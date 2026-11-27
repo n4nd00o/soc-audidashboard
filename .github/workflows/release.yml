@@ -49,7 +49,6 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then
             # A windowed exe has no console: only the exit code can be checked.
             ./dist/audidash-desktop/audidash-desktop.exe --version
-            echo "exit code: $?"
           else
             out="$(./dist/audidash-desktop/audidash-desktop --version)"
             echo "$out"
@@ -71,7 +70,8 @@ jobs:
             if [ "$RUNNER_OS" = "Windows" ]; then
               powershell -NoProfile -Command "Compress-Archive -Path 'dist/audidash-desktop' -DestinationPath 'out/${name}'"
             else
-              (cd dist && zip -qr "../out/${name}" audidash-desktop)
+              # ditto keeps symlinks (Qt frameworks) intact, unlike a plain zip
+              ditto -c -k --keepParent dist/audidash-desktop "out/${name}"
             fi
           else
             tar -C dist -czf "out/${name}" audidash-desktop

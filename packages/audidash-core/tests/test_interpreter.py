@@ -218,3 +218,29 @@ def test_windows_skips_candidates_in_the_current_directory(
     monkeypatch.setattr(interpreter, "check_interpreter", check)
     assert detect_interpreter() == str(real)
     assert seen == [str(real)]  # the planted one was never even executed
+
+
+def test_planted_py_launcher_in_cwd_is_never_executed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planted = tmp_path / "py.exe"
+    planted.write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(interpreter, "IS_WINDOWS", True)
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n: str(planted))
+    run = fake_run(str(planted))
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", run)
+    assert interpreter._launcher_path() is None
+    assert run.calls == []
+
+
+def test_launcher_is_run_by_absolute_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = tmp_path / "bin" / "py.exe"
+    real.parent.mkdir()
+    real.write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n: str(real))
+    run = fake_run("C:/py312/python.exe")
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", run)
+    assert interpreter._launcher_path() == "C:/py312/python.exe"
+    assert run.calls[0]["cmd"][0] == str(real)

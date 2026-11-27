@@ -923,3 +923,46 @@ def test_worker_runs_with_the_policy_interpreter_not_a_frozen_executable(
     dialog = confirm(qtbot, page)
     run_to_end(qtbot, page, dialog)
     assert run_spy.calls[0][1]["python"] == Path(sys.executable)
+
+
+def test_stale_python_probe_result_is_ignored(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "plugins"
+    make_plugin(root)
+    sign_all(root, monkeypatch)
+    page, _ = make_page(qtbot, settings, root, isolated)
+    page.refresh_python()  # probe 1 in flight
+    page.refresh_python()  # probe 2 supersedes it
+    page._on_python_checked(None, 1)  # late answer of probe 1
+    assert page.python_available
+    page._on_python_checked(None, 2)
+    assert not page.python_available
+
+
+def test_worker_does_not_probe_python_for_non_python_plugins(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_spy: Spy,
+) -> None:
+    probes: list[Any] = []
+    monkeypatch.setattr(
+        "audidash_desktop.runner_bridge.python_for_plugins", lambda c: probes.append(c)
+    )
+    root = tmp_path / "plugins"
+    make_plugin(root, runtime="bash", entrypoint="run.py")
+    sign_all(root, monkeypatch)
+    page, _ = make_page(qtbot, settings, root, isolated)
+    page.target_edit.setText("host-01")
+    dialog = confirm(qtbot, page)
+    with qtbot.waitSignal(page.run_finished, timeout=RUN_TIMEOUT_MS):
+        dialog.run_button.click()
+    assert probes == []
+    assert run_spy.calls[0][1]["python"] is None

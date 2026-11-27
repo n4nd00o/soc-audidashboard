@@ -105,8 +105,19 @@ _PY_BOOTSTRAP = (
 )
 
 
+class SdkNotBundledError(RuntimeError):
+    """The frozen app lacks its bundled SDK sources."""
+
+
 def _is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
+
+
+def _same_path(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except (OSError, ValueError):
+        return True  # cannot tell: treat as the same, i.e. refuse
 
 
 def _stage_sdk(dest: Path) -> Path:
@@ -117,8 +128,12 @@ def _stage_sdk(dest: Path) -> Path:
     """
     if _is_frozen():
         # In a frozen app the package is bytecode inside the archive; the .py sources the
-        # plugin's interpreter needs are bundled as data next to it.
-        source_dir = Path(getattr(sys, "_MEIPASS", "")) / "audidash_sdk"
+        # plugin's interpreter needs are bundled as data next to it. Fail closed: never fall
+        # back to a CWD-relative or foreign directory.
+        meipass = getattr(sys, "_MEIPASS", None)
+        source_dir = Path(meipass) / "audidash_sdk" if meipass else None
+        if source_dir is None or not (source_dir / "__init__.py").is_file():
+            raise SdkNotBundledError("audidash_sdk is not bundled with the frozen app")
     else:
         spec = importlib.util.find_spec("audidash_sdk")
         if spec is None or spec.origin is None:
@@ -434,8 +449,11 @@ def _run_local(
         payload = _payload(run_input)
     except (TypeError, ValueError):
         return run.result(RunStatus.error, "invalid_input")
-    if manifest.runtime is Runtime.python and python is None and _is_frozen():
-        return run.result(RunStatus.error, "python_not_found")
+    if manifest.runtime is Runtime.python and _is_frozen():
+        if python is None:
+            return run.result(RunStatus.error, "python_not_found")
+        if _same_path(python, Path(sys.executable)):  # the frozen app is not a Python
+            return run.result(RunStatus.error, "python_not_allowed")
     scrub = _Scrubber(run_input.credentials)
 
     with (
@@ -451,7 +469,10 @@ def _run_local(
         except IntegrityError as exc:
             return run.result(RunStatus.blocked, f"integrity: {_short(str(exc))}")
 
-        sdk_dir = _stage_sdk(root / "sdk") if manifest.runtime is Runtime.python else None
+        try:
+            sdk_dir = _stage_sdk(root / "sdk") if manifest.runtime is Runtime.python else None
+        except SdkNotBundledError:
+            return run.result(RunStatus.error, "sdk_not_bundled")
         argv = interpreter_argv(
             manifest.runtime,
             code_dir / manifest.entrypoint,

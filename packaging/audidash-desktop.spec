@@ -3,7 +3,7 @@
 #   uv sync --locked --group build
 #   uv run pyinstaller packaging/audidash-desktop.spec --noconfirm
 #
-# Output: dist/audidash-desktop/ (and an .app bundle on macOS). The frozen executable is never a
+# Output: dist/audidash-desktop/ (a plain onedir folder on every OS, no .app BUNDLE). The frozen executable is never a
 # Python for plugins: they run with a system Python >= 3.12 (see audidash_core.interpreter).
 # ruff: noqa
 from pathlib import Path

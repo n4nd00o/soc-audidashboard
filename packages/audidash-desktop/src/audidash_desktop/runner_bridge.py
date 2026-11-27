@@ -6,6 +6,7 @@ from pathlib import Path
 
 from audidash_core.catalog import CatalogEntry
 from audidash_core.interpreter import python_for_plugins
+from audidash_core.manifest import Runtime
 from audidash_core.runner import DEFAULT_TIMEOUT_S, RunInput, run_local
 from PySide6.QtCore import QObject, QThread, Signal
 
@@ -42,7 +43,11 @@ class RunWorker(QThread):
         entry = self._entry
         try:
             # Frozen apps never run plugins with their own executable: system Python or None.
-            python = python_for_plugins(self._configured_python)
+            python = (
+                python_for_plugins(self._configured_python)
+                if entry.manifest.runtime is Runtime.python
+                else None
+            )
             # Pin what was reviewed: plugin.yaml or file swaps after the review are blocked.
             result = run_local(
                 entry.path,
