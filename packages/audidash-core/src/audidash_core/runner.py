@@ -18,6 +18,7 @@ import subprocess  # nosec B404
 import sys
 import tempfile
 import threading
+import time
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -55,6 +56,8 @@ _DRAIN_TIMEOUT_S = 5.0
 _MAX_REASON_CHARS = 300
 _MAX_WARNINGS = 100
 _MAX_WARNING_CHARS = 1000
+_CANCEL_POLL_S = 0.1
+CANCELLED_REASON = "cancelled"
 _WINDOWS_ENV_KEYS = ("SYSTEMROOT", "COMSPEC", "PATHEXT")
 _HOME_ENV_KEYS = ("TEMP", "TMP", "HOME", "USERPROFILE")
 _MIN_SCRUB_CHARS = 4
@@ -322,6 +325,7 @@ def run_local(
     *,
     expected_manifest: PluginManifest | None = None,
     expected_manifest_sha256: str | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> RunResult:
     """Run a local plugin in isolation; plugin failures are reported via status.
 
@@ -329,11 +333,14 @@ def run_local(
     manifest and the sha256 of its plugin.yaml bytes): if the on-disk plugin.yaml differs,
     the run is blocked, and the staged files are checked against the pinned hashes. Without
     a pin the plugin's own plugin.yaml is trusted for integrity checking.
+
+    Setting ``cancel_event`` (from any thread) kills the plugin's whole process tree within
+    about ``_CANCEL_POLL_S`` and yields status ``error`` with reason ``cancelled``.
     """
     run = _Run(plugin_dir, run_input)
     pin = _Pin(expected_manifest, expected_manifest_sha256)
     try:
-        return _run_local(run, plugin_dir, run_input, timeout_s, pin)
+        return _run_local(run, plugin_dir, run_input, timeout_s, pin, cancel_event)
     except Exception as exc:  # safety net: never let a plugin failure escape
         # The ProcessGroup context in _run_local has already killed the tree.
         return run.result(RunStatus.error, f"internal_error:{type(exc).__name__}")
@@ -364,8 +371,37 @@ def _load_pinned(run: _Run, plugin_dir: Path, pin: _Pin) -> PluginManifest | Run
     return manifest
 
 
+def _wait(
+    proc: subprocess.Popen[bytes], timeout_s: int, cancel_event: threading.Event | None
+) -> str | None:
+    """Wait for ``proc``; "timeout" or "cancelled" when it was cut short, else None."""
+    if cancel_event is None:
+        try:
+            proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            return "timeout"
+        return None
+    deadline = time.monotonic() + timeout_s
+    while True:
+        if cancel_event.is_set():
+            return CANCELLED_REASON
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return "timeout"
+        try:
+            proc.wait(timeout=min(_CANCEL_POLL_S, remaining))
+        except subprocess.TimeoutExpired:
+            continue
+        return None
+
+
 def _run_local(
-    run: _Run, plugin_dir: Path, run_input: RunInput, timeout_s: int, pin: _Pin
+    run: _Run,
+    plugin_dir: Path,
+    run_input: RunInput,
+    timeout_s: int,
+    pin: _Pin,
+    cancel_event: threading.Event | None = None,
 ) -> RunResult:
     loaded = _load_pinned(run, plugin_dir, pin)
     if isinstance(loaded, RunResult):
@@ -404,6 +440,8 @@ def _run_local(
             if resolved is None:
                 return run.result(RunStatus.error, f"interpreter_not_found:{argv[0]}")
             argv[0] = resolved
+        if cancel_event is not None and cancel_event.is_set():
+            return run.result(RunStatus.error, CANCELLED_REASON)
         try:
             proc = group.spawn(
                 argv,
@@ -417,11 +455,7 @@ def _run_local(
             return run.result(RunStatus.error, f"spawn_failed: {_short(str(exc))}")
 
         capture = _Capture(group, proc, payload)
-        timed_out = False
-        try:
-            proc.wait(timeout=timeout_s)
-        except subprocess.TimeoutExpired:
-            timed_out = True
+        cut_short = _wait(proc, timeout_s, cancel_event)
         # Always kill the whole group: leftover descendants must not outlive the run.
         group.kill()
         proc.wait()
@@ -433,7 +467,9 @@ def _run_local(
                         stream.close()
         stderr_tail = _stderr_text(capture, scrub)
 
-        if timed_out:
+        if cut_short == CANCELLED_REASON:
+            return run.result(RunStatus.error, CANCELLED_REASON, stderr_tail=stderr_tail)
+        if cut_short is not None:
             return run.result(RunStatus.timeout, "timeout", stderr_tail=stderr_tail)
         if capture.overflow:
             return run.result(RunStatus.error, "output_too_large", stderr_tail=stderr_tail)

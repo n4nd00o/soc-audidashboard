@@ -28,7 +28,7 @@ def isolated_config(
 ) -> None:
     """Never read the developer's real verified.json."""
     cfg = tmp_path_factory.mktemp("cfg")
-    monkeypatch.setattr("audidash_desktop.pages.catalog.default_config_dir", lambda: cfg)
+    monkeypatch.setattr("audidash_desktop.catalog_model.default_config_dir", lambda: cfg)
 
 
 def make_plugin(
@@ -196,7 +196,7 @@ def test_stale_verified_list_shows_hint(
 ) -> None:
     make_plugin(tmp_path)
     monkeypatch.setattr(
-        "audidash_desktop.pages.catalog.cached_verified", lambda _d: (frozenset(), True)
+        "audidash_desktop.catalog_model.cached_verified", lambda _d: (frozenset(), True)
     )
     page = make_page(qtbot, settings, tmp_path)
     page.show()
@@ -224,10 +224,10 @@ def test_official_and_verified_badges(
     stash.rename(com_dir)
     _, digest = read_manifest(verified_dir)
     monkeypatch.setattr(
-        "audidash_desktop.pages.catalog.packaged_public_key", lambda: key.public_key()
+        "audidash_desktop.catalog_model.packaged_public_key", lambda: key.public_key()
     )
     monkeypatch.setattr(
-        "audidash_desktop.pages.catalog.cached_verified",
+        "audidash_desktop.catalog_model.cached_verified",
         lambda _d: (frozenset({digest}), False),
     )
     page = make_page(qtbot, settings, tmp_path)
@@ -247,7 +247,7 @@ def test_official_and_verified_badges(
 def test_no_plugins_dir_shows_empty_state(
     qtbot: QtBot, settings: QSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("audidash_desktop.pages.catalog.plugins_dir", lambda _s: None)
+    monkeypatch.setattr("audidash_desktop.catalog_model.plugins_dir", lambda _s: None)
     page = make_page(qtbot, settings, None)
     page.show()
     assert page.empty_label.isVisible()
