@@ -43,7 +43,7 @@ def _placeholder(title: str) -> QWidget:
 class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None) -> None:
         super().__init__()
-        self._settings = settings or QSettings(SETTINGS_ORG, SETTINGS_APP)
+        self._settings = settings if settings is not None else QSettings(SETTINGS_ORG, SETTINGS_APP)
         self.setWindowTitle("SOC AudiDashboard")
         self.resize(1000, 640)
 

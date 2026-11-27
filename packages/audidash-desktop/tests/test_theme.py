@@ -1,3 +1,4 @@
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -26,12 +27,8 @@ def _tokens_from_css(selector_start: str) -> dict[str, str]:
 def test_tokens_match_dashboard_css(mode: str, selector: str) -> None:
     css = _tokens_from_css(selector)
     tokens = ThemeTokens.for_mode(mode)  # type: ignore[arg-type]
-    for sev in ("info", "low", "medium", "high", "critical"):
-        assert getattr(tokens, f"sev_{sev}") == css[f"sev-{sev}"]
-    for band in ("low", "moderate", "high", "critical"):
-        assert getattr(tokens, f"band_{band}") == css[f"band-{band}"]
-    for name in ("bg", "surface", "surface_2", "border", "text", "muted", "accent"):
-        assert getattr(tokens, name) == css[name.replace("_", "-")]
+    for field in dataclasses.fields(tokens):
+        assert getattr(tokens, field.name) == css[field.name.replace("_", "-")], field.name
 
 
 def test_unknown_mode_rejected() -> None:

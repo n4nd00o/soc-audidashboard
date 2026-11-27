@@ -52,7 +52,11 @@ def test_invalid_stored_theme_falls_back_to_dark(qtbot: QtBot, settings: QSettin
     assert win.theme_mode == "dark"
 
 
-def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
+def test_version_flag(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_: object) -> None:
+        raise AssertionError("--version must not create a QApplication")
+
+    monkeypatch.setattr("audidash_desktop.app.QApplication", forbidden)
     assert main(["--version"]) == 0
     assert capsys.readouterr().out.strip() == "audidash-desktop 0.2.0a1"
 
