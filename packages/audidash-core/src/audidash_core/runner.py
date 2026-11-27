@@ -105,18 +105,28 @@ _PY_BOOTSTRAP = (
 )
 
 
+def _is_frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
 def _stage_sdk(dest: Path) -> Path:
     """Copy the SDK's .py files to ``dest/audidash_sdk``; return ``dest`` (the sys.path entry).
 
     Layout-independent: works for editable and site-packages installs alike, and the returned
     directory contains nothing but the SDK package.
     """
-    spec = importlib.util.find_spec("audidash_sdk")
-    if spec is None or spec.origin is None:
-        raise RuntimeError("audidash_sdk is not installed")
+    if _is_frozen():
+        # In a frozen app the package is bytecode inside the archive; the .py sources the
+        # plugin's interpreter needs are bundled as data next to it.
+        source_dir = Path(getattr(sys, "_MEIPASS", "")) / "audidash_sdk"
+    else:
+        spec = importlib.util.find_spec("audidash_sdk")
+        if spec is None or spec.origin is None:
+            raise RuntimeError("audidash_sdk is not installed")
+        source_dir = Path(spec.origin).resolve().parent
     package = dest / "audidash_sdk"
     package.mkdir(parents=True)
-    for source in Path(spec.origin).resolve().parent.glob("*.py"):
+    for source in source_dir.glob("*.py"):
         shutil.copyfile(source, package / source.name)
     return dest
 
@@ -127,13 +137,18 @@ def interpreter_argv(
     *,
     sdk_dir: Path | None = None,
     plugin_root: Path | None = None,
+    python: Path | None = None,
 ) -> list[str]:
-    """Command line that runs ``entrypoint`` with the runtime's interpreter."""
+    """Command line that runs ``entrypoint`` with the runtime's interpreter.
+
+    ``python`` is the interpreter for Python plugins (default: the running one).
+    """
     entry = str(entrypoint)
     if runtime is Runtime.python:
         sdk = str(sdk_dir) if sdk_dir is not None else ""
         root = str(plugin_root) if plugin_root is not None else str(entrypoint.parent)
-        return [sys.executable, "-I", "-S", "-c", _PY_BOOTSTRAP, sdk, root, entry]
+        exe = str(python) if python is not None else sys.executable
+        return [exe, "-I", "-S", "-c", _PY_BOOTSTRAP, sdk, root, entry]
     if runtime is Runtime.powershell:
         return ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File", entry]
     return ["bash", "--noprofile", "--norc", entry]
@@ -326,8 +341,13 @@ def run_local(
     expected_manifest: PluginManifest | None = None,
     expected_manifest_sha256: str | None = None,
     cancel_event: threading.Event | None = None,
+    python: Path | None = None,
 ) -> RunResult:
     """Run a local plugin in isolation; plugin failures are reported via status.
+
+    ``python`` is the interpreter for Python plugins; default the running one, except in a
+    frozen app (where ``sys.executable`` is the app) where it is required: without it the
+    result is ``error`` / ``python_not_found`` and nothing is spawned.
 
     ``expected_manifest`` / ``expected_manifest_sha256`` pin what the caller reviewed (the
     manifest and the sha256 of its plugin.yaml bytes): if the on-disk plugin.yaml differs,
@@ -340,7 +360,7 @@ def run_local(
     run = _Run(plugin_dir, run_input)
     pin = _Pin(expected_manifest, expected_manifest_sha256)
     try:
-        return _run_local(run, plugin_dir, run_input, timeout_s, pin, cancel_event)
+        return _run_local(run, plugin_dir, run_input, timeout_s, pin, cancel_event, python)
     except Exception as exc:  # safety net: never let a plugin failure escape
         # The ProcessGroup context in _run_local has already killed the tree.
         return run.result(RunStatus.error, f"internal_error:{type(exc).__name__}")
@@ -402,6 +422,7 @@ def _run_local(
     timeout_s: int,
     pin: _Pin,
     cancel_event: threading.Event | None = None,
+    python: Path | None = None,
 ) -> RunResult:
     loaded = _load_pinned(run, plugin_dir, pin)
     if isinstance(loaded, RunResult):
@@ -413,6 +434,8 @@ def _run_local(
         payload = _payload(run_input)
     except (TypeError, ValueError):
         return run.result(RunStatus.error, "invalid_input")
+    if manifest.runtime is Runtime.python and python is None and _is_frozen():
+        return run.result(RunStatus.error, "python_not_found")
     scrub = _Scrubber(run_input.credentials)
 
     with (
@@ -430,7 +453,11 @@ def _run_local(
 
         sdk_dir = _stage_sdk(root / "sdk") if manifest.runtime is Runtime.python else None
         argv = interpreter_argv(
-            manifest.runtime, code_dir / manifest.entrypoint, sdk_dir=sdk_dir, plugin_root=code_dir
+            manifest.runtime,
+            code_dir / manifest.entrypoint,
+            sdk_dir=sdk_dir,
+            plugin_root=code_dir,
+            python=python,
         )
         env = _clean_env(home)
         if manifest.runtime is not Runtime.python:

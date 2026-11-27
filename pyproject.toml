@@ -20,6 +20,9 @@ audidash-server = { workspace = true }
 audidash-desktop = { workspace = true }
 
 [dependency-groups]
+build = [
+    "pyinstaller>=6.10",
+]
 dev = [
     "pytest>=8",
     "pytest-cov>=5",

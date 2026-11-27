@@ -65,7 +65,9 @@ class MainWindow(QMainWindow):
         self.assets_model = AssetsModel(config_dir, parent=self)
         self.catalog_page = CatalogPage(self._settings, model=self.catalog_model)
         self.targets_page = TargetsPage(self.assets_model)
-        self.run_page = RunPage(self.catalog_model, self.assets_model, directory=config_dir)
+        self.run_page = RunPage(
+            self.catalog_model, self.assets_model, directory=config_dir, settings=self._settings
+        )
         self.results_page = ResultsPage(self.assets_model, directory=config_dir)
         self.run_page.run_finished.connect(self.results_page.on_run_finished)
         self.run_page.uploaded.connect(self.results_page.on_run_uploaded)

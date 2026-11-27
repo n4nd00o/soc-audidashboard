@@ -28,6 +28,7 @@ from audidash_core.cli_format import (
     table,
 )
 from audidash_core.findings import FindingStatus
+from audidash_core.interpreter import python_for_plugins
 from audidash_core.manifest import (
     IntegrityError,
     ManifestError,
@@ -319,6 +320,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         run_input,
         expected_manifest=manifest,
         expected_manifest_sha256=entry.manifest_sha256,
+        python=python_for_plugins(),
     ).model_copy(update={"trust": entry.trust.value})
     if args.json:
         print(result.model_dump_json())

@@ -1,0 +1,115 @@
+name: Release
+
+# Builds the desktop app on each OS when a version tag is pushed and attaches the archives plus
+# SHA256SUMS.txt to the GitHub release of that tag. The binaries are NOT code-signed.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  build:
+    name: build / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Qt system libraries (ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 libgl1
+
+      - name: Install (locked, with the build group)
+        run: uv sync --locked --group build
+
+      - name: Build with PyInstaller
+        run: uv run pyinstaller packaging/audidash-desktop.spec --noconfirm
+
+      - name: Smoke test (--version)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            # A windowed exe has no console: only the exit code can be checked.
+            ./dist/audidash-desktop/audidash-desktop.exe --version
+            echo "exit code: $?"
+          else
+            out="$(./dist/audidash-desktop/audidash-desktop --version)"
+            echo "$out"
+            case "$out" in audidash-desktop\ *) ;; *) echo "unexpected --version output"; exit 1 ;; esac
+          fi
+
+      - name: Archive
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$RUNNER_OS" in
+            Windows) os=windows; ext=zip ;;
+            macOS) os=macos; ext=zip ;;
+            Linux) os=linux; ext=tar.gz ;;
+          esac
+          name="audidash-desktop-${TAG}-${os}.${ext}"
+          mkdir -p out
+          if [ "$ext" = "zip" ]; then
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              powershell -NoProfile -Command "Compress-Archive -Path 'dist/audidash-desktop' -DestinationPath 'out/${name}'"
+            else
+              (cd dist && zip -qr "../out/${name}" audidash-desktop)
+            fi
+          else
+            tar -C dist -czf "out/${name}" audidash-desktop
+          fi
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    name: attach to release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: desktop-*
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd artifacts
+          sha256sum audidash-desktop-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create the release if missing (prerelease) and upload
+        run: |
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "$TAG" --notes "Unsigned desktop binaries. Verify them against SHA256SUMS.txt."
+          fi
+          gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber

@@ -756,3 +756,40 @@ def test_unset_cancel_event_still_times_out(tmp_path: Path) -> None:
     result = run_local(plugin, _input(), timeout_s=1, cancel_event=threading.Event())
     assert time.monotonic() - started < 15
     assert result.status is RunStatus.timeout
+
+
+# ------------------------------------------------------------------ frozen interpreter policy
+
+
+def test_interpreter_argv_uses_the_given_python() -> None:
+    argv = interpreter_argv(Runtime.python, Path("run.py"), python=Path("/opt/py/python3"))
+    assert argv[0] == str(Path("/opt/py/python3"))
+    assert argv[1:3] == ["-I", "-S"]
+
+
+def test_frozen_without_python_is_python_not_found_and_never_spawns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin = make_plugin(tmp_path, "emit()")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    def boom(*_a: Any, **_k: Any) -> None:
+        raise AssertionError("must not spawn")
+
+    monkeypatch.setattr("audidash_core.proc.ProcessGroup.spawn", boom)
+    result = run_local(plugin, _input())
+    assert result.status is RunStatus.error
+    assert result.reason == "python_not_found"
+
+
+def test_frozen_with_explicit_python_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plugin = make_plugin(tmp_path, "emit([finding()])")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    result = run_local(plugin, _input(), python=Path(sys.executable))
+    assert result.status is RunStatus.ok
+    assert len(result.findings) == 1
+
+
+def test_not_frozen_defaults_to_the_running_python(tmp_path: Path) -> None:
+    plugin = make_plugin(tmp_path, "emit()")
+    assert run_local(plugin, _input()).status is RunStatus.ok
