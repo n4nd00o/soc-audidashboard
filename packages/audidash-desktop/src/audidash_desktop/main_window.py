@@ -1,7 +1,7 @@
 """Main window: left navigation + stacked pages."""
 
-from PySide6.QtCore import QSettings
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QSettings, Signal
+from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -12,9 +12,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from audidash_desktop.pages.account import AccountPage
 from audidash_desktop.pages.catalog import CatalogPage
 from audidash_desktop.theme import THEME_MODES, ThemeMode, apply_theme
 from audidash_desktop.widgets.nav import NavList
+from audidash_desktop.workers import shutdown_workers
 
 SETTINGS_ORG = "SOC AudiDashboard"
 SETTINGS_APP = "desktop"
@@ -42,6 +44,8 @@ def _placeholder(title: str) -> QWidget:
 
 
 class MainWindow(QMainWindow):
+    verified_synced = Signal()
+
     def __init__(self, settings: QSettings | None = None) -> None:
         super().__init__()
         self._settings = settings if settings is not None else QSettings(SETTINGS_ORG, SETTINGS_APP)
@@ -49,9 +53,15 @@ class MainWindow(QMainWindow):
         self.resize(1000, 640)
 
         self.catalog_page = CatalogPage(self._settings)
+        self.account_page = AccountPage()
+        self.account_page.synced.connect(self.verified_synced)
+        self.verified_synced.connect(self.catalog_page.reload)
+        real_pages: dict[str, QWidget] = {
+            "catalog": self.catalog_page,
+            "account": self.account_page,
+        }
         self.pages: dict[str, QWidget] = {
-            key: self.catalog_page if key == "catalog" else _placeholder(label)
-            for key, label in PAGE_DEFS
+            key: real_pages.get(key) or _placeholder(label) for key, label in PAGE_DEFS
         }
         self._stack = QStackedWidget()
         for page in self.pages.values():
@@ -97,3 +107,7 @@ class MainWindow(QMainWindow):
         if isinstance(app, QApplication):
             apply_theme(app, self.theme_mode)
         self.catalog_page.set_theme(self.theme_mode)
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt override
+        shutdown_workers()
+        super().closeEvent(event)
