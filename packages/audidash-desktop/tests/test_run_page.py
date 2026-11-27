@@ -83,7 +83,9 @@ def make_plugin(
             "port": {"type": "integer", "default": 22, "description": "Porta"},
             "deep": {"type": "boolean", "default": True},
             "ports": {"type": "list", "description": "Portas"},
-            "label": {"type": "string"},
+            "label": {"type": "string", "description": "<b>x</b><img src='file:///c:/x.png'>"},
+            "retries": {"type": "integer"},
+            "force": {"type": "boolean"},
         },
     }
     data.update(over)
@@ -291,13 +293,19 @@ def test_community_requires_review_checkbox(
 
 
 def test_tampered_file_after_review_is_blocked(
-    qtbot: QtBot, settings: QSettings, tmp_path: Path, isolated: Path
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     plugin = make_plugin(tmp_path)
     page, _ = make_page(qtbot, settings, tmp_path, isolated)
     page.target_edit.setText("host-01")
     dialog = confirm(qtbot, page)
     (plugin / "run.py").write_text(_PRELUDE + "emit()\n# swapped\n", encoding="utf-8")
+    # Bypass the pre-launch re-check to prove the runner pin is the backstop (TOCTOU window).
+    monkeypatch.setattr("audidash_desktop.pages.run.matches_hashes", lambda *_: True)
     result = run_to_end(qtbot, page, dialog)
     assert result.status is RunStatus.blocked
     assert result.reason is not None
@@ -669,3 +677,163 @@ def test_two_consecutive_runs(
     assert page.confirm_dialog is None
     second = run_to_end(qtbot, page, confirm(qtbot, page))
     assert first.status is second.status is RunStatus.ok
+
+
+# ------------------------------------------------------------------ fix round 1
+
+
+def test_param_tooltip_is_escaped(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, isolated: Path
+) -> None:
+    make_plugin(tmp_path)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    tip = page.param_form.widgets["label"].toolTip()
+    assert "&lt;b&gt;x&lt;/b&gt;" in tip
+    assert "<b>" not in tip
+    assert "<img" not in tip
+
+
+def test_params_without_default_omitted_until_set(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, isolated: Path
+) -> None:
+    make_plugin(tmp_path)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    form = page.param_form
+    assert set(form.set_checks) == {"retries", "force"}  # only no-default int/bool
+    retries, force = form.widgets["retries"], form.widgets["force"]
+    assert isinstance(retries, QSpinBox)
+    assert isinstance(force, QCheckBox)
+    assert not retries.isEnabled()
+    assert not force.isEnabled()
+    retries.setValue(5)
+    force.setChecked(True)
+    assert "retries" not in form.values()
+    assert "force" not in form.values()
+    form.set_checks["retries"].setChecked(True)
+    assert retries.isEnabled()
+    form.set_checks["force"].setChecked(True)
+    values = form.values()
+    assert values["retries"] == 5
+    assert values["force"] is True
+    form.set_checks["force"].setChecked(False)
+    assert "force" not in form.values()
+
+
+def test_unset_params_do_not_reach_plugin(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, isolated: Path
+) -> None:
+    make_plugin(tmp_path)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    page.target_edit.setText("host-01")
+    result = run_to_end(qtbot, page, confirm(qtbot, page))
+    assert result.warnings[0] == '{"deep": true, "port": 22}'
+
+
+def _click_and_settle(qtbot: QtBot, dialog: RunConfirmDialog) -> None:
+    dialog.run_button.click()
+    qtbot.wait(200)
+
+
+def test_tamper_after_review_refused_at_launch(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, isolated: Path, run_spy: Spy
+) -> None:
+    plugin = make_plugin(tmp_path)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    page.target_edit.setText("host-01")
+    dialog = confirm(qtbot, page)
+    (plugin / "run.py").write_text(_PRELUDE + "emit()\n# swapped\n", encoding="utf-8")
+    _click_and_settle(qtbot, dialog)
+    assert run_spy.calls == []
+    assert page.worker is None
+    assert "revisão" in page.error_label.text()
+
+
+def test_manifest_change_after_review_refused_at_launch(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, isolated: Path, run_spy: Spy
+) -> None:
+    plugin = make_plugin(tmp_path)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    page.target_edit.setText("host-01")
+    dialog = confirm(qtbot, page)
+    manifest = plugin / "plugin.yaml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace("Demo plugin", "Other"), encoding="utf-8"
+    )
+    page.catalog.reload()
+    _click_and_settle(qtbot, dialog)
+    assert run_spy.calls == []
+    assert "revisão" in page.error_label.text()
+
+
+def test_plugin_removed_after_review_refused(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, isolated: Path, run_spy: Spy
+) -> None:
+    import shutil
+
+    plugin = make_plugin(tmp_path)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    page.target_edit.setText("host-01")
+    dialog = confirm(qtbot, page)
+    shutil.rmtree(plugin)
+    page.catalog.reload()
+    _click_and_settle(qtbot, dialog)
+    assert run_spy.calls == []
+    assert "revisão" in page.error_label.text()
+
+
+def test_trust_change_after_review_refused(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    run_spy: Spy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    make_plugin(tmp_path)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    page.target_edit.setText("host-01")
+    dialog = confirm(qtbot, page)  # reviewed as community
+    sign_all(tmp_path, monkeypatch)
+    page.catalog.reload()  # now official: not what was confirmed
+    _click_and_settle(qtbot, dialog)
+    assert run_spy.calls == []
+    assert "revisão" in page.error_label.text()
+
+
+class _StuckWorker:
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+    def wait(self, _ms: int) -> bool:
+        return False
+
+
+def test_shutdown_keeps_reference_to_stuck_worker(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import audidash_desktop.pages.run as run_mod
+
+    make_plugin(tmp_path)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    from typing import cast
+
+    from audidash_desktop.runner_bridge import RunWorker
+
+    stuck = _StuckWorker()
+    as_worker = cast(RunWorker, stuck)
+    page.worker = as_worker
+    with caplog.at_level("WARNING"):
+        page.shutdown()
+    assert stuck.cancelled
+    assert page.worker is as_worker
+    assert as_worker in run_mod._STUCK_WORKERS
+    assert "did not finish" in caplog.text
+    run_mod._STUCK_WORKERS.discard(as_worker)
+    page.worker = None

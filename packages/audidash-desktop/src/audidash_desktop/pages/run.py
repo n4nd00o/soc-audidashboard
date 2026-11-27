@@ -5,6 +5,7 @@ review with an explicit tick. The run is pinned to the reviewed manifest (``RunW
 blocks the GUI thread and can be cancelled (the runner kills the plugin's process tree).
 """
 
+import logging
 from pathlib import Path
 
 from audidash_core.catalog import CatalogEntry, Trust
@@ -13,7 +14,7 @@ from audidash_core.client import service
 from audidash_core.client.api import AssetInfo, UploadSummary
 from audidash_core.client.config import default_config_dir
 from audidash_core.findings import FindingStatus
-from audidash_core.manifest import TargetType, matches_hashes
+from audidash_core.manifest import ManifestError, TargetType, matches_hashes, read_manifest
 from audidash_core.params import ParameterError
 from audidash_core.runner import CANCELLED_REASON, RunInput, RunResult, RunStatus
 from audidash_core.scoring import Band, Criticality, ScoredFinding, asset_score, band
@@ -61,6 +62,15 @@ BAND_LABELS: dict[Band, str] = {
 INTEGRITY_REFUSED = "Arquivos diferentes do manifesto — o plugin não será executado."
 UNREADABLE_REFUSED = "Não foi possível ler o código do plugin — o plugin não será executado."
 NOT_UPLOADED = "Não enviado: a execução não terminou com sucesso."
+CHANGED_SINCE_REVIEW = (
+    "O plugin mudou desde a revisão (confiança, manifesto ou arquivos) — o plugin não será "
+    "executado. Revise-o novamente."
+)
+
+log = logging.getLogger(__name__)
+
+# Run threads that did not stop at shutdown: a running QThread must never be destroyed.
+_STUCK_WORKERS: set[RunWorker] = set()
 
 
 class TargetError(ValueError):
@@ -357,10 +367,34 @@ class RunPage(QWidget):
             self.confirm_dialog = None
         dialog.deleteLater()
 
+    def _still_as_reviewed(self, entry: CatalogEntry) -> bool:
+        """The shared catalog's current entry for this id is exactly what was confirmed."""
+        matches = [e for e in self.catalog.entries if e.manifest.id == entry.manifest.id]
+        if len(matches) != 1:
+            return False
+        current = matches[0]
+        if (
+            current.trust is not entry.trust
+            or current.manifest_sha256 != entry.manifest_sha256
+            or current.manifest != entry.manifest
+            or current.path != entry.path
+        ):
+            return False
+        try:
+            _, on_disk_sha = read_manifest(entry.path)
+            files = read_sources(entry)
+        except (ManifestError, OSError):
+            return False
+        return on_disk_sha == entry.manifest_sha256 and matches_hashes(entry.manifest, files)
+
     def _launch(
         self, entry: CatalogEntry, run_input: RunInput, asset: AssetInfo | None, upload: bool
     ) -> None:
         if self.running:
+            return
+        # The runner pin still blocks later swaps; this refuses early with a clear message.
+        if not self._still_as_reviewed(entry):
+            self._fail(CHANGED_SINCE_REVIEW)
             return
         self.status_label.setText("Executando…")
         self.upload_label.setText("")
@@ -426,6 +460,10 @@ class RunPage(QWidget):
     def shutdown(self) -> None:
         """Cancel a running plugin and wait for its thread (window close)."""
         worker = self.worker
-        if worker is not None:
-            worker.cancel()
-            worker.wait(SHUTDOWN_WAIT_MS)
+        if worker is None:
+            return
+        worker.cancel()
+        if not worker.wait(SHUTDOWN_WAIT_MS):
+            # Keep the reference: destroying a running QThread aborts the process.
+            log.warning("plugin run thread did not finish before shutdown")
+            _STUCK_WORKERS.add(worker)
