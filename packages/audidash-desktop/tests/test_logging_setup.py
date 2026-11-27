@@ -1,4 +1,6 @@
 import logging
+import stat
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -66,7 +68,9 @@ def test_secret_in_args_tuple_and_exception_is_redacted(log_path: Path) -> None:
     assert "ValueError" in text
 
 
-def test_bad_format_args_do_not_crash(log_path: Path) -> None:
+def test_bad_format_args_do_not_crash(log_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # pytest's own capture handler (unlike ours) cannot format the broken record.
+    monkeypatch.setattr(logging, "raiseExceptions", False)
     logging.getLogger("t").info("needs %s and %s password=zzz999", "one")
     logging.getLogger("t").info("still alive")
     text = read(log_path)
@@ -91,3 +95,74 @@ def test_unwritable_dir_returns_none(tmp_path: Path) -> None:
     blocker = tmp_path / "file"
     blocker.write_text("x", encoding="utf-8")
     assert configure_logging(blocker) is None
+
+
+class _Capture(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+def test_redaction_does_not_mutate_the_record_other_handlers_see(log_path: Path) -> None:
+    capture = _Capture()
+    root = logging.getLogger()
+    root.addHandler(capture)
+    try:
+        try:
+            raise ValueError("token=abcDEF123456 leaked")
+        except ValueError:
+            logging.getLogger("t").exception("boom password=%s", "hunter2-secret")
+    finally:
+        root.removeHandler(capture)
+    (record,) = capture.records
+    assert record.args == ("hunter2-secret",)
+    assert record.msg == "boom password=%s"
+    assert record.exc_info is not None
+    assert "hunter2-secret" not in read(log_path)
+    assert "abcDEF123456" not in read(log_path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_log_dir_and_files_are_private(tmp_path: Path) -> None:
+    path = configure_logging(tmp_path)
+    try:
+        assert path is not None
+        logging.getLogger("t").info("x")
+        assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    finally:
+        shutdown_logging()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_existing_loose_permissions_are_tightened(tmp_path: Path) -> None:
+    log_dir = tmp_path / LOG_DIRNAME
+    log_dir.mkdir(mode=0o755)
+    (log_dir / LOG_FILENAME).write_text("old\n", encoding="utf-8")
+    (log_dir / LOG_FILENAME).chmod(0o644)
+    path = configure_logging(tmp_path)
+    try:
+        assert path is not None
+        assert stat.S_IMODE(log_dir.stat().st_mode) == 0o700
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    finally:
+        shutdown_logging()
+
+
+def test_posix_branch_requests_private_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Runs everywhere: the chmod calls the POSIX branch makes (dir 0700, log file 0600)."""
+    calls: list[tuple[str, int]] = []
+    monkeypatch.setattr("audidash_desktop.logging_setup.sys.platform", "linux")
+    monkeypatch.setattr(Path, "chmod", lambda self, mode: calls.append((self.name, mode)))
+    path = configure_logging(tmp_path)
+    try:
+        assert path is not None
+        assert (LOG_DIRNAME, 0o700) in calls
+        assert (LOG_FILENAME, 0o600) in calls
+    finally:
+        shutdown_logging()

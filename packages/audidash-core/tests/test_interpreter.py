@@ -4,13 +4,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from audidash_desktop import interpreter
-from audidash_desktop.interpreter import (
+from audidash_core import interpreter
+from audidash_core.interpreter import (
     VERSION_TIMEOUT_S,
     InterpreterCheck,
     check_interpreter,
     detect_interpreter,
     parse_version,
+    python_for_plugins,
 )
 
 
@@ -44,7 +45,7 @@ def test_version_check_accepts_3_12_and_runs_with_timeout(
     exe: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = fake_run("Python 3.12.4")
-    monkeypatch.setattr("audidash_desktop.interpreter.subprocess.run", run)
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", run)
     check = check_interpreter(str(exe))
     assert check.ok
     assert check.version == "3.12.4"
@@ -54,13 +55,13 @@ def test_version_check_accepts_3_12_and_runs_with_timeout(
 
 def test_version_is_read_from_stderr_too(exe: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "audidash_desktop.interpreter.subprocess.run", fake_run("Python 3.13.0", stream="stderr")
+        "audidash_core.interpreter.subprocess.run", fake_run("Python 3.13.0", stream="stderr")
     )
     assert check_interpreter(str(exe)).ok
 
 
 def test_old_python_is_rejected_in_portuguese(exe: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("audidash_desktop.interpreter.subprocess.run", fake_run("Python 3.11.9"))
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", fake_run("Python 3.11.9"))
     check = check_interpreter(str(exe))
     assert not check.ok
     assert "3.12" in check.message
@@ -70,13 +71,13 @@ def test_old_python_is_rejected_in_portuguese(exe: Path, monkeypatch: pytest.Mon
 def test_unparseable_output_is_rejected(
     exe: Path, monkeypatch: pytest.MonkeyPatch, output: str
 ) -> None:
-    monkeypatch.setattr("audidash_desktop.interpreter.subprocess.run", fake_run(output))
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", fake_run(output))
     assert not check_interpreter(str(exe)).ok
 
 
 def test_nonzero_exit_is_rejected(exe: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "audidash_desktop.interpreter.subprocess.run", fake_run("Python 3.12.1", returncode=1)
+        "audidash_core.interpreter.subprocess.run", fake_run("Python 3.12.1", returncode=1)
     )
     assert not check_interpreter(str(exe)).ok
 
@@ -85,7 +86,7 @@ def test_timeout_and_oserror_are_reported(exe: Path, monkeypatch: pytest.MonkeyP
     def slow(cmd: list[str], **_k: Any) -> None:
         raise subprocess.TimeoutExpired(cmd, VERSION_TIMEOUT_S)
 
-    monkeypatch.setattr("audidash_desktop.interpreter.subprocess.run", slow)
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", slow)
     timed_out = check_interpreter(str(exe))
     assert not timed_out.ok
     assert "10" in timed_out.message
@@ -93,7 +94,7 @@ def test_timeout_and_oserror_are_reported(exe: Path, monkeypatch: pytest.MonkeyP
     def broken(*_a: Any, **_k: Any) -> None:
         raise OSError("boom")
 
-    monkeypatch.setattr("audidash_desktop.interpreter.subprocess.run", broken)
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", broken)
     assert not check_interpreter(str(exe)).ok
 
 
@@ -111,7 +112,7 @@ def test_detect_prefers_python3_then_python_then_launcher(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     found = {"python3": "/usr/bin/python3", "python": "/usr/bin/python"}
-    monkeypatch.setattr("audidash_desktop.interpreter.shutil.which", lambda name: found.get(name))
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda name: found.get(name))
     monkeypatch.setattr(interpreter, "_launcher_path", lambda: "C:/py312/python.exe")
     monkeypatch.setattr(interpreter, "IS_WINDOWS", True)
     seen: list[str] = []
@@ -126,13 +127,13 @@ def test_detect_prefers_python3_then_python_then_launcher(
 
 
 def test_detect_returns_none_when_nothing_valid(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("audidash_desktop.interpreter.shutil.which", lambda _n: None)
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n: None)
     monkeypatch.setattr(interpreter, "IS_WINDOWS", False)
     assert detect_interpreter() is None
 
 
 def test_detect_skips_invalid_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("audidash_desktop.interpreter.shutil.which", lambda n: f"/bin/{n}")
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda n: f"/bin/{n}")
     monkeypatch.setattr(interpreter, "IS_WINDOWS", False)
     monkeypatch.setattr(
         interpreter,
@@ -140,3 +141,80 @@ def test_detect_skips_invalid_candidates(monkeypatch: pytest.MonkeyPatch) -> Non
         lambda p: InterpreterCheck(p.endswith("python"), "3.12.0", ""),
     )
     assert detect_interpreter() == "/bin/python"
+
+
+# ------------------------------------------------------------------ python_for_plugins policy
+
+
+def test_not_frozen_uses_the_running_interpreter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    assert python_for_plugins() == Path(sys.executable)
+    assert python_for_plugins(Path("/ignored/python")) == Path(sys.executable)
+
+
+def _freeze(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(interpreter, "IS_WINDOWS", False)
+
+
+def test_frozen_never_returns_sys_executable(monkeypatch: pytest.MonkeyPatch) -> None:
+    _freeze(monkeypatch)
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n, **_k: sys.executable)
+    monkeypatch.setattr(interpreter, "_launcher_path", lambda: sys.executable)
+    # Every probe "validates", yet the frozen executable itself must never come back.
+    monkeypatch.setattr(
+        interpreter, "check_interpreter", lambda p: InterpreterCheck(True, "3.12.0", "")
+    )
+    assert python_for_plugins() is None
+    assert python_for_plugins(Path(sys.executable)) is None
+
+
+def test_frozen_uses_valid_configured_path(exe: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _freeze(monkeypatch)
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", fake_run("Python 3.12.1"))
+    assert python_for_plugins(exe) == exe
+
+
+def test_frozen_invalid_configured_falls_back_to_detection(
+    exe: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _freeze(monkeypatch)
+    monkeypatch.setattr(
+        "audidash_core.interpreter.shutil.which", lambda n, **_k: "/usr/bin/python3"
+    )
+    monkeypatch.setattr(
+        interpreter,
+        "check_interpreter",
+        lambda p: InterpreterCheck(p == "/usr/bin/python3", "3.12.0", ""),
+    )
+    assert python_for_plugins(exe) == Path("/usr/bin/python3")
+
+
+def test_frozen_nothing_found_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    _freeze(monkeypatch)
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n, **_k: None)
+    assert python_for_plugins() is None
+
+
+def test_windows_skips_candidates_in_the_current_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planted = tmp_path / "python.exe"
+    planted.write_text("", encoding="utf-8")
+    real = tmp_path / "bin" / "python3.exe"
+    real.parent.mkdir()
+    real.write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(interpreter, "IS_WINDOWS", True)
+    found = {"python3": str(planted), "python": str(real)}
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda n, **_k: found.get(n))
+    monkeypatch.setattr(interpreter, "_launcher_path", lambda: None)
+    seen: list[str] = []
+
+    def check(path: str) -> InterpreterCheck:
+        seen.append(path)
+        return InterpreterCheck(True, "3.12.0", "")
+
+    monkeypatch.setattr(interpreter, "check_interpreter", check)
+    assert detect_interpreter() == str(real)
+    assert seen == [str(real)]  # the planted one was never even executed

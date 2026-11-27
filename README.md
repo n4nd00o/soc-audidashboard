@@ -62,6 +62,25 @@ O projeto *se alinha* a controles da ISO/IEC 27001/27002 e a princípios da LGPD
 sanitização na origem, segurança por design). Isso **não** é certificação nem parecer jurídico;
 é apenas uma referência de projeto.
 
+## Baixar o app
+
+Os binários do app desktop (Windows, macOS e Linux) ficam na página de
+[Releases](../../releases) do repositório, em arquivos `audidash-desktop-<versão>-<sistema>.zip`
+(`.tar.gz` no Linux), junto com o `SHA256SUMS.txt`.
+
+- **Binários sem assinatura.** Este é um projeto estudantil: os binários **não** são assinados
+  digitalmente, então o sistema vai avisar.
+  - Windows (SmartScreen): "Mais informações" › **Executar assim mesmo**.
+  - macOS: clique com o botão direito no app › **Abrir** (ou, no Terminal,
+    `xattr -d com.apple.quarantine <app>`).
+- **Confira o hash antes de abrir.** Baixe também o `SHA256SUMS.txt` e compare:
+  `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 -c SHA256SUMS.txt`
+  (macOS) ou `Get-FileHash <arquivo>` no PowerShell (Windows) contra a linha do seu arquivo.
+- **Python 3.12+ só para plugins Python.** O app não usa o próprio executável para rodar
+  plugins: os plugins em Python rodam com um Python 3.12 ou mais novo do sistema (detectado
+  automaticamente, ou escolhido em Conta › Configurações). Sem ele, a página Executar avisa e
+  só deixa rodar plugins que não são Python.
+
 ## Demo em 5 minutos
 
 Requer **Docker** (Compose v2), Python 3.12+ e [uv](https://docs.astral.sh/uv/). Tudo roda em

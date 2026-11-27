@@ -9,6 +9,12 @@ PLUGINS_DIR_KEY = "plugins_dir"
 PYTHON_PATH_KEY = "python_path"
 
 
+def configured_python(settings: QSettings) -> Path | None:
+    """The Python the user configured for running Python plugins (Settings), if any."""
+    stored = settings.value(PYTHON_PATH_KEY)
+    return Path(stored) if isinstance(stored, str) and stored else None
+
+
 def _bundled_dir() -> Path | None:
     """``plugins/`` inside the frozen bundle."""
     if not getattr(sys, "frozen", False):

@@ -1,4 +1,5 @@
 import base64
+import sys
 import textwrap
 import threading
 import time
@@ -21,7 +22,7 @@ from audidash_desktop.catalog_model import CatalogModel
 from audidash_desktop.dialogs.review import REVIEW_CHECK_TEXT, RunConfirmDialog
 from audidash_desktop.main_window import MainWindow
 from audidash_desktop.pages.catalog import CatalogPage
-from audidash_desktop.pages.run import RunPage
+from audidash_desktop.pages.run import PYTHON_NOT_FOUND, RunPage
 from audidash_desktop.pages.targets import TargetsPage
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PySide6.QtCore import QSettings, Qt
@@ -187,7 +188,7 @@ def make_page(
     catalog = CatalogModel(settings)
     catalog.reload()
     assets = AssetsModel(cfg)
-    page = RunPage(catalog, assets, directory=cfg)
+    page = RunPage(catalog, assets, directory=cfg, settings=settings)
     qtbot.addWidget(page)
     return page, assets
 
@@ -837,3 +838,88 @@ def test_shutdown_keeps_reference_to_stuck_worker(
     assert "did not finish" in caplog.text
     run_mod._STUCK_WORKERS.discard(as_worker)
     page.worker = None
+
+
+# ------------------------------------------------------------------ frozen interpreter policy
+
+
+def test_run_is_disabled_with_message_when_no_python_for_python_plugins(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "plugins"
+    make_plugin(root)
+    sign_all(root, monkeypatch)
+    seen: list[Any] = []
+
+    def none_found(configured: Path | None) -> None:
+        seen.append(configured)
+
+    monkeypatch.setattr("audidash_desktop.pages.run.python_for_plugins", none_found)
+    settings.setValue("python_path", "/opt/py/python3")
+    page, _ = make_page(qtbot, settings, root, isolated)
+    assert page.run_button.isEnabled()  # optimistic until the check answers
+    page.refresh_python()
+    qtbot.waitUntil(lambda: not page.python_available, timeout=5000)
+    assert not page.run_button.isEnabled()
+    assert page.python_label.text() == PYTHON_NOT_FOUND
+    assert "Python 3.12+" in PYTHON_NOT_FOUND
+    assert seen == [Path("/opt/py/python3")]  # the configured path from QSettings is used
+
+
+def test_run_is_enabled_again_once_python_is_found(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "plugins"
+    make_plugin(root)
+    sign_all(root, monkeypatch)
+    page, _ = make_page(qtbot, settings, root, isolated)
+    page.python_available = False
+    page._update_buttons()
+    assert not page.run_button.isEnabled()
+    page.refresh_python()  # not frozen: the running interpreter is always usable
+    qtbot.waitUntil(lambda: page.python_available, timeout=5000)
+    assert page.run_button.isEnabled()
+    assert page.python_label.text() == ""
+
+
+def test_missing_python_does_not_block_non_python_plugins(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "plugins"
+    make_plugin(root, runtime="bash", entrypoint="run.py")
+    sign_all(root, monkeypatch)
+    page, _ = make_page(qtbot, settings, root, isolated)
+    page.python_available = False
+    page._update_buttons()
+    assert page.run_button.isEnabled()
+    assert page.python_label.text() == ""
+
+
+def test_worker_runs_with_the_policy_interpreter_not_a_frozen_executable(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_spy: Spy,
+) -> None:
+    root = tmp_path / "plugins"
+    make_plugin(root)
+    sign_all(root, monkeypatch)
+    page, _ = make_page(qtbot, settings, root, isolated)
+    page.target_edit.setText("host-01")
+    dialog = confirm(qtbot, page)
+    run_to_end(qtbot, page, dialog)
+    assert run_spy.calls[0][1]["python"] == Path(sys.executable)

@@ -1,0 +1,62 @@
+# PyInstaller spec for the desktop app (onedir, windowed).
+#
+#   uv sync --locked --group build
+#   uv run pyinstaller packaging/audidash-desktop.spec --noconfirm
+#
+# Output: dist/audidash-desktop/ (and an .app bundle on macOS). The frozen executable is never a
+# Python for plugins: they run with a system Python >= 3.12 (see audidash_core.interpreter).
+# ruff: noqa
+from pathlib import Path
+
+ROOT = Path(SPECPATH).parent  # noqa: F821 - injected by PyInstaller
+PACKAGES = ROOT / "packages"
+
+
+def tree(source: Path, dest: str, pattern: str = "*") -> list[tuple[str, str]]:
+    """(file, destination directory) pairs for every file under ``source`` matching ``pattern``."""
+    pairs = []
+    for path in sorted(source.rglob(pattern)):
+        if path.is_file() and "__pycache__" not in path.parts:
+            parent = path.parent.relative_to(source).as_posix()
+            pairs.append((str(path), dest if parent == "." else f"{dest}/{parent}"))
+    return pairs
+
+
+datas = [
+    # The signed plugin catalog shipped with the app (resolved by audidash_desktop.paths).
+    *tree(ROOT / "plugins", "plugins"),
+    # Plugins run in a separate system Python: the runner stages these .py sources for them.
+    *tree(PACKAGES / "audidash-sdk" / "src" / "audidash_sdk", "audidash_sdk", "*.py"),
+    # Trust root for the catalog signature (importlib.resources in audidash_core.catalog).
+    (str(PACKAGES / "audidash-core" / "src" / "audidash_core" / "keys" / "catalog.pub"),
+     "audidash_core/keys"),
+    *tree(PACKAGES / "audidash-desktop" / "src" / "audidash_desktop" / "resources",
+          "audidash_desktop/resources", "*.qss"),
+]
+
+a = Analysis(  # noqa: F821
+    [str(ROOT / "packaging" / "desktop_entry.py")],
+    pathex=[],
+    binaries=[],
+    datas=datas,
+    hiddenimports=[],
+    excludes=["tkinter"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)  # noqa: F821
+exe = EXE(  # noqa: F821
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="audidash-desktop",
+    console=False,
+    upx=False,
+)
+coll = COLLECT(  # noqa: F821
+    exe,
+    a.binaries,
+    a.datas,
+    upx=False,
+    name="audidash-desktop",
+)

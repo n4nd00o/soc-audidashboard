@@ -15,11 +15,18 @@ from audidash_core.client import service
 from audidash_core.client.api import AssetInfo, UploadSummary
 from audidash_core.client.config import default_config_dir
 from audidash_core.findings import FindingStatus
-from audidash_core.manifest import ManifestError, TargetType, matches_hashes, read_manifest
+from audidash_core.interpreter import python_for_plugins
+from audidash_core.manifest import (
+    ManifestError,
+    Runtime,
+    TargetType,
+    matches_hashes,
+    read_manifest,
+)
 from audidash_core.params import ParameterError
 from audidash_core.runner import CANCELLED_REASON, RunInput, RunResult, RunStatus
 from audidash_core.scoring import Band, Criticality, ScoredFinding, asset_score, band
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSettings, Signal
 from PySide6.QtGui import QCloseEvent, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -39,6 +46,7 @@ from audidash_desktop.catalog_model import CatalogModel
 from audidash_desktop.dialogs.common import plain_label
 from audidash_desktop.dialogs.review import RunConfirmDialog
 from audidash_desktop.pages.catalog import TRUST_LABELS, badge_color
+from audidash_desktop.paths import configured_python
 from audidash_desktop.runner_bridge import RunWorker
 from audidash_desktop.theme import ThemeMode, ThemeTokens
 from audidash_desktop.widgets.param_form import ParamForm
@@ -53,7 +61,12 @@ STATUS_LABELS: dict[RunStatus, str] = {
     RunStatus.timeout: "tempo esgotado",
     RunStatus.blocked: "bloqueado",
 }
-REASON_LABELS = {CANCELLED_REASON: "cancelado pelo usuário", "timeout": "tempo limite atingido"}
+PYTHON_NOT_FOUND = "Python 3.12+ não encontrado — configure em Conta › Configurações"
+REASON_LABELS = {
+    CANCELLED_REASON: "cancelado pelo usuário",
+    "timeout": "tempo limite atingido",
+    "python_not_found": PYTHON_NOT_FOUND,
+}
 BAND_LABELS: dict[Band, str] = {
     Band.low: "Baixo",
     Band.moderate: "Moderado",
@@ -134,8 +147,12 @@ class RunPage(QWidget):
         directory: Path | None = None,
         mode: ThemeMode = "dark",
         parent: QWidget | None = None,
+        settings: QSettings | None = None,
     ) -> None:
         super().__init__(parent)
+        self._settings = settings
+        # Frozen app without a usable system Python: Python plugins cannot run (see refresh_python).
+        self.python_available = True
         self.catalog = catalog
         self.assets = assets
         self._dir = directory if directory is not None else default_config_dir()
@@ -178,6 +195,7 @@ class RunPage(QWidget):
         self.progress.setRange(0, 0)
         self.progress.setAccessibleName("Execução em andamento")
         self.progress.hide()
+        self.python_label = plain_label()
         self.error_label = plain_label()
         self.status_label = plain_label()
         self.upload_label = plain_label()
@@ -199,6 +217,7 @@ class RunPage(QWidget):
         layout.addWidget(params_box)
         layout.addLayout(buttons)
         layout.addWidget(self.progress)
+        layout.addWidget(self.python_label)
         layout.addWidget(self.error_label)
         layout.addWidget(self.status_label)
         layout.addWidget(self.upload_label)
@@ -215,6 +234,7 @@ class RunPage(QWidget):
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt override
         super().showEvent(event)
+        self.refresh_python()
         if not self.assets.loaded:
             self.assets.refresh()
         self._update_upload()
@@ -307,8 +327,34 @@ class RunPage(QWidget):
         if not allowed:
             self.upload_check.setChecked(False)
 
+    def refresh_python(self) -> None:
+        """Re-check (off the GUI thread) that a Python for Python plugins exists."""
+        run_in_thread(
+            python_for_plugins,
+            self._configured_python(),
+            on_ok=self._on_python_checked,
+            on_err=lambda _message: self._on_python_checked(None),
+        )
+
+    def _configured_python(self) -> Path | None:
+        return configured_python(self._settings) if self._settings is not None else None
+
+    def _on_python_checked(self, path: object) -> None:
+        self.python_available = path is not None
+        self._update_buttons()
+
+    def _python_missing_for(self, entry: CatalogEntry | None) -> bool:
+        return (
+            entry is not None
+            and entry.manifest.runtime is Runtime.python
+            and not self.python_available
+        )
+
     def _update_buttons(self) -> None:
-        self.run_button.setEnabled(self.current_entry() is not None and not self.running)
+        entry = self.current_entry()
+        missing = self._python_missing_for(entry)
+        self.python_label.setText(PYTHON_NOT_FOUND if missing else "")
+        self.run_button.setEnabled(entry is not None and not self.running and not missing)
         self.cancel_button.setEnabled(self.running)
         self.plugin_combo.setEnabled(not self.running)
         self.asset_combo.setEnabled(not self.running)
@@ -404,7 +450,7 @@ class RunPage(QWidget):
             return
         self.status_label.setText("Executando…")
         self.upload_label.setText("")
-        worker = RunWorker(entry, run_input)
+        worker = RunWorker(entry, run_input, configured_python=self._configured_python())
         # Bound methods of this GUI-thread widget: the signals are delivered queued.
         worker.result_ready.connect(self._on_result)
         worker.failed.connect(self._on_run_failed)
