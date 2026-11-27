@@ -41,7 +41,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["audidash_core", "audidash_sdk", "audidash_server"]
+source = ["audidash_core", "audidash_sdk", "audidash_server", "audidash_desktop"]
 branch = false
 
 [tool.coverage.report]
@@ -65,5 +65,7 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-mypy_path = ["packages/audidash-core/src", "packages/audidash-sdk/src", "packages/audidash-server/src"]
+mypy_path = ["packages/audidash-core/src", "packages/audidash-sdk/src", "packages/audidash-server/src", "packages/audidash-desktop/src"]
 explicit_package_bases = true
+# two packages ship a tests/conftest.py; mypy rejects duplicate module names
+exclude = ['packages/audidash-desktop/tests/conftest.py']
