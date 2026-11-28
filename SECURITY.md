@@ -89,14 +89,17 @@ certificate issued by the AudiDashboard internal CA, and the server publishes th
   name included, so it never leaves over an unverified channel. An active man-in-the-middle can
   at most block enrolment. After enrolment the CLI pins the CA certificate.
 - **With `--insecure-first-contact`** the CLI shows the downloaded CA fingerprint and requires an
-  explicit `y` (EOF/Ctrl-C abort) before sending the token over **unverified** TLS. If nobody
-  compares that fingerprint, a man-in-the-middle on the first contact can capture the token and
-  enrol **its own** device in your place. Use it only on a network path you control.
+  explicit `y` (EOF/Ctrl-C abort). The token is then sent only over TLS verified against **the CA
+  the user just confirmed** (trust on first use), so it cannot leak to a different server after
+  the confirmation. The weak point is the confirmation itself: if nobody really compares that
+  fingerprint and the CA shown is a man-in-the-middle's, they can capture the token and enrol
+  **their own** device in your place. Use it only on a network path you control.
 
 PT: com `--ca-fingerprint`, a CLI baixa `/ca.pem`, confere o SHA-256 antes de enviar o token e o
 envia apenas por TLS verificado com essa CA. Com `--insecure-first-contact`, a CLI mostra a
-impressão digital e pede confirmação; sem conferência, um atacante no primeiro contato pode
-capturar o token e inscrever o próprio dispositivo.
+impressão digital e pede confirmação; o token vai só por TLS verificado com a CA confirmada
+(confiança no primeiro uso). Sem conferência de verdade, um atacante no primeiro contato pode
+apresentar a própria CA, capturar o token e inscrever o próprio dispositivo.
 
 ### Known server limitations / Limitações conhecidas do servidor
 
@@ -127,9 +130,11 @@ capturar o token e inscrever o próprio dispositivo.
 - **Same enrolment trust model as the CLI.** The wizard reuses `audidash_core.client.service`:
   with a CA fingerprint the CA is verified **before** the token is sent and the token only goes
   over TLS verified against that CA; without one, the user must explicitly confirm the fingerprint
-  shown ("insecure first contact"), with the man-in-the-middle risk described above. / Mesmo
-  modelo de confiança da CLI: a impressão digital é conferida antes do token; sem ela, o usuário
-  confirma explicitamente.
+  shown ("insecure first contact") and the token then goes only over TLS verified against the
+  confirmed CA, with the man-in-the-middle risk described above. Replacing an existing identity
+  is CLI-only (`audidash enroll --force`). / Mesmo modelo de confiança da CLI: a impressão
+  digital é conferida antes do token; sem ela, o usuário confirma explicitamente e o token vai
+  por TLS verificado com a CA confirmada.
 - **Local history.** The last 50 runs are kept as one JSON file each in `<config dir>/history`
   (directory 0700, files 0600 on POSIX; at most 2 MiB per file). They contain the **sanitized**
   `RunResult` (findings, warnings, stderr already redacted by the runner), the asset name and an

@@ -100,7 +100,8 @@ The desktop app (PySide6) does what the CLI does with a graphical interface, in 
   session status, verified-plugin sync and **Settings** (plugins directory, Python 3.12+, theme).
 
 To run from source: `uv sync` then `uv run audidash-desktop` (`uv run audidash-desktop
---version` prints the version). Full guide in [docs/desktop.en.md](docs/desktop.en.md).
+--version` prints the version on Linux and macOS; on Windows the app has no console). Full
+guide in [docs/desktop.en.md](docs/desktop.en.md).
 Planned screenshots (not added yet): [`docs/img/README.md`](docs/img/README.md).
 
 ## 5-minute demo
