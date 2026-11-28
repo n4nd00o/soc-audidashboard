@@ -423,7 +423,11 @@ def test_force_with_existing_ca_preserves_old_files(ops_env: Settings, capsys: A
 
 
 def _create_in_process(data_dir: str, queue: Any) -> None:
-    ca = load_or_create_ca(Path(data_dir), SecretStr(PASSPHRASE))
+    try:
+        ca = load_or_create_ca(Path(data_dir), SecretStr(PASSPHRASE))
+    except BaseException as exc:
+        queue.put(f"error: {exc!r}")  # surfaced by the test instead of a bare queue timeout
+        raise
     queue.put(ca.fingerprint_sha256())
 
 
@@ -433,12 +437,57 @@ def test_concurrent_creators_converge_on_one_ca(tmp_path: Path) -> None:
     procs = [ctx.Process(target=_create_in_process, args=(str(tmp_path), queue)) for _ in range(4)]
     for proc in procs:
         proc.start()
-    fingerprints = {queue.get(timeout=60) for _ in procs}
+    results = [queue.get(timeout=60) for _ in procs]
     for proc in procs:
         proc.join(timeout=30)
+    errors = [r for r in results if r.startswith("error: ")]
+    assert not errors, errors
+    fingerprints = set(results)
     assert len(fingerprints) == 1
     loaded = load_or_create_ca(tmp_path, SecretStr(PASSPHRASE))
     assert loaded.fingerprint_sha256() in fingerprints
+
+
+def _flaky_lock_open(
+    monkeypatch: pytest.MonkeyPatch, error: type[OSError], failures: int
+) -> list[str]:
+    """Make the first ``failures`` lock-file creations fail with ``error``."""
+    real_open = os.open
+    seen: list[str] = []
+
+    def fake_open(path: Any, flags: int, mode: int = 0o777) -> int:
+        if str(path).endswith("ca.create.lock") and len(seen) < failures:
+            seen.append(str(path))
+            raise error(13, "access denied (delete pending)")
+        return real_open(path, flags, mode)
+
+    monkeypatch.setattr("audidash_server.ca.os.open", fake_open)
+    return seen
+
+
+def test_creation_lock_retries_windows_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audidash_server.ca import _creation_lock
+
+    # On Windows a lock file another process is deleting fails O_EXCL with PermissionError.
+    seen = _flaky_lock_open(monkeypatch, PermissionError, failures=2)
+    monkeypatch.setattr(sys, "platform", "win32")
+    with _creation_lock(tmp_path):
+        assert (tmp_path / "ca.create.lock").exists()
+    assert len(seen) == 2
+    assert not (tmp_path / "ca.create.lock").exists()
+
+
+def test_creation_lock_permission_error_is_fatal_off_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audidash_server.ca import _creation_lock
+
+    _flaky_lock_open(monkeypatch, PermissionError, failures=1)
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(PermissionError), _creation_lock(tmp_path):
+        pass
 
 
 def test_issue_server_cert_days_cap_and_ipv6_brackets(tmp_path: Path) -> None:
