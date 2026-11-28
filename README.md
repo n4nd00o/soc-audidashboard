@@ -101,7 +101,8 @@ O app desktop (PySide6) faz o mesmo que a CLI com uma interface gráfica, em cin
   (diretório de plugins, Python 3.12+, tema).
 
 Para rodar a partir do código-fonte: `uv sync` e depois `uv run audidash-desktop`
-(`uv run audidash-desktop --version` imprime a versão). Guia completo em
+(`uv run audidash-desktop --version` imprime a versão no Linux e no macOS; no Windows o app
+não tem console). Guia completo em
 [docs/desktop.md](docs/desktop.md). Capturas de tela previstas (ainda não adicionadas):
 [`docs/img/README.md`](docs/img/README.md).
 

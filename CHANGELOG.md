@@ -15,11 +15,15 @@ Third alpha: the desktop app (Plan 3), plus the fixes made on top of `0.2.0-alph
   banners), Alvos, Executar (permissions confirmation, mandatory community review, cancel,
   optional upload), Resultados (history of the last 50 runs, scoring, JSON export, re-upload) and
   Conta (enrolment wizard, TOTP login, session status, verified-plugin sync, Configurações with
-  plugins directory, Python 3.12+ detection and theme). Run it with `uv run audidash-desktop`.
+  plugins directory, Python 3.12+ detection or file picker, and theme). Run it with
+  `uv run audidash-desktop`.
 - `audidash_core.client.service`: non-printing client façade shared by the CLI and the app.
 - `audidash_core.interpreter`: interpreter policy for Python plugins; runner cancellation.
 - PyInstaller spec (`packaging/audidash-desktop.spec`) and a tag-triggered release workflow
-  that builds Windows, Linux and macOS (arm64) binaries and publishes `SHA256SUMS.txt`.
+  that builds Windows 10+, Linux (glibc >= 2.35, built on Ubuntu 22.04 with the xcb libraries
+  bundled) and macOS 14+ (arm64) binaries and publishes `SHA256SUMS.txt`; each build is smoke
+  tested with a hidden `--self-test` (starts Qt offscreen, builds the main window, checks the
+  packaged catalog key and the bundled official plugins).
 - Redacting rotating log in the config dir and a local run history (private files).
 - User guide `docs/desktop.md` / `docs/desktop.en.md`; desktop sections in the READMEs,
   `SECURITY.md` and the ISO 27001 mapping.
@@ -31,13 +35,21 @@ Third alpha: the desktop app (Plan 3), plus the fixes made on top of `0.2.0-alph
 - Enrolment commands derived from the request always use `https://`.
 - DB-touching dashboard routes run in the threadpool (plain `def`); the app disposes its engine
   on shutdown; data tables scroll horizontally on narrow screens.
-- `audidash-core`, `audidash-sdk` and the workspace are versioned `0.2.0a1` like the server.
 
 ### Security
 - The desktop app uses the same enrolment trust model as the CLI: CA fingerprint verified before
   the token is sent; without it, an explicit confirmation of the fingerprint is required.
-- A frozen app never runs plugins with its own executable (system Python >= 3.12 only) and
-  rejects interpreters resolved from the current directory.
+  Replacing an enrolled identity is CLI-only (`--force`).
+- Insecure first contact (CLI and app) is now trust on first use: after the user confirms the
+  downloaded CA fingerprint, `POST /enroll` is TLS-verified against that confirmed CA instead of
+  going over unverified TLS.
+- A frozen app never runs plugins with its own executable (system Python >= 3.12 only), accepts
+  only absolute interpreter paths and (Windows) rejects interpreters resolved from the current
+  working directory. Windows detection uses `py -3` and `py --list-paths`, not only 3.12.
+- The desktop app reads plugin sources with a 512 KiB cap per file on the GUI thread; an oversize
+  `community` plugin cannot be reviewed and is refused (other tiers are only truncated in the
+  view and verified in full by the runner). "Reenviar" requires the run target to be the asset's
+  address or name.
 - Desktop logs are redacted before being written; the history stores only sanitized results;
   plugin data is rendered as plain text. Release binaries are unsigned (`SHA256SUMS.txt`).
 - Enrolment no longer sends the one-time token over unverified TLS when `--ca-fingerprint` is
@@ -51,6 +63,11 @@ Third alpha: the desktop app (Plan 3), plus the fixes made on top of `0.2.0-alph
 
 ### Fixed
 - The PostgreSQL test fixture refuses to drop the schema of a database not named `*_test`.
+- Closing the desktop app while a background thread is still running exits cleanly (logs
+  flushed) instead of a Qt abort.
+- The CA creation lock treats a Windows `PermissionError` (lock file being deleted) as a held
+  lock and retries.
+- The release bundle no longer ships the plugin test suite (`plugins/tests`).
 - Trend reconstruction orders finding events by `(at, id)`.
 
 ## [0.2.0-alpha.1] - 2026-11-26
