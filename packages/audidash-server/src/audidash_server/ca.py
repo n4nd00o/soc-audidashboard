@@ -282,21 +282,36 @@ def _create_ca_files(ca_dir: Path, key_path: Path, cert_path: Path, secret: byte
     return ca
 
 
+def _break_stale_lock(lock: Path) -> bool:
+    """True when the lock is gone (or was stale and removed): retry the creation at once."""
+    try:
+        if time.time() - lock.stat().st_mtime > _LOCK_STALE_SECONDS:
+            lock.unlink(missing_ok=True)
+            return True
+    except FileNotFoundError:
+        return True
+    except PermissionError:
+        return False  # Windows: being deleted by its holder; wait like for a held lock
+    return False
+
+
 @contextlib.contextmanager
 def _creation_lock(ca_dir: Path) -> Iterator[None]:
     """Cross-process exclusive section (O_EXCL lock file; a stale one is broken after 30 s)."""
     lock = ca_dir / "ca.create.lock"
     deadline = time.monotonic() + _LOCK_WAIT_SECONDS
+    # On Windows a lock file that another process is deleting ("delete pending") makes
+    # O_CREAT | O_EXCL fail with PermissionError (access denied), not FileExistsError: it is
+    # still "someone holds the lock", so wait and retry like for an existing file.
+    busy: tuple[type[OSError], ...] = (
+        (FileExistsError, PermissionError) if sys.platform == "win32" else (FileExistsError,)
+    )
     while True:
         try:
             os.close(os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
             break
-        except FileExistsError:
-            try:
-                if time.time() - lock.stat().st_mtime > _LOCK_STALE_SECONDS:
-                    lock.unlink(missing_ok=True)
-                    continue
-            except FileNotFoundError:
+        except busy:
+            if _break_stale_lock(lock):
                 continue
             if time.monotonic() > deadline:
                 raise CAError(f"timed out waiting for CA creation lock {lock}") from None
