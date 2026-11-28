@@ -20,7 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # Linux builds on the oldest supported distro: the binary needs glibc >= 2.35 (22.04+).
+        os: [windows-latest, ubuntu-22.04, macos-latest]
     defaults:
       run:
         shell: bash
@@ -34,7 +35,12 @@ jobs:
 
       - name: Qt system libraries (ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 libgl1
+        # Installed on the build runner so PyInstaller bundles them next to Qt's xcb plugin.
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          libegl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 libgl1
+          libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0
+          libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1
 
       - name: Install (locked, with the build group)
         run: uv sync --locked --group build
@@ -42,17 +48,23 @@ jobs:
       - name: Build with PyInstaller
         run: uv run pyinstaller packaging/audidash-desktop.spec --noconfirm
 
-      - name: Smoke test (--version)
+      - name: Smoke test (--version, --self-test)
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            # A windowed exe has no console: only the exit code can be checked.
+            # A windowed exe has no console: only the exit codes can be checked.
             ./dist/audidash-desktop/audidash-desktop.exe --version
+            # Starts Qt (offscreen), builds the main window and checks the packaged key and the
+            # bundled official plugins; non-zero exit on any failure.
+            ./dist/audidash-desktop/audidash-desktop.exe --self-test
           else
             out="$(./dist/audidash-desktop/audidash-desktop --version)"
             echo "$out"
             case "$out" in audidash-desktop\ *) ;; *) echo "unexpected --version output"; exit 1 ;; esac
+            out="$(./dist/audidash-desktop/audidash-desktop --self-test)"
+            echo "$out"
+            case "$out" in *"self-test ok"*) ;; *) echo "self-test failed"; exit 1 ;; esac
           fi
 
       - name: Archive

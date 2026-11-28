@@ -12,11 +12,15 @@ ROOT = Path(SPECPATH).parent  # noqa: F821 - injected by PyInstaller
 PACKAGES = ROOT / "packages"
 
 
-def tree(source: Path, dest: str, pattern: str = "*") -> list[tuple[str, str]]:
-    """(file, destination directory) pairs for every file under ``source`` matching ``pattern``."""
+def tree(
+    source: Path, dest: str, pattern: str = "*", skip: tuple[str, ...] = ()
+) -> list[tuple[str, str]]:
+    """(file, destination directory) pairs for every file under ``source`` matching ``pattern``,
+    leaving out the top-level directories named in ``skip``."""
     pairs = []
     for path in sorted(source.rglob(pattern)):
-        if path.is_file() and "__pycache__" not in path.parts:
+        relative = path.relative_to(source).parts
+        if path.is_file() and "__pycache__" not in path.parts and relative[0] not in skip:
             parent = path.parent.relative_to(source).as_posix()
             pairs.append((str(path), dest if parent == "." else f"{dest}/{parent}"))
     return pairs
@@ -24,7 +28,8 @@ def tree(source: Path, dest: str, pattern: str = "*") -> list[tuple[str, str]]:
 
 datas = [
     # The signed plugin catalog shipped with the app (resolved by audidash_desktop.paths).
-    *tree(ROOT / "plugins", "plugins"),
+    # Its test suite (plugins/tests) is development-only and is not shipped.
+    *tree(ROOT / "plugins", "plugins", skip=("tests",)),
     # Plugins run in a separate system Python: the runner stages these .py sources for them.
     *tree(PACKAGES / "audidash-sdk" / "src" / "audidash_sdk", "audidash_sdk", "*.py"),
     # Trust root for the catalog signature (importlib.resources in audidash_core.catalog).
