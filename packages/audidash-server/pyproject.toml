@@ -1,6 +1,6 @@
 [project]
 name = "audidash-server"
-version = "0.2.0a1"
+version = "0.3.0a1"
 description = "FastAPI server and dashboard for SOC AudiDashboard."
 requires-python = ">=3.12"
 license = "Apache-2.0"

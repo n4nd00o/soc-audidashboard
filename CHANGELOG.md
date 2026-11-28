@@ -6,7 +6,40 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0-alpha.1] - 2026-11-27
+
+Third alpha: the desktop app (Plan 3), plus the fixes made on top of `0.2.0-alpha.1`.
+
+### Added
+- `audidash-desktop` (PySide6): Catálogo (source review with Trojan-Source and integrity
+  banners), Alvos, Executar (permissions confirmation, mandatory community review, cancel,
+  optional upload), Resultados (history of the last 50 runs, scoring, JSON export, re-upload) and
+  Conta (enrolment wizard, TOTP login, session status, verified-plugin sync, Configurações with
+  plugins directory, Python 3.12+ detection and theme). Run it with `uv run audidash-desktop`.
+- `audidash_core.client.service`: non-printing client façade shared by the CLI and the app.
+- `audidash_core.interpreter`: interpreter policy for Python plugins; runner cancellation.
+- PyInstaller spec (`packaging/audidash-desktop.spec`) and a tag-triggered release workflow
+  that builds Windows, Linux and macOS (arm64) binaries and publishes `SHA256SUMS.txt`.
+- Redacting rotating log in the config dir and a local run history (private files).
+- User guide `docs/desktop.md` / `docs/desktop.en.md`; desktop sections in the READMEs,
+  `SECURITY.md` and the ISO 27001 mapping.
+
+### Changed
+- All packages and the workspace are versioned `0.3.0a1`.
+- Retention ages runs by the server's `received_at` instead of the client's `finished_at`.
+- Ingestion rejects `started_at`/`finished_at` before 2000-01-01 or > 24 h in the future (422).
+- Enrolment commands derived from the request always use `https://`.
+- DB-touching dashboard routes run in the threadpool (plain `def`); the app disposes its engine
+  on shutdown; data tables scroll horizontally on narrow screens.
+- `audidash-core`, `audidash-sdk` and the workspace are versioned `0.2.0a1` like the server.
+
 ### Security
+- The desktop app uses the same enrolment trust model as the CLI: CA fingerprint verified before
+  the token is sent; without it, an explicit confirmation of the fingerprint is required.
+- A frozen app never runs plugins with its own executable (system Python >= 3.12 only) and
+  rejects interpreters resolved from the current directory.
+- Desktop logs are redacted before being written; the history stores only sanitized results;
+  plugin data is rendered as plain text. Release binaries are unsigned (`SHA256SUMS.txt`).
 - Enrolment no longer sends the one-time token over unverified TLS when `--ca-fingerprint` is
   given: `:8443` now serves a certificate from the internal CA (`AUDIDASH_DASHBOARD_HOSTS`,
   issued/re-validated by the entrypoint; Caddy `default_sni localhost`), the server publishes
@@ -15,14 +48,6 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - NUL characters can no longer reach PostgreSQL: the client strips them from findings, warnings
   and stderr; the server rejects them in ingestion (422 naming the field), treats NUL usernames
   as a normal failed login, ignores NUL filter values and never echoes them in forms.
-
-### Changed
-- Retention ages runs by the server's `received_at` instead of the client's `finished_at`.
-- Ingestion rejects `started_at`/`finished_at` before 2000-01-01 or > 24 h in the future (422).
-- Enrolment commands derived from the request always use `https://`.
-- DB-touching dashboard routes run in the threadpool (plain `def`); the app disposes its engine
-  on shutdown; data tables scroll horizontally on narrow screens.
-- `audidash-core`, `audidash-sdk` and the workspace are versioned `0.2.0a1` like the server.
 
 ### Fixed
 - The PostgreSQL test fixture refuses to drop the schema of a database not named `*_test`.

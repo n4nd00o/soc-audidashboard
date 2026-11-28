@@ -23,7 +23,7 @@ and recommendations.
 
 ```
 ┌──── Analyst machine ─────────┐            ┌──────────── Server (docker compose) ──────────────────────┐
-│ `audidash` CLI (today)       │            │ Caddy                                                      │
+│ `audidash` CLI + desktop app │            │ Caddy                                                      │
 │  ├ signed catalog / plugins  │  mTLS      │  ├ :9443  device API (mutual TLS required)                 │
 │  ├ runner (subprocess,       │ ─────────► │  └ :8443  dashboard + /enroll (TLS, no /api)   ◄── browser │
 │  │  timeout, no shell)       │  :9443     │        │ internal network + proxy secret                   │
@@ -35,7 +35,7 @@ and recommendations.
    Audited targets (web, TLS, ports, ...)
 ```
 
-What exists today (`0.2.0-alpha.1`):
+What exists today (`0.3.0-alpha.1`):
 
 - **Server** (`packages/audidash-server`): ingestion API (`/api/v1`, with deduplication and
   auto-resolution of findings) and a FastAPI + HTMX **dashboard**: overview (SVG gauge and
@@ -47,7 +47,11 @@ What exists today (`0.2.0-alpha.1`):
   terminated at Caddy (`deploy/`).
 - **Client** (`packages/audidash-core`): `audidash enroll | login | assets | run --upload | demo
   | plugins list --sync-verified`.
-- **Not there yet**: desktop app and remote execution (see the Roadmap).
+- **Desktop app** (`packages/audidash-desktop`, PySide6): catalog with source-code review,
+  targets, runs with cancellation, results with local history and scoring, and account
+  (device enrolment, TOTP login, verified-plugin sync). It reuses the CLI's client
+  (`audidash_core.client.service`). See [docs/desktop.en.md](docs/desktop.en.md).
+- **Not there yet**: remote execution over SSH/WinRM (see the Roadmap).
 
 ## Trust root
 
@@ -81,6 +85,23 @@ together with `SHA256SUMS.txt`.
   plugins: Python plugins run with a system Python 3.12 or newer (detected automatically, or
   chosen in Account › Settings). Without it the Run page says so and only lets you run
   non-Python plugins.
+
+## Desktop app
+
+The desktop app (PySide6) does what the CLI does with a graphical interface, in five pages:
+
+- **Catalog**: plugins with trust tier, parameters, permissions and **source-code review**
+  (with warnings for hidden Unicode control characters, "Trojan Source", and integrity problems).
+- **Targets**: the server's assets (after login) and local targets.
+- **Run**: permissions confirmation, mandatory review of community plugins, cancellation and
+  optional upload to the server.
+- **Results**: local history (last 50 runs), scoring, JSON export and re-upload.
+- **Account**: enrolment wizard (CA fingerprint verified before the token is sent), TOTP login,
+  session status, verified-plugin sync and **Settings** (plugins directory, Python 3.12+, theme).
+
+To run from source: `uv sync` then `uv run audidash-desktop` (`uv run audidash-desktop
+--version` prints the version). Full guide in [docs/desktop.en.md](docs/desktop.en.md).
+Planned screenshots (not added yet): [`docs/img/README.md`](docs/img/README.md).
 
 ## 5-minute demo
 
@@ -147,7 +168,8 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
 - **Plan 1** (`0.1.0-alpha.1`): foundation and core (schemas, runner, sanitizer, scoring, SDK, CLI).
 - **Plan 2** (`0.2.0-alpha.1`): server and dashboard (API, PostgreSQL, internal CA and mTLS, MFA,
   audit log, Docker Compose demo).
-- **Plan 3**: desktop app (PySide6) reusing the CLI client.
+- **Plan 3** (`0.3.0-alpha.1`): desktop app (PySide6) reusing the CLI client, with unsigned
+  binaries published per tag.
 - **Plan 4**: remote execution (SSH/WinRM) and Linux/Windows plugins.
 
 ## Contributing and security

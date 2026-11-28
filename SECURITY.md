@@ -119,6 +119,52 @@ capturar o token e inscrever o próprio dispositivo.
 - **No revocation lists, no HSM/KMS.** Keys live in files/volumes protected by file permissions
   and a passphrase.
 
+## Desktop app / App desktop
+
+> Scope: `packages/audidash-desktop` at `0.3.0-alpha.1`. Student project, not audited by third
+> parties. / Escopo: app desktop em `0.3.0-alpha.1`; projeto estudantil, sem auditoria externa.
+
+- **Same enrolment trust model as the CLI.** The wizard reuses `audidash_core.client.service`:
+  with a CA fingerprint the CA is verified **before** the token is sent and the token only goes
+  over TLS verified against that CA; without one, the user must explicitly confirm the fingerprint
+  shown ("insecure first contact"), with the man-in-the-middle risk described above. / Mesmo
+  modelo de confiança da CLI: a impressão digital é conferida antes do token; sem ela, o usuário
+  confirma explicitamente.
+- **Local history.** The last 50 runs are kept as one JSON file each in `<config dir>/history`
+  (directory 0700, files 0600 on POSIX; at most 2 MiB per file). They contain the **sanitized**
+  `RunResult` (findings, warnings, stderr already redacted by the runner), the asset name and an
+  "uploaded" flag. Credentials a plugin was given are never stored. The files are plain text:
+  anyone who can read your profile can read them. "Limpar histórico" deletes them. / O histórico
+  guarda só resultados sanitizados, sem credenciais.
+- **Log redaction.** `<config dir>/logs/desktop.log` (rotating, 1 MiB x 3, 0600 on POSIX) passes
+  every line, including tracebacks, through the project's sanitizer before it is written. The app
+  never logs secrets on purpose; the redaction is a pattern-based safety net, with the same
+  limits as the sanitizer (see below). / O log passa pelo sanitizador; a redação é por padrões.
+- **Interpreter selection.** Python plugins run with a system Python >= 3.12 (configured in
+  Settings or detected), validated with `<python> --version` and a 10 s timeout. A frozen app
+  never runs plugins with its own executable (`sys.executable` is the app) and never resolves the
+  interpreter through the current directory (on Windows the `py` launcher and `PATH` hits inside
+  the CWD are rejected), which prevents a planted `python.exe` from being picked up. Without a
+  valid Python, Python plugins do not run. (`packages/audidash-core/src/audidash_core/interpreter.py`.)
+  / O app nunca executa plugins com o próprio binário.
+- **Untrusted plugin data is rendered as plain text.** Plugin output (titles, evidence, source
+  code, descriptions) is shown through plain-text Qt widgets or escaped, never as rich text/HTML,
+  so a plugin cannot inject markup or links into the UI. The source review flags Unicode
+  bidirectional/invisible characters (Trojan Source) and integrity mismatches, and `community`
+  plugins require review plus confirmation before running. / Dados de plugins são exibidos como
+  texto simples.
+- **Unsigned binaries.** The binaries published by the release workflow are **not code-signed or
+  notarized**. Verify them against `SHA256SUMS.txt` (published alongside, from the same
+  workflow run); a compromised release page could replace both, so for stronger assurance build
+  from source. / Os binários não são assinados; confira o `SHA256SUMS.txt`.
+- **Known limitations.** The macOS build is Apple Silicon (arm64) only. The tag-triggered release
+  workflow (`.github/workflows/release.yml`) has not run on GitHub yet, so its output is
+  unverified. GUI tests run headless (`QT_QPA_PLATFORM=offscreen`) only; no test drives a real
+  window system or the frozen binaries. On Windows the config dir relies on the profile's default
+  ACLs (there is no `chmod`). The preferences store (Qt settings) is not encrypted.
+  / Limitações: build macOS só arm64, workflow de release ainda não executado, testes de GUI só
+  em modo offscreen.
+
 ## Known limitations / Limitações conhecidas
 
 - **Windows spawn race.** There is a short window between spawning a plugin process and
