@@ -4,8 +4,11 @@ Only the PT-BR text of a ``ClientError`` (see ``messages``) reaches the UI;
 anything else becomes a generic message and only the exception type name is logged.
 """
 
+import contextlib
 import logging
-from collections.abc import Callable
+import os
+import sys
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from audidash_core.client.config import ClientError
@@ -106,9 +109,34 @@ def run_in_thread(
     job.start()
 
 
-def shutdown_workers(timeout_ms: int = SHUTDOWN_WAIT_MS) -> None:
-    """Ask running threads to finish and wait for them (network calls cannot be cancelled)."""
+def _flush_and_exit() -> None:
+    """Flush logs and standard streams, then end the process without running Qt teardown."""
+    # A closed or broken stream must not block the exit.
+    for handler in logging.getLogger().handlers:
+        with contextlib.suppress(OSError, ValueError):
+            handler.flush()
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:
+            with contextlib.suppress(OSError, ValueError):
+                stream.flush()
+    # Destroying a still-running QThread makes Qt abort (a crash report on exit). Nothing is
+    # left to save: results are written as they arrive, so exit immediately with success.
+    os._exit(0)
+
+
+def shutdown_workers(timeout_ms: int = SHUTDOWN_WAIT_MS, extra: Iterable[QThread] = ()) -> None:
+    """Ask running threads to finish and wait for them (network calls cannot be cancelled).
+
+    If any service thread, or any of the ``extra`` threads (e.g. a plugin run that ignored its
+    cancellation), is still running afterwards, log it and exit the process cleanly instead of
+    letting Qt abort on a running QThread.
+    """
+    stuck = 0
     for job in list(_ACTIVE):
         job.qthread.quit()
         if not job.qthread.wait(timeout_ms):
-            log.warning("a service thread did not finish before shutdown")
+            stuck += 1
+    stuck += sum(1 for thread in extra if thread.isRunning())
+    if stuck:
+        log.warning("%d background thread(s) still running at shutdown; exiting now", stuck)
+        _flush_and_exit()

@@ -20,6 +20,10 @@ from audidash_desktop.dialogs.login import LoginDialog
 from audidash_desktop.workers import run_in_thread
 
 NOT_ENROLLED = "Dispositivo não cadastrado"
+ALREADY_ENROLLED_HINT = (
+    "Este dispositivo já está cadastrado. Para substituir a identidade use a linha de comando: "
+    "audidash enroll --force."
+)
 DATE_FORMAT = "%d/%m/%Y %H:%M"
 
 
@@ -39,6 +43,7 @@ class AccountPage(QWidget):
         self.dashboard_label = plain_label()
         self.session_label = plain_label()
         self.message_label = plain_label()
+        self.enroll_hint = plain_label()
         self.enroll_button = QPushButton("Cadastrar dispositivo…")
         self.login_button = QPushButton("Entrar…")
         self.sync_button = QPushButton("Sincronizar plugins verificados")
@@ -56,6 +61,7 @@ class AccountPage(QWidget):
             layout.addWidget(label)
         layout.addWidget(self.session_label)
         layout.addLayout(buttons)
+        layout.addWidget(self.enroll_hint)
         layout.addWidget(self.message_label)
         self._layout = layout
         layout.addStretch(1)
@@ -73,6 +79,12 @@ class AccountPage(QWidget):
     def refresh_status(self) -> None:
         status = service.session_status(self._dir)  # local files only, never raises
         self.login_button.setEnabled(status.enrolled)
+        # Replacing an identity (--force) is deliberately CLI-only: no force path in the GUI.
+        self.enroll_button.setEnabled(not status.enrolled)
+        hint = ALREADY_ENROLLED_HINT if status.enrolled else ""
+        self.enroll_hint.setText(hint)
+        self.enroll_hint.setVisible(bool(hint))
+        self.enroll_button.setToolTip(hint)
         self.sync_button.setEnabled(status.enrolled and not self._syncing)
         if not status.enrolled:
             self.status_label.setText(NOT_ENROLLED)

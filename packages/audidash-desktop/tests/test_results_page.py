@@ -97,7 +97,7 @@ def asset(name: str = "web-01", criticality: Criticality = Criticality.high) -> 
     return AssetInfo(
         id="a1",
         name=name,
-        address="10.0.0.5",
+        address="host-01",  # the run target: Reenviar requires them to match
         asset_type=TargetType.linux,
         criticality=criticality,
     )
@@ -417,6 +417,26 @@ def test_resend_disabled_without_session_asset_or_when_uploaded(
     store.save(make_result(), None)
     page.refresh()
     assert not page.resend_button.isEnabled()  # free target: no asset to upload to
+
+
+def test_resend_requires_the_run_target_to_be_the_assets_address_or_name(
+    qtbot: QtBot, isolated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged_in(monkeypatch)
+    store = HistoryStore(isolated)
+    store.save(make_result(target="evil.example"), "web-01")  # history edited / mislabeled
+    page = make_page(qtbot, isolated, [asset()])
+    assert not page.resend_button.isEnabled()
+    page.resend()  # forcing it does nothing either
+    assert page.status_label.text() == ""
+    store.clear()
+    store.save(make_result(target="web-01"), "web-01")  # target given by the asset's name
+    page.refresh()
+    assert page.resend_button.isEnabled()
+    store.clear()
+    store.save(make_result(target="host-01"), "web-01")  # target given by its address
+    page.refresh()
+    assert page.resend_button.isEnabled()
 
 
 def test_resend_failure_keeps_run_not_uploaded(

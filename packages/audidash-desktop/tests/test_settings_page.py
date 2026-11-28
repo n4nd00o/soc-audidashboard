@@ -129,6 +129,46 @@ def test_detect_reports_when_nothing_found(
     assert settings.value(PYTHON_PATH_KEY) is None
 
 
+def test_choose_python_picks_a_file_then_validates_and_stores_it(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chosen = str(tmp_path / "python3.13")
+    checked: list[str] = []
+
+    def check(path: str) -> InterpreterCheck:
+        checked.append(path)
+        return InterpreterCheck(True, "3.13.1", "Python 3.13.1 válido.")
+
+    monkeypatch.setattr("audidash_desktop.pages.settings.check_interpreter", check)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_k: (chosen, ""))
+    panel, _ = make_panel(qtbot, settings)
+    assert panel.choose_python_button.text() == "Escolher…"
+    panel.choose_python_button.click()
+    assert panel.python_edit.text() == chosen
+    qtbot.waitUntil(lambda: settings.value(PYTHON_PATH_KEY) == chosen, timeout=3000)
+    assert checked == [chosen]  # validated exactly like a typed path
+
+
+def test_choose_python_cancelled_or_invalid_keeps_previous_value(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "audidash_desktop.pages.settings.check_interpreter",
+        lambda _p: InterpreterCheck(False, None, "O arquivo informado não parece ser um Python."),
+    )
+    settings.setValue(PYTHON_PATH_KEY, "/old/python")
+    panel, _ = make_panel(qtbot, settings)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_a, **_k: ("", ""))
+    panel.choose_python_button.click()  # cancelled: nothing changes
+    assert panel.python_edit.text() == "/old/python"
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", lambda *_a, **_k: (str(tmp_path / "notepad"), "")
+    )
+    panel.choose_python_button.click()
+    qtbot.waitUntil(lambda: "não parece" in panel.python_status.text(), timeout=3000)
+    assert settings.value(PYTHON_PATH_KEY) == "/old/python"
+
+
 def test_stored_path_is_shown_on_start(qtbot: QtBot, settings: QSettings) -> None:
     settings.setValue(PYTHON_PATH_KEY, "/opt/py/python3")
     panel, _ = make_panel(qtbot, settings)

@@ -275,6 +275,32 @@ def test_status_not_enrolled(qtbot: QtBot, tmp_path: Path) -> None:
     assert not page.sync_button.isEnabled()
 
 
+def test_enroll_button_is_disabled_with_a_hint_once_enrolled(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = AccountPage(tmp_path)
+    qtbot.addWidget(page)
+    assert page.enroll_button.isEnabled()
+    assert page.enroll_hint.text() == ""
+    monkeypatch.setattr(
+        service,
+        "session_status",
+        lambda _d: SessionStatus(True, "dev-1", "https://p.example", None),
+    )
+    page.refresh_status()
+    assert not page.enroll_button.isEnabled()  # no "replace identity" path in the GUI
+    hint = page.enroll_hint.text()
+    assert "já está cadastrado" in hint
+    assert "--force" in hint  # the CLI is the only way to replace the identity
+    assert page.enroll_button.toolTip() == hint
+    monkeypatch.setattr(
+        service, "session_status", lambda _d: SessionStatus(False, None, None, None)
+    )
+    page.refresh_status()
+    assert page.enroll_button.isEnabled()
+    assert page.enroll_hint.text() == ""
+
+
 def test_status_enrolled_valid_and_expired(
     qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

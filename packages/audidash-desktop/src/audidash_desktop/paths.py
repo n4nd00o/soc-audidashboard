@@ -49,3 +49,8 @@ def plugins_dir(settings: QSettings) -> Path | None:
         if path.is_dir():
             return path
     return _bundled_dir() or _repo_dir()
+
+
+def bundled_plugins_dir() -> Path | None:
+    """The catalog shipped with the app: bundled (frozen) or repo (dev); ignores the settings."""
+    return _bundled_dir() or _repo_dir()

@@ -5,6 +5,7 @@ involves no network.
 Every plugin-derived string is rendered as plain text (never rich text).
 """
 
+import hashlib
 from pathlib import Path
 
 from audidash_core.catalog import CatalogEntry, Trust
@@ -13,7 +14,7 @@ from audidash_core.cli_format import (
     has_invisible_chars,
     render_source,
 )
-from audidash_core.manifest import matches_hashes
+from audidash_core.manifest import PluginManifest
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
@@ -51,6 +52,14 @@ STALE_HINT = "Lista de plugins verificados desatualizada — sincronize na aba C
 TRUNCATED_MARK = "[arquivo truncado na visualização]"
 MAX_DISPLAY_BYTES = 512 * 1024
 INTEGRITY_BANNER = "Atenção: arquivos diferentes do manifesto — o plugin não será executado."
+TRUNCATED_BANNER = (
+    "Arquivo acima de 512 KiB: truncado na visualização. A integridade completa de todos os "
+    "arquivos é conferida antes de executar."
+)
+TRUNCATED_COMMUNITY_BANNER = (
+    "Arquivo acima de 512 KiB: truncado na visualização. Plugins da comunidade precisam ser "
+    "revisados por completo — o plugin não será executado."
+)
 
 _BANNER_STYLE = (
     "background-color: {bg}; color: {fg}; border: 1px solid {border}; "
@@ -156,13 +165,16 @@ class CatalogPage(QWidget):
 
         self.trojan_banner = _plain_label(TROJAN_BANNER)
         self.integrity_banner = _plain_label(INTEGRITY_BANNER)
+        self.truncated_banner = _plain_label(TRUNCATED_BANNER)
         self.trojan_banner.hide()
         self.integrity_banner.hide()
+        self.truncated_banner.hide()
         self.code_view = CodeView("python", self._tokens)
         code_tab = QWidget()
         code_layout = QVBoxLayout(code_tab)
         code_layout.setContentsMargins(0, 0, 0, 0)
         code_layout.addWidget(self.integrity_banner)
+        code_layout.addWidget(self.truncated_banner)
         code_layout.addWidget(self.trojan_banner)
         code_layout.addWidget(self.code_view, 1)
 
@@ -189,6 +201,7 @@ class CatalogPage(QWidget):
         style = _BANNER_STYLE.format(bg=t.error_bg, fg=t.error_text, border=t.error_border)
         self.trojan_banner.setStyleSheet(style)
         self.integrity_banner.setStyleSheet(style)
+        self.truncated_banner.setStyleSheet(style)
 
     def set_theme(self, mode: ThemeMode) -> None:
         self._tokens = ThemeTokens.for_mode(mode)
@@ -254,6 +267,7 @@ class CatalogPage(QWidget):
         self.code_view.clear()
         self.trojan_banner.hide()
         self.integrity_banner.hide()
+        self.truncated_banner.hide()
 
     def _on_selection(self) -> None:
         model = self.table.selectionModel()
@@ -268,16 +282,19 @@ class CatalogPage(QWidget):
     def _show_source(self, entry: CatalogEntry) -> None:
         self.code_view.set_language(entry.manifest.runtime.value, self._tokens)
         try:
-            files, truncated = _read_for_display(entry)
+            files, truncated = read_for_display(entry)
         except OSError as exc:
             self.code_view.setPlainText(clean_line(f"Não foi possível ler o código: {exc}"))
             self.integrity_banner.show()
             self.trojan_banner.hide()
+            self.truncated_banner.hide()
             return
-        # Oversize files cannot be fully reviewed, so they count as not matching.
-        self.integrity_banner.setVisible(
-            bool(truncated) or not matches_hashes(entry.manifest, files)
+        self.integrity_banner.setVisible(not integrity_ok(entry.manifest, files, truncated))
+        # Only a community review needs the whole source; other tiers are just cut in the view.
+        self.truncated_banner.setText(
+            TRUNCATED_COMMUNITY_BANNER if entry.trust is Trust.community else TRUNCATED_BANNER
         )
+        self.truncated_banner.setVisible(bool(truncated))
         self.trojan_banner.setVisible(has_invisible_chars(files))
         parts = []
         for rel, data in files.items():
@@ -293,8 +310,21 @@ def cap_for_display(files: dict[str, bytes]) -> tuple[dict[str, bytes], set[str]
     return capped, {rel for rel, data in files.items() if len(data) > MAX_DISPLAY_BYTES}
 
 
-def _read_for_display(entry: CatalogEntry) -> tuple[dict[str, bytes], set[str]]:
-    """Manifest-listed files, each capped at MAX_DISPLAY_BYTES; returns (files, truncated)."""
+def integrity_ok(manifest: PluginManifest, files: dict[str, bytes], truncated: set[str]) -> bool:
+    """``files`` (from ``read_for_display``) are exactly the manifest's, each matching its
+    sha256; the ``truncated`` ones cannot be hashed here and are left to the runner, which
+    verifies every file in full before running."""
+    return files.keys() == manifest.files.keys() and all(
+        hashlib.sha256(files[rel]).hexdigest() == expected
+        for rel, expected in manifest.files.items()
+        if rel not in truncated
+    )
+
+
+def read_for_display(entry: CatalogEntry) -> tuple[dict[str, bytes], set[str]]:
+    """Manifest-listed files, each capped at MAX_DISPLAY_BYTES; returns (files, truncated).
+
+    Bounded reads, so a huge plugin file can never freeze the GUI thread."""
     files: dict[str, bytes] = {}
     truncated: set[str] = set()
     for rel in sorted(entry.manifest.files):

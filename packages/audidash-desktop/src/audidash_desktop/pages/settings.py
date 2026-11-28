@@ -58,6 +58,8 @@ class SettingsPanel(QWidget):
         self.python_edit = QLineEdit(stored if isinstance(stored, str) else "")
         self.python_edit.setPlaceholderText("Caminho do Python 3.12+ (vazio = procurar no PATH)")
         self.detect_button = QPushButton("Detectar")
+        self.choose_python_button = QPushButton("Escolher…")
+        self.choose_python_button.clicked.connect(self.choose_python)
         self.validate_button = QPushButton("Validar e salvar")
         self.detect_button.clicked.connect(self.detect_python)
         self.validate_button.clicked.connect(self.validate_python)
@@ -66,6 +68,7 @@ class SettingsPanel(QWidget):
         python_row = QHBoxLayout()
         python_row.addWidget(self.python_edit, 1)
         python_row.addWidget(self.detect_button)
+        python_row.addWidget(self.choose_python_button)
         python_row.addWidget(self.validate_button)
 
         self.theme_combo = QComboBox()
@@ -139,6 +142,14 @@ class SettingsPanel(QWidget):
     def _on_check_failed(self, generation: int, message: str) -> None:
         if generation == self._generation:
             self._set_status(message)
+
+    def choose_python(self) -> None:
+        """Pick the interpreter with a file dialog; it is then validated like a typed path."""
+        chosen, _filter = QFileDialog.getOpenFileName(self, "Escolher o Python 3.12+")
+        if not chosen:
+            return
+        self.python_edit.setText(chosen)
+        self.validate_python()
 
     def detect_python(self) -> None:
         self._generation += 1
