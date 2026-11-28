@@ -3,7 +3,7 @@
 > **EN note:** This table maps controls implemented (or planned) in SOC AudiDashboard to
 > ISO/IEC 27001:2022 Annex A / ISO/IEC 27002:2022 control numbers. It is a design *alignment*,
 > **not a certification** and not an audit opinion. Status reflects the code at
-> `0.2.0-alpha.1` (Plans 1 and 2); "planned" items are not implemented yet.
+> `0.3.0-alpha.1` (Plans 1 to 3); "planned" items are not implemented yet.
 
 **Alinhamento, não certificação.** O SOC AudiDashboard é um projeto estudantil. Esta tabela
 relaciona o que o código faz hoje (ou pretende fazer) a controles da ISO/IEC 27001:2022 (Anexo A)
@@ -28,6 +28,10 @@ e 27002:2022. Não há certificação, auditoria externa nem garantia de conform
 | 5.36 Conformidade com políticas e normas | Governança | Política de divulgação responsável e aviso de uso ético | implemented | `SECURITY.md`, `README.md` |
 | 8.15 Registro de eventos (*logging*) | Registro | Trilha de auditoria da autenticação, administração e ingestão, encadeada por hash (cada registro inclui o hash do anterior); `audidash-server audit verify` detecta adulteração; visualizador no dashboard | implemented | `packages/audidash-server/src/audidash_server/audit.py`, `packages/audidash-server/src/audidash_server/web/routes_audit.py`, `packages/audidash-server/src/audidash_server/cli.py` (`audit verify`) |
 | 8.16 Atividades de monitoramento | Monitoramento | Dashboard com nível de ameaça, tendência, achados e execuções; ainda sem alertas ativos nem integração com SIEM | implemented (parcial) | `packages/audidash-server/src/audidash_server/web/routes_overview.py`, `packages/audidash-server/src/audidash_server/web/queries.py` |
+| 8.11 Mascaramento de dados (app desktop) | Dados | O log do app desktop passa cada linha, inclusive tracebacks, pelo sanitizador do núcleo antes de ser gravado; arquivo e pasta restritos ao usuário (0600/0700 em POSIX); rotação 1 MiB x 3. A redação é por padrões, não garante cobrir todo segredo | implemented (parcial) | `packages/audidash-desktop/src/audidash_desktop/logging_setup.py`, `packages/audidash-desktop/tests/` |
+| 8.12 Prevenção de vazamento de dados (app desktop) | Dados | O histórico local guarda só o resultado já sanitizado (sem credenciais fornecidas aos plugins), em arquivos privados, limitado a 50 execuções e 2 MiB por arquivo; dados de plugins são exibidos como texto simples (sem HTML) | implemented (parcial) | `packages/audidash-desktop/src/audidash_desktop/history.py`, `packages/audidash-desktop/src/audidash_desktop/dialogs/common.py` |
+| 8.5 Autenticação segura (app desktop) | Autenticação | O app reutiliza o login do cliente (senha + TOTP) e a inscrição com CA verificada antes do envio do token; não implementa autenticação própria e mostra a sessão expirada | implemented | `packages/audidash-core/src/audidash_core/client/service.py` (`enroll`, `login`, `session_status`), `packages/audidash-desktop/src/audidash_desktop/dialogs/enroll.py`, `dialogs/login.py` |
+| 8.19 Instalação de software (app desktop) | Integridade | Plugins Python rodam só com um Python >= 3.12 do sistema validado; o app congelado nunca usa o próprio executável e rejeita interpretadores encontrados no diretório atual; revisão de código com aviso de Unicode oculto e de integridade antes de plugins `community`; binários com `SHA256SUMS.txt` (sem assinatura) | implemented (parcial) | `packages/audidash-core/src/audidash_core/interpreter.py`, `packages/audidash-desktop/src/audidash_desktop/dialogs/review.py`, `.github/workflows/release.yml` |
 | 5.24 / 5.26 Gestão de incidentes | Incidentes | Fluxo de resposta a incidentes sobre achados críticos | planned | n/a |
 
 ## Limitações

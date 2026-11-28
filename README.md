@@ -23,7 +23,7 @@ padronizados, classificados por severidade e enviados de forma segura a um servi
 
 ```
 ┌──── Máquina do analista ─────┐            ┌──────────── Servidor (docker compose) ────────────────────┐
-│ CLI `audidash` (hoje)        │            │ Caddy                                                      │
+│ CLI `audidash` + app desktop │            │ Caddy                                                      │
 │  ├ catálogo/plugins assinados│  mTLS      │  ├ :9443  API dos dispositivos (mTLS obrigatório)          │
 │  ├ runner (subprocesso,      │ ─────────► │  └ :8443  dashboard + /enroll (TLS, sem /api)  ◄── navegador
 │  │  timeout, sem shell)      │  :9443     │        │ rede interna + segredo do proxy                   │
@@ -35,7 +35,7 @@ padronizados, classificados por severidade e enviados de forma segura a um servi
    Alvos auditados (web, TLS, portas, ...)
 ```
 
-O que existe hoje (`0.2.0-alpha.1`):
+O que existe hoje (`0.3.0-alpha.1`):
 
 - **Servidor** (`packages/audidash-server`): API de ingestão (`/api/v1`, com deduplicação e
   resolução automática de achados) e **dashboard** FastAPI + HTMX: visão geral (medidor e
@@ -47,7 +47,11 @@ O que existe hoje (`0.2.0-alpha.1`):
   digital da CA, mTLS terminado no Caddy (`deploy/`).
 - **Cliente** (`packages/audidash-core`): `audidash enroll | login | assets | run --upload | demo
   | plugins list --sync-verified`.
-- **Ainda não existe**: app desktop e execução remota (veja o Roadmap).
+- **App desktop** (`packages/audidash-desktop`, PySide6): catálogo com revisão do código-fonte,
+  alvos, execução com cancelamento, resultados com histórico local e pontuação, e conta
+  (inscrição do dispositivo, login com TOTP, sincronização de plugins verificados). Reutiliza o
+  mesmo cliente da CLI (`audidash_core.client.service`). Veja [docs/desktop.md](docs/desktop.md).
+- **Ainda não existe**: execução remota por SSH/WinRM (veja o Roadmap).
 
 ## Raiz de confiança
 
@@ -81,6 +85,25 @@ Os binários do app desktop (Windows, macOS e Linux) ficam na página de
   plugins: os plugins em Python rodam com um Python 3.12 ou mais novo do sistema (detectado
   automaticamente, ou escolhido em Conta › Configurações). Sem ele, a página Executar avisa e
   só deixa rodar plugins que não são Python.
+
+## App desktop
+
+O app desktop (PySide6) faz o mesmo que a CLI com uma interface gráfica, em cinco páginas:
+
+- **Catálogo**: plugins com nível de confiança, parâmetros, permissões e **revisão do
+  código-fonte** (com avisos de caracteres Unicode de controle, "Trojan Source", e de integridade).
+- **Alvos**: ativos do servidor (depois do login) e alvos locais.
+- **Executar**: confirmação das permissões, revisão obrigatória de plugins da comunidade,
+  cancelamento e envio opcional ao servidor.
+- **Resultados**: histórico local (últimas 50 execuções), pontuação, exportar JSON e reenviar.
+- **Conta**: assistente de inscrição (impressão digital da CA conferida antes do token), login
+  com TOTP, estado da sessão, sincronização de plugins verificados e **Configurações**
+  (diretório de plugins, Python 3.12+, tema).
+
+Para rodar a partir do código-fonte: `uv sync` e depois `uv run audidash-desktop`
+(`uv run audidash-desktop --version` imprime a versão). Guia completo em
+[docs/desktop.md](docs/desktop.md). Capturas de tela previstas (ainda não adicionadas):
+[`docs/img/README.md`](docs/img/README.md).
 
 ## Demo em 5 minutos
 
@@ -147,7 +170,8 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
 - **Plano 1** (`0.1.0-alpha.1`): fundação e núcleo (schemas, runner, sanitizer, scoring, SDK, CLI).
 - **Plano 2** (`0.2.0-alpha.1`): servidor e dashboard (API, PostgreSQL, CA interna e mTLS, MFA,
   auditoria, demonstração com Docker Compose).
-- **Plano 3**: app desktop (PySide6) reutilizando o cliente da CLI.
+- **Plano 3** (`0.3.0-alpha.1`): app desktop (PySide6) reutilizando o cliente da CLI, com
+  binários sem assinatura publicados por tag.
 - **Plano 4**: execução remota (SSH/WinRM) e plugins para Linux e Windows.
 
 ## Contribuindo e segurança
