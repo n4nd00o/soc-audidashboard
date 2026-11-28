@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+from audidash_core.client import api as client_api
 from audidash_core.client import config as client_config
 from audidash_core.client import service
 from audidash_core.client.service import (
@@ -164,6 +165,32 @@ def test_enroll_insecure_mode_requires_the_confirmed_ca_to_match(env: Env) -> No
     )
     assert client_config.is_enrolled(env.config_dir)
     assert ca_pem  # the downloaded CA was only used for the user's confirmation
+
+
+def test_insecure_enroll_with_confirmed_ca_pem_posts_over_tls_verified_against_it(
+    env: Env,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # TOFU: once the user confirmed the fetched CA, POST /enroll is verified against it.
+    ca_pem, fingerprint = service.fetch_server_ca(SERVER, transport=env.transport)
+    real = client_api.enroll_device
+    seen: list[str | None] = []
+
+    def spy(*args: object, **kwargs: object) -> object:
+        seen.append(kwargs["ca_pem"])  # type: ignore[arg-type]
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("audidash_core.client.service.enroll_device", spy)
+    service.enroll(
+        _request(None),
+        env.new_token(),
+        ca_pem=ca_pem,
+        confirmed_fingerprint=fingerprint,
+        directory=env.config_dir,
+        transport=env.transport,
+    )
+    assert seen == [ca_pem]  # never an unverified (ca_pem=None) POST
+    assert client_config.is_enrolled(env.config_dir)
 
 
 def test_enroll_insecure_mode_refuses_a_different_returned_ca(env: Env) -> None:  # noqa: F811

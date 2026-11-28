@@ -20,7 +20,11 @@ MIN_VERSION = (3, 12)
 VERSION_TIMEOUT_S = 10
 IS_WINDOWS = sys.platform == "win32"
 _VERSION_RE = re.compile(r"Python\s+(\d+)\.(\d+)\.(\d+)")
-_LAUNCHER_ARGS = ["-3.12", "-c", "import sys; print(sys.executable)"]
+# ``py -3`` is the newest installed 3.x (a pinned ``-3.12`` misses machines with only 3.13+);
+# ``py --list-paths`` then offers every other registered install. All go through the >= 3.12 gate.
+_LAUNCHER_NEWEST = ["-3", "-c", "import sys; print(sys.executable)"]
+_LAUNCHER_LIST = ["--list-paths"]
+_LIST_PATH_RE = re.compile(r"^\s*-\S+(?:\s+\*)?\s+(\S.*?)\s*$")
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,9 @@ def check_interpreter(path: str) -> InterpreterCheck:
     path = path.strip()
     if not path or "\x00" in path:
         return _fail("Informe o caminho do Python.")
+    if not Path(path).is_absolute():
+        # A bare or relative name would be resolved against the CWD / PATH at run time.
+        return _fail("Informe o caminho completo (absoluto) do Python.")
     if not Path(path).is_file():
         return _fail("Arquivo não encontrado.")
     try:
@@ -73,15 +80,11 @@ def check_interpreter(path: str) -> InterpreterCheck:
     return InterpreterCheck(True, text, f"Python {text} válido.")
 
 
-def _launcher_path() -> str | None:
-    """Resolve the Windows ``py -3.12`` launcher to a real executable path."""
-    # A bare "py" would make Windows CreateProcess look in the CWD first: resolve and vet it.
-    launcher = shutil.which("py")
-    if not launcher or _in_cwd(launcher):
-        return None
+def _run_launcher(launcher: str, args: list[str]) -> str:
+    """Stdout of ``<launcher> <args>`` ("" on any failure)."""
     try:
         proc = subprocess.run(  # noqa: S603 - absolute launcher path, fixed arguments
-            [launcher, *_LAUNCHER_ARGS],
+            [launcher, *args],
             capture_output=True,
             text=True,
             timeout=VERSION_TIMEOUT_S,
@@ -89,9 +92,31 @@ def _launcher_path() -> str | None:
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    line = proc.stdout.strip().splitlines()[-1:] if proc.returncode == 0 else []
-    return line[0].strip() if line else None
+        return ""
+    return proc.stdout if proc.returncode == 0 else ""
+
+
+def _launcher_candidates() -> list[str]:
+    """Interpreter paths from the Windows ``py`` launcher: ``py -3`` (newest 3.x) first, then
+    the rest of ``py --list-paths`` in the launcher's order, without duplicates."""
+    # A bare "py" would make Windows CreateProcess look in the CWD first: resolve and vet it.
+    launcher = shutil.which("py")
+    if not launcher or _in_cwd(launcher):
+        return []
+    candidates: list[str] = []
+    newest = _run_launcher(launcher, _LAUNCHER_NEWEST).strip().splitlines()[-1:]
+    if newest and newest[0].strip():
+        candidates.append(newest[0].strip())
+    for line in _run_launcher(launcher, _LAUNCHER_LIST).splitlines():
+        match = _LIST_PATH_RE.match(line)
+        if match and match.group(1) not in candidates:
+            candidates.append(match.group(1))
+    return candidates
+
+
+def _which(name: str) -> list[str]:
+    found = shutil.which(name)
+    return [found] if found else []
 
 
 def _same_file(a: str, b: str) -> bool:
@@ -110,25 +135,26 @@ def _in_cwd(candidate: str) -> bool:
 
 
 def detect_interpreter() -> str | None:
-    """First valid Python >= 3.12 among ``python3``, ``python`` and (Windows) ``py -3.12``.
+    """First valid Python >= 3.12 among ``python3``, ``python`` and (Windows) the ``py``
+    launcher's installs (``py -3``, then ``py --list-paths``).
 
     Never returns the running executable (in a frozen app that is the app itself) and, on
     Windows, skips results located in the current directory.
     """
-    lookups: list[Callable[[], str | None]] = [
-        lambda: shutil.which("python3"),
-        lambda: shutil.which("python"),
+    lookups: list[Callable[[], list[str]]] = [
+        lambda: _which("python3"),
+        lambda: _which("python"),
     ]
     if IS_WINDOWS:
-        lookups.append(_launcher_path)
+        lookups.append(_launcher_candidates)
     for lookup in lookups:  # lazy: the slower launcher only runs when the PATH ones fail
-        candidate = lookup()
-        if not candidate or (IS_WINDOWS and _in_cwd(candidate)):
-            continue
-        if _is_frozen() and _same_file(candidate, sys.executable):
-            continue
-        if check_interpreter(candidate).ok:
-            return candidate
+        for candidate in lookup():
+            if IS_WINDOWS and _in_cwd(candidate):
+                continue
+            if _is_frozen() and _same_file(candidate, sys.executable):
+                continue
+            if check_interpreter(candidate).ok:
+                return candidate
     return None
 
 
