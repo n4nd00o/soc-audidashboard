@@ -282,40 +282,63 @@ def _create_ca_files(ca_dir: Path, key_path: Path, cert_path: Path, secret: byte
     return ca
 
 
-def _break_stale_lock(lock: Path) -> bool:
-    """True when the lock is gone (or was stale and removed): retry the creation at once."""
+_LOCK_RETRY_SECONDS = 0.05
+# Consecutive Windows PermissionErrors with no lock file present before giving up: a real
+# "access denied" on the CA directory, not a lock being deleted by its holder.
+_LOCK_DENIED_LIMIT = 3
+
+
+def _lock_present(lock: Path) -> bool:
+    """Whether the lock file exists; a Windows "delete pending" file denies stat but exists."""
     try:
+        lock.stat()
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _break_stale_lock(lock: Path) -> None:
+    """Remove the lock file when it is older than the stale limit (its holder died)."""
+    with contextlib.suppress(FileNotFoundError, PermissionError):
         if time.time() - lock.stat().st_mtime > _LOCK_STALE_SECONDS:
             lock.unlink(missing_ok=True)
-            return True
-    except FileNotFoundError:
-        return True
-    except PermissionError:
-        return False  # Windows: being deleted by its holder; wait like for a held lock
-    return False
 
 
 @contextlib.contextmanager
 def _creation_lock(ca_dir: Path) -> Iterator[None]:
-    """Cross-process exclusive section (O_EXCL lock file; a stale one is broken after 30 s)."""
+    """Cross-process exclusive section (O_EXCL lock file; a stale one is broken after 30 s).
+
+    Every retry waits ``_LOCK_RETRY_SECONDS`` and is bounded by ``_LOCK_WAIT_SECONDS``.
+    """
     lock = ca_dir / "ca.create.lock"
     deadline = time.monotonic() + _LOCK_WAIT_SECONDS
-    # On Windows a lock file that another process is deleting ("delete pending") makes
-    # O_CREAT | O_EXCL fail with PermissionError (access denied), not FileExistsError: it is
-    # still "someone holds the lock", so wait and retry like for an existing file.
-    busy: tuple[type[OSError], ...] = (
-        (FileExistsError, PermissionError) if sys.platform == "win32" else (FileExistsError,)
-    )
+    denied = 0
     while True:
         try:
             os.close(os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
             break
-        except busy:
-            if _break_stale_lock(lock):
-                continue
-            if time.monotonic() > deadline:
-                raise CAError(f"timed out waiting for CA creation lock {lock}") from None
-            time.sleep(0.05)
+        except FileExistsError:
+            denied = 0
+        except PermissionError as exc:
+            # On Windows a lock file that its holder is deleting ("delete pending") makes
+            # O_CREAT | O_EXCL fail with PermissionError instead of FileExistsError: that is
+            # still a held lock. With no lock file it is a real access denial: fail fast.
+            if sys.platform != "win32":
+                raise
+            if _lock_present(lock):
+                denied = 0
+            else:
+                denied += 1
+                if denied >= _LOCK_DENIED_LIMIT:
+                    raise CAError(
+                        f"cannot create the CA creation lock {lock}: {exc.strerror or exc}"
+                    ) from None
+        _break_stale_lock(lock)
+        if time.monotonic() > deadline:
+            raise CAError(f"timed out waiting for CA creation lock {lock}") from None
+        time.sleep(_LOCK_RETRY_SECONDS)
     try:
         yield
     finally:
