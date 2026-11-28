@@ -479,6 +479,44 @@ def test_creation_lock_retries_windows_permission_error(
     assert not (tmp_path / "ca.create.lock").exists()
 
 
+def test_creation_lock_access_denied_without_lock_file_fails_fast(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    from audidash_server.ca import _creation_lock
+
+    # A real "access denied" on the CA directory (no lock file anywhere) must not spin.
+    seen = _flaky_lock_open(monkeypatch, PermissionError, failures=10**9)
+    monkeypatch.setattr(sys, "platform", "win32")
+    start = time.monotonic()
+    with (
+        pytest.raises(CAError, match="cannot create the CA creation lock"),
+        _creation_lock(tmp_path),
+    ):
+        pass
+    assert time.monotonic() - start < 2  # far below the 30 s lock deadline
+    assert len(seen) == 3
+
+
+def test_creation_lock_held_by_a_pending_delete_is_bounded_by_the_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    from audidash_server.ca import _creation_lock
+
+    (tmp_path / "ca.create.lock").write_bytes(b"")  # present: a holder is releasing it
+    seen = _flaky_lock_open(monkeypatch, PermissionError, failures=10**9)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr("audidash_server.ca._LOCK_WAIT_SECONDS", 0.3)
+    start = time.monotonic()
+    with pytest.raises(CAError, match="timed out"), _creation_lock(tmp_path):
+        pass
+    assert time.monotonic() - start < 2
+    assert 2 <= len(seen) <= 20  # every retry slept: no busy loop
+
+
 def test_creation_lock_permission_error_is_fatal_off_windows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
