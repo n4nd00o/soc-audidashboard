@@ -145,5 +145,5 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt override
         self.run_page.shutdown()
-        shutdown_workers()
+        shutdown_workers(extra=self.run_page.stuck_workers())
         super().closeEvent(event)

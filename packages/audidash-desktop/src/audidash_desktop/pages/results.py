@@ -284,6 +284,13 @@ class ResultsPage(QWidget):
             return None
         return next((a for a in self.assets.assets if a.name == entry.asset), None)
 
+    def _resend_asset(self, entry: HistoryEntry) -> AssetInfo | None:
+        """The entry's asset, only when the run really targeted it (its address or name)."""
+        asset = self._asset_for(entry)
+        if asset is None or entry.result.target not in (asset.address, asset.name):
+            return None
+        return asset
+
     def _on_run_selected(self) -> None:
         entry = self.current_entry()
         self._findings = sorted_findings(entry.result.findings) if entry else []
@@ -338,7 +345,7 @@ class ResultsPage(QWidget):
             and not entry.uploaded
             and entry.key not in self._uploading
             and entry.result.status is RunStatus.ok
-            and self._asset_for(entry) is not None
+            and self._resend_asset(entry) is not None
             and self.assets.logged_in()
         )
         self.resend_button.setEnabled(can_resend)
@@ -370,7 +377,7 @@ class ResultsPage(QWidget):
         entry = self.current_entry()
         if entry is None or not self.resend_button.isEnabled():
             return
-        asset = self._asset_for(entry)
+        asset = self._resend_asset(entry)
         if asset is None:
             return
         key = entry.key

@@ -179,16 +179,61 @@ def test_missing_file_shows_error_not_crash(
     assert page.integrity_banner.isVisible()
 
 
-def test_oversize_file_is_truncated_and_not_reviewable(
+BIG_SOURCE = ("x = 1" + chr(10)) * (MAX_DISPLAY_BYTES // 3)
+
+
+def test_oversize_community_file_is_truncated_and_not_reviewable(
     qtbot: QtBot, settings: QSettings, tmp_path: Path
 ) -> None:
-    make_plugin(tmp_path, source=("x = 1" + chr(10)) * (MAX_DISPLAY_BYTES // 3))
+    make_plugin(tmp_path, source=BIG_SOURCE)
     page = make_page(qtbot, settings, tmp_path)
     page.show()
     page.tabs.setCurrentIndex(1)
     table_of(page).selectRow(0)
-    assert page.integrity_banner.isVisible()
+    assert page.truncated_banner.isVisible()
+    assert "truncado na visualização" in page.truncated_banner.text()
+    assert "não será executado" in page.truncated_banner.text()  # community review blocked
+    assert not page.integrity_banner.isVisible()  # the files do match the manifest
     assert TRUNCATED_MARK in page.code_view.toPlainText()
+
+
+def test_oversize_verified_file_is_only_truncated_in_the_view(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin_dir = make_plugin(tmp_path, source=BIG_SOURCE)
+    _, digest = read_manifest(plugin_dir)
+    monkeypatch.setattr(
+        "audidash_desktop.catalog_model.cached_verified",
+        lambda _d: (frozenset({digest}), False),
+    )
+    page = make_page(qtbot, settings, tmp_path)
+    page.show()
+    page.tabs.setCurrentIndex(1)
+    table_of(page).selectRow(0)
+    assert cell(table_of(page), 0, 2) == "Verificado"
+    assert page.truncated_banner.isVisible()
+    assert "truncado na visualização" in page.truncated_banner.text()
+    assert "não será executado" not in page.truncated_banner.text()
+    assert not page.integrity_banner.isVisible()
+    assert TRUNCATED_MARK in page.code_view.toPlainText()
+
+
+def test_small_tampered_file_next_to_an_oversize_one_still_warns(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path
+) -> None:
+    plugin_dir = make_plugin(tmp_path, source=BIG_SOURCE)
+    extra = plugin_dir / "helper.py"
+    extra.write_text("ok = 1" + chr(10), encoding="utf-8")
+    data = yaml.safe_load((plugin_dir / "plugin.yaml").read_text(encoding="utf-8"))
+    data["files"] = compute_hashes(plugin_dir, ["run.py", "helper.py"])
+    (plugin_dir / "plugin.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    extra.write_text("ok = 2" + chr(10), encoding="utf-8")  # tampered after hashing
+    page = make_page(qtbot, settings, tmp_path)
+    page.show()
+    page.tabs.setCurrentIndex(1)
+    table_of(page).selectRow(0)
+    assert page.truncated_banner.isVisible()
+    assert page.integrity_banner.isVisible()
 
 
 def test_stale_verified_list_shows_hint(

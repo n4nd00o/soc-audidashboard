@@ -369,7 +369,7 @@ def asset() -> AssetInfo:
     return AssetInfo(
         id="a1",
         name="web-01",
-        address="10.0.0.5",
+        address="host-01",  # the run target: Reenviar requires them to match
         asset_type=TargetType.linux,
         criticality=Criticality.high,
     )

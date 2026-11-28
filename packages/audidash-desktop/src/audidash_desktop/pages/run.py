@@ -10,7 +10,7 @@ from functools import partial
 from pathlib import Path
 
 from audidash_core.catalog import CatalogEntry, Trust
-from audidash_core.cli_format import clean_line, read_sources
+from audidash_core.cli_format import clean_line
 from audidash_core.client import service
 from audidash_core.client.api import AssetInfo, UploadSummary
 from audidash_core.client.config import default_config_dir
@@ -20,7 +20,6 @@ from audidash_core.manifest import (
     ManifestError,
     Runtime,
     TargetType,
-    matches_hashes,
     read_manifest,
 )
 from audidash_core.params import ParameterError
@@ -45,7 +44,12 @@ from audidash_desktop.assets_model import AssetsModel
 from audidash_desktop.catalog_model import CatalogModel
 from audidash_desktop.dialogs.common import plain_label
 from audidash_desktop.dialogs.review import RunConfirmDialog
-from audidash_desktop.pages.catalog import TRUST_LABELS, badge_color
+from audidash_desktop.pages.catalog import (
+    TRUST_LABELS,
+    badge_color,
+    integrity_ok,
+    read_for_display,
+)
 from audidash_desktop.paths import configured_python
 from audidash_desktop.runner_bridge import RunWorker
 from audidash_desktop.theme import ThemeMode, ThemeTokens
@@ -75,6 +79,10 @@ BAND_LABELS: dict[Band, str] = {
 }
 INTEGRITY_REFUSED = "Arquivos diferentes do manifesto — o plugin não será executado."
 UNREADABLE_REFUSED = "Não foi possível ler o código do plugin — o plugin não será executado."
+OVERSIZE_REFUSED = (
+    "Arquivo do plugin acima de 512 KiB: plugins da comunidade precisam ser revisados por "
+    "completo — o plugin não será executado."
+)
 NOT_UPLOADED = "Não enviado: a execução não terminou com sucesso."
 CHANGED_SINCE_REVIEW = (
     "O plugin mudou desde a revisão (confiança, manifesto ou arquivos) — o plugin não será "
@@ -402,12 +410,17 @@ class RunPage(QWidget):
             self._fail("Selecione o tipo de alvo.")
             return
         try:
-            files = read_sources(entry)
+            # Bounded reads (512 KiB per file): a huge file can never freeze the GUI thread.
+            files, oversize = read_for_display(entry)
         except OSError:
             self._fail(UNREADABLE_REFUSED)
             return
-        if not matches_hashes(entry.manifest, files):
+        if oversize and entry.trust is Trust.community:
+            self._fail(OVERSIZE_REFUSED)  # a community review needs the whole source
+            return
+        if not integrity_ok(entry.manifest, files, oversize):
             # Only bytes matching the pinned hashes may be shown as the plugin's source.
+            # Oversize files (official/verified) are verified in full by the runner.
             self._fail(INTEGRITY_REFUSED)
             return
         run_input = RunInput(target=target, target_type=target_type, parameters=params)
@@ -439,10 +452,14 @@ class RunPage(QWidget):
             return False
         try:
             _, on_disk_sha = read_manifest(entry.path)
-            files = read_sources(entry)
+            files, oversize = read_for_display(entry)
         except (ManifestError, OSError):
             return False
-        return on_disk_sha == entry.manifest_sha256 and matches_hashes(entry.manifest, files)
+        if oversize and entry.trust is Trust.community:
+            return False
+        return on_disk_sha == entry.manifest_sha256 and integrity_ok(
+            entry.manifest, files, oversize
+        )
 
     def _launch(
         self, entry: CatalogEntry, run_input: RunInput, asset: AssetInfo | None, upload: bool
@@ -520,6 +537,11 @@ class RunPage(QWidget):
         self.upload_label.setText(clean_line(f"Falha no envio: {message}"))
         if result is not None:
             self.upload_failed.emit(result)
+
+    @staticmethod
+    def stuck_workers() -> list[RunWorker]:
+        """Plugin run threads that outlived ``shutdown`` (still referenced, maybe running)."""
+        return list(_STUCK_WORKERS)
 
     def shutdown(self) -> None:
         """Cancel a running plugin and wait for its thread (window close)."""

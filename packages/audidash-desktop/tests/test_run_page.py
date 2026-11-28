@@ -306,7 +306,7 @@ def test_tampered_file_after_review_is_blocked(
     dialog = confirm(qtbot, page)
     (plugin / "run.py").write_text(_PRELUDE + "emit()\n# swapped\n", encoding="utf-8")
     # Bypass the pre-launch re-check to prove the runner pin is the backstop (TOCTOU window).
-    monkeypatch.setattr("audidash_desktop.pages.run.matches_hashes", lambda *_: True)
+    monkeypatch.setattr("audidash_desktop.pages.run.integrity_ok", lambda *_: True)
     result = run_to_end(qtbot, page, dialog)
     assert result.status is RunStatus.blocked
     assert result.reason is not None
@@ -326,6 +326,59 @@ def test_integrity_failure_refuses_before_review(
     assert page.confirm_dialog is None
     assert "não será executado" in page.error_label.text()
     assert run_spy.calls == []
+
+
+BIG_COMMENT = "# " + "x" * (512 * 1024) + chr(10)
+
+
+def test_oversize_community_plugin_is_refused_before_review(
+    qtbot: QtBot, settings: QSettings, tmp_path: Path, isolated: Path, run_spy: Spy
+) -> None:
+    make_plugin(tmp_path, body=BIG_COMMENT + EMIT_ONE)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    page.target_edit.setText("host-01")
+    page.start_run()
+    assert page.confirm_dialog is None
+    assert "512 KiB" in page.error_label.text()
+    assert "não será executado" in page.error_label.text()
+    assert run_spy.calls == []
+
+
+def test_oversize_official_plugin_still_confirms_and_runs(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "plugins"
+    make_plugin(root, body=BIG_COMMENT + EMIT_ONE)
+    sign_all(root, monkeypatch)
+    page, _ = make_page(qtbot, settings, root, isolated)
+    page.target_edit.setText("host-01")
+    dialog = confirm(qtbot, page)
+    assert dialog.review_check is None  # permissions summary only: size does not block
+    result = run_to_end(qtbot, page, dialog)
+    assert result.status is RunStatus.ok  # the runner verified every file in full
+
+
+def test_start_run_reads_plugin_sources_with_bounded_reads(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    make_plugin(tmp_path)
+    page, _ = make_page(qtbot, settings, tmp_path, isolated)
+    page.target_edit.setText("host-01")
+
+    def unbounded(_self: Path) -> bytes:
+        raise AssertionError("whole-file read on the GUI thread")
+
+    monkeypatch.setattr(Path, "read_bytes", unbounded)
+    page.start_run()
+    assert page.confirm_dialog is not None, page.error_label.text()
 
 
 # ------------------------------------------------------------------ threads
@@ -835,6 +888,7 @@ def test_shutdown_keeps_reference_to_stuck_worker(
     assert stuck.cancelled
     assert page.worker is as_worker
     assert as_worker in run_mod._STUCK_WORKERS
+    assert page.stuck_workers() == [as_worker]  # handed to shutdown_workers on close
     assert "did not finish" in caplog.text
     run_mod._STUCK_WORKERS.discard(as_worker)
     page.worker = None

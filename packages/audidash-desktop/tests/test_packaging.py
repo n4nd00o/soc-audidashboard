@@ -64,7 +64,8 @@ def test_release_workflow_has_build_matrix_and_publish_job() -> None:
     assert isinstance(jobs, dict)
     assert set(jobs) == {"build", "publish"}
     matrix = jobs["build"]["strategy"]["matrix"]
-    assert set(matrix["os"]) == {"windows-latest", "ubuntu-latest", "macos-latest"}
+    # Linux builds on the oldest supported glibc (2.35) so the binary runs on Ubuntu 22.04+.
+    assert set(matrix["os"]) == {"windows-latest", "ubuntu-22.04", "macos-latest"}
     assert jobs["publish"]["needs"] == "build"
 
 
@@ -101,3 +102,59 @@ def test_macos_archive_keeps_symlinks_and_smoke_has_no_dead_echo() -> None:
     assert "ditto -c -k --keepParent" in text
     assert 'echo "exit code' not in text
     assert "BUNDLE(" not in SPEC.read_text(encoding="utf-8")
+
+
+def _spec_datas() -> list[tuple[str, str]]:
+    """Execute the spec with PyInstaller's injected names stubbed, returning its datas."""
+    captured: dict[str, object] = {}
+
+    def analysis(*_a: object, **kwargs: object) -> object:
+        captured.update(kwargs)
+        return type("A", (), {"pure": [], "scripts": [], "binaries": [], "datas": []})()
+
+    namespace: dict[str, object] = {
+        "SPECPATH": str(SPEC.parent),
+        "Analysis": analysis,
+        "PYZ": lambda *_a, **_k: None,
+        "EXE": lambda *_a, **_k: None,
+        "COLLECT": lambda *_a, **_k: None,
+    }
+    exec(compile(SPEC.read_text(encoding="utf-8"), str(SPEC), "exec"), namespace)  # noqa: S102
+    datas = captured["datas"]
+    assert isinstance(datas, list)
+    return datas
+
+
+def test_spec_does_not_bundle_the_plugin_test_suite() -> None:
+    datas = _spec_datas()
+    plugin_dests = [dest for _src, dest in datas if dest.split("/")[0] == "plugins"]
+    assert "plugins" in plugin_dests  # index.json / index.sig
+    assert any(d.startswith("plugins/tls-certificate-check") for d in plugin_dests)
+    assert not [d for d in plugin_dests if d == "plugins/tests" or d.startswith("plugins/tests/")]
+    assert not [src for src, _d in datas if "conftest.py" in src or "test_" in Path(src).name]
+
+
+def _build_steps() -> list[dict[str, object]]:
+    jobs = _workflow()["jobs"]
+    assert isinstance(jobs, dict)
+    steps = jobs["build"]["steps"]
+    assert isinstance(steps, list)
+    return steps
+
+
+def test_release_smoke_runs_the_self_test_on_every_os() -> None:
+    smoke = next(s for s in _build_steps() if "--self-test" in str(s.get("run", "")))
+    run = str(smoke["run"])
+    assert "if" not in smoke  # every OS, Windows included
+    assert "audidash-desktop.exe --self-test" in run
+    assert "audidash-desktop --self-test" in run
+    assert "self-test ok" in run  # checked where a console exists (Linux/macOS)
+    env = smoke.get("env")
+    assert isinstance(env, dict) and env.get("QT_QPA_PLATFORM") == "offscreen"
+
+
+def test_linux_build_installs_the_xcb_libraries_qt_needs() -> None:
+    apt = next(s for s in _build_steps() if "apt-get install" in str(s.get("run", "")))
+    run = str(apt["run"])
+    for lib in ("libxcb-cursor0", "libxcb-icccm4", "libxcb-keysyms1", "libxcb-xinerama0"):
+        assert lib in run, lib
