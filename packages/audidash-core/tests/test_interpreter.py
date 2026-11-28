@@ -113,7 +113,9 @@ def test_detect_prefers_python3_then_python_then_launcher(
 ) -> None:
     found = {"python3": "/usr/bin/python3", "python": "/usr/bin/python"}
     monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda name: found.get(name))
-    monkeypatch.setattr(interpreter, "_launcher_path", lambda: "C:/py312/python.exe")
+    monkeypatch.setattr(
+        interpreter, "_launcher_candidates", lambda: ["C:/py314/python.exe", "C:/py312/python.exe"]
+    )
     monkeypatch.setattr(interpreter, "IS_WINDOWS", True)
     seen: list[str] = []
 
@@ -123,7 +125,12 @@ def test_detect_prefers_python3_then_python_then_launcher(
 
     monkeypatch.setattr(interpreter, "check_interpreter", check)
     assert detect_interpreter() == "C:/py312/python.exe"
-    assert seen == ["/usr/bin/python3", "/usr/bin/python", "C:/py312/python.exe"]
+    assert seen == [
+        "/usr/bin/python3",
+        "/usr/bin/python",
+        "C:/py314/python.exe",
+        "C:/py312/python.exe",
+    ]
 
 
 def test_detect_returns_none_when_nothing_valid(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -160,7 +167,7 @@ def _freeze(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_frozen_never_returns_sys_executable(monkeypatch: pytest.MonkeyPatch) -> None:
     _freeze(monkeypatch)
     monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n, **_k: sys.executable)
-    monkeypatch.setattr(interpreter, "_launcher_path", lambda: sys.executable)
+    monkeypatch.setattr(interpreter, "_launcher_candidates", lambda: [sys.executable])
     # Every probe "validates", yet the frozen executable itself must never come back.
     monkeypatch.setattr(
         interpreter, "check_interpreter", lambda p: InterpreterCheck(True, "3.12.0", "")
@@ -208,7 +215,7 @@ def test_windows_skips_candidates_in_the_current_directory(
     monkeypatch.setattr(interpreter, "IS_WINDOWS", True)
     found = {"python3": str(planted), "python": str(real)}
     monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda n, **_k: found.get(n))
-    monkeypatch.setattr(interpreter, "_launcher_path", lambda: None)
+    monkeypatch.setattr(interpreter, "_launcher_candidates", lambda: [])
     seen: list[str] = []
 
     def check(path: str) -> InterpreterCheck:
@@ -230,7 +237,7 @@ def test_planted_py_launcher_in_cwd_is_never_executed(
     monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n: str(planted))
     run = fake_run(str(planted))
     monkeypatch.setattr("audidash_core.interpreter.subprocess.run", run)
-    assert interpreter._launcher_path() is None
+    assert interpreter._launcher_candidates() == []
     assert run.calls == []
 
 
@@ -242,5 +249,73 @@ def test_launcher_is_run_by_absolute_path(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n: str(real))
     run = fake_run("C:/py312/python.exe")
     monkeypatch.setattr("audidash_core.interpreter.subprocess.run", run)
-    assert interpreter._launcher_path() == "C:/py312/python.exe"
+    assert interpreter._launcher_candidates()[0] == "C:/py312/python.exe"
     assert run.calls[0]["cmd"][0] == str(real)
+
+
+PY314 = r"C:\Program Files\Python314\python.exe"
+PY313 = r"C:\Users\me\AppData\Local\Programs\Python\Python313\python.exe"
+LIST_PATHS = rf""" -V:3.14 *        {PY314}
+ -V:3.13          {PY313}
+ -3.12-64         C:\Python312\python.exe
+ -V:3.11          C:\Python311\python.exe
+"""
+
+
+def test_launcher_asks_for_the_newest_python_3_then_lists_all_installs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "bin" / "py.exe"
+    real.parent.mkdir()
+    real.write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n: str(real))
+    calls: list[list[str]] = []
+
+    def run(cmd: list[str], **_k: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        if "--list-paths" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, LIST_PATHS, "")
+        return subprocess.CompletedProcess(cmd, 0, PY314 + "\n", "")
+
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", run)
+    candidates = interpreter._launcher_candidates()
+    assert calls[0][1] == "-3"  # newest installed 3.x, not a pinned 3.12
+    assert "-3.12" not in calls[0]
+    assert candidates == [
+        PY314,  # from `py -3`, de-duplicated against the listing
+        PY313,
+        r"C:\Python312\python.exe",
+        r"C:\Python311\python.exe",  # still gated by check_interpreter (>= 3.12)
+    ]
+
+
+def test_launcher_failures_yield_no_candidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "bin" / "py.exe"
+    real.parent.mkdir()
+    real.write_text("", encoding="utf-8")
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n: str(real))
+
+    def broken(cmd: list[str], **_k: Any) -> None:
+        raise subprocess.TimeoutExpired(cmd, VERSION_TIMEOUT_S)
+
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", broken)
+    assert interpreter._launcher_candidates() == []
+    monkeypatch.setattr(
+        "audidash_core.interpreter.subprocess.run", fake_run("garbage", returncode=1)
+    )
+    assert interpreter._launcher_candidates() == []
+
+
+def test_relative_interpreter_paths_are_rejected(
+    exe: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = fake_run("Python 3.12.4")
+    monkeypatch.setattr("audidash_core.interpreter.subprocess.run", run)
+    monkeypatch.chdir(exe.parent)
+    check = check_interpreter(exe.name)  # exists in the CWD, but is not an absolute path
+    assert not check.ok
+    assert "completo" in check.message
+    assert run.calls == []

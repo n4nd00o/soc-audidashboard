@@ -181,13 +181,14 @@ def enroll_device(
 
     With ``ca_pem`` the TLS connection is verified against that CA alone (hostname included),
     so the single-use token is only ever sent to a server holding a certificate of the
-    already-checked CA. ``ca_pem=None`` is the explicit ``--insecure-first-contact`` path
-    (unverified TLS); the caller then checks the returned CA before trusting anything.
+    already-checked CA (fingerprint-verified, or confirmed by the user on an insecure first
+    contact). ``ca_pem=None`` (unverified TLS) is only reachable from the service when no CA
+    was passed at all; the caller then checks the returned CA before trusting anything.
     """
     body = {"token": token, "device_name": device_name, "csr_pem": csr_pem}
-    # INTENTIONAL: verification is disabled ONLY for the explicit --insecure-first-contact
-    # opt-in (ca_pem is None), after the user was warned and confirmed the CA fingerprint.
-    # Otherwise the connection is verified against the fingerprint-checked CA alone.
+    # INTENTIONAL: verification is disabled ONLY when no CA is passed (ca_pem is None), on the
+    # explicit insecure opt-in after the user confirmed the CA fingerprint. The front ends pass
+    # the checked or confirmed CA, so the connection is normally verified against it alone.
     verify: ssl.SSLContext | bool = enroll_ssl_context(ca_pem) if ca_pem is not None else False
     with httpx.Client(
         transport=transport,

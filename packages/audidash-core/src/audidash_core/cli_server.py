@@ -30,9 +30,10 @@ ENROLL_HELP = (
     "client certificate. Trust model: the CLI first downloads the public CA certificate "
     "(/ca.pem) and, with --ca-fingerprint (printed by `audidash-server show-ca-fingerprint`), "
     "checks it BEFORE sending the token, which then travels only over TLS verified against "
-    "that CA. --insecure-first-contact skips the check after showing the fingerprint and "
-    "asking for confirmation: an interceptor could then capture the token and enrol their "
-    "own device. The private key never leaves this machine."
+    "that CA. --insecure-first-contact skips the check: it shows the downloaded fingerprint "
+    "and asks for confirmation, then sends the token over TLS verified against the CA you "
+    "confirmed (trust on first use). If that CA was an interceptor's, they could capture "
+    "the token and enrol their own device. The private key never leaves this machine."
 )
 
 
@@ -95,9 +96,10 @@ def _confirm_insecure_ca(fingerprint: str) -> None:
     """Show the downloaded CA fingerprint and require an explicit "y" before the token leaves."""
     _say(
         "WARNING: --insecure-first-contact: the server's identity is not verified. "
-        "Anyone intercepting this connection can read the single-use token and enrol "
-        "their own device in your place. Compare the CA fingerprint below with the one "
-        "the server administrator gave you.",
+        "The token will be sent only to a server holding the CA below; if that CA belongs "
+        "to an interceptor, they can read the single-use token and enrol their own device "
+        "in your place. Compare the CA fingerprint below with the one the server "
+        "administrator gave you.",
         stderr=True,
     )
     _say(f"CA certificate SHA-256 fingerprint: {fingerprint}", stderr=True)
@@ -134,8 +136,8 @@ def cmd_enroll(args: argparse.Namespace) -> int:
     if expected is None:
         _confirm_insecure_ca(actual)
 
-    # 2. Only now ask for / send the token: over TLS verified against that CA when it was
-    #    checked against --ca-fingerprint; unverified (explicit opt-in) otherwise.
+    # 2. Only now ask for / send the token, always over TLS verified against that CA: checked
+    #    against --ca-fingerprint, or confirmed by the user (explicit insecure opt-in, TOFU).
     token = (args.token or _read_secret("Enrolment token")).strip()
     if not token:
         raise ServerCliError("an enrolment token is required", usage=True)
@@ -143,7 +145,7 @@ def cmd_enroll(args: argparse.Namespace) -> int:
         result = service.enroll(
             EnrollRequest(dashboard, api, args.name, expected),
             token,
-            ca_pem=ca_pem if expected is not None else None,
+            ca_pem=ca_pem,
             directory=directory,
             transport=make_transport(directory),
             force=args.force,

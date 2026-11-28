@@ -224,10 +224,11 @@ def enroll(
     With ``req.ca_fingerprint`` set, ``ca_pem`` (from `fetch_server_ca`) must match it or the
     call is refused before the token is sent; the token then travels only over TLS verified
     against that CA. With ``req.ca_fingerprint`` None (explicit insecure first contact; the
-    CALLER must already have obtained the user's confirmation) the connection is unverified,
-    and ``confirmed_fingerprint`` / ``ca_pem`` is the fingerprint of the CA the user
-    confirmed, which the CA returned by the server must then equal.
-
+    CALLER must already have obtained the user's confirmation) ``confirmed_fingerprint`` is the
+    fingerprint of the CA the user confirmed, which the CA returned by the server must equal.
+    When ``ca_pem`` (the CA that was shown) is passed too it must match that confirmation, and
+    the POST is then TLS-verified against it (trust on first use); only without ``ca_pem`` is
+    the connection unverified.
 
     `transport` is a test seam that disables
     certificate pinning; production callers must not pass it.
@@ -274,7 +275,9 @@ def enroll(
             token=token,
             device_name=req.device_name,
             csr_pem=identity.build_csr(key, req.device_name).decode("ascii"),
-            ca_pem=ca_pem if verified else None,
+            # Insecure mode with the confirmed CA in hand (checked above): trust on first use,
+            # so the token still travels only over TLS verified against that CA.
+            ca_pem=ca_pem,
             transport=transport,
         )
         # Exactly one CA, re-serialized: an appended certificate must never be pinned.

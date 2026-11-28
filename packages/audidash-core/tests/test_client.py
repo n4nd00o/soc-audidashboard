@@ -326,6 +326,25 @@ def test_enroll_insecure_first_contact_warns_loudly(
     assert env.ca_fingerprint() in err  # shown BEFORE the confirmation
 
 
+def test_enroll_insecure_first_contact_pins_the_confirmed_ca_for_the_post(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audidash_core.client import api as client_api
+
+    monkeypatch.setattr("builtins.input", _inputs("y"))
+    real = client_api.enroll_device
+    seen: list[object] = []
+
+    def spy(*args: object, **kwargs: object) -> object:
+        seen.append(kwargs["ca_pem"])
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("audidash_core.client.service.enroll_device", spy)
+    assert main(env.enroll_args("--insecure-first-contact")) == 0
+    assert len(seen) == 1
+    assert isinstance(seen[0], str) and seen[0].startswith("-----BEGIN CERTIFICATE-----")
+
+
 @pytest.mark.parametrize("answer", ["", "n", "no", "nope"])
 def test_enroll_insecure_first_contact_declined_sends_nothing(
     env: Env, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, answer: str
