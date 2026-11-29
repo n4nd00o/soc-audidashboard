@@ -17,6 +17,8 @@ REMOTE_REASONS = [
     "host_key_store_error",
     "script_invalid_bytes",
     "winrm_insecure_refused",
+    "winrm_kerberos_unavailable",
+    "script_invalid_encoding",
 ]
 
 
