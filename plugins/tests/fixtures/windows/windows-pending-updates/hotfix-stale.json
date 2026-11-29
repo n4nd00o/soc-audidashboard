@@ -1,0 +1,19 @@
+{
+  "data": {
+    "Source": "hotfix",
+    "Updates": [],
+    "LastHotfixDate": "2025-01-01",
+    "Now": "2025-06-01"
+  },
+  "expect": {
+    "ids": [
+      "WIN-UPD-PARTIAL",
+      "WIN-UPD-STALE"
+    ],
+    "severities": {
+      "WIN-UPD-PARTIAL": "info",
+      "WIN-UPD-STALE": "low"
+    },
+    "warnings": 0
+  }
+}

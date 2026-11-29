@@ -1,0 +1,25 @@
+{
+  "data": {
+    "Members": [
+      {
+        "Name": "PC\\Administrator",
+        "Sid": "S-1-5-21-1-2-3-500",
+        "Class": "User",
+        "Source": "Local"
+      },
+      {
+        "Name": "CORP\\Domain Admins",
+        "Sid": "S-1-5-21-1-2-3-512",
+        "Class": "Group",
+        "Source": "ActiveDirectory"
+      }
+    ]
+  },
+  "expect": {
+    "ids": [
+      "WIN-ADM-MEMBERS"
+    ],
+    "severities": {},
+    "warnings": 0
+  }
+}

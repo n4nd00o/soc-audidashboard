@@ -1,0 +1,12 @@
+{
+  "data": {
+    "Source": "wua",
+    "Updates": [],
+    "LastHotfixDate": null
+  },
+  "expect": {
+    "ids": [],
+    "severities": {},
+    "warnings": 0
+  }
+}

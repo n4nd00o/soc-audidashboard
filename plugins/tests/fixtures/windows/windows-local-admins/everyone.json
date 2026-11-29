@@ -1,0 +1,28 @@
+{
+  "data": {
+    "Members": [
+      {
+        "Name": "PC\\Administrator",
+        "Sid": "S-1-5-21-1-2-3-500",
+        "Class": "User",
+        "Source": "Local"
+      },
+      {
+        "Name": "Everyone",
+        "Sid": "S-1-1-0",
+        "Class": "Group",
+        "Source": "Local"
+      }
+    ]
+  },
+  "expect": {
+    "ids": [
+      "WIN-ADM-BROAD-GROUP",
+      "WIN-ADM-MEMBERS"
+    ],
+    "severities": {
+      "WIN-ADM-BROAD-GROUP": "high"
+    },
+    "warnings": 0
+  }
+}
