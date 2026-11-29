@@ -130,6 +130,29 @@ def _forms(value: str) -> set[str]:
     return {f for f in forms if len(f) >= _MIN_SCRUB_CHARS}
 
 
+def _secret_leaves(secret: SecretStr) -> set[str]:
+    """The value itself plus, when it is a JSON object (a broker token such as ``gcp_token``),
+    every string field of it: a plugin may echo just the ``access_token`` inside."""
+    value = secret.get_secret_value()
+    leaves = {value}
+    if not value.startswith("{"):
+        return leaves
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        return leaves
+    pending: list[object] = [parsed]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            leaves.add(item)
+        elif isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return leaves
+
+
 class _Scrubber:
     """Replaces known plaintext credential values (after pattern redaction).
 
@@ -138,7 +161,7 @@ class _Scrubber:
     """
 
     def __init__(self, credentials: dict[str, SecretStr], extra: Iterable[str] = ()) -> None:
-        values = {v.get_secret_value() for v in credentials.values()}
+        values = {leaf for v in credentials.values() for leaf in _secret_leaves(v)}
         found = {form for v in values if len(v) >= _MIN_SCRUB_CHARS for form in _forms(v)}
         found.update(e for e in extra if len(e) >= _MIN_SCRUB_CHARS)
         self._values = sorted(found, key=len, reverse=True)

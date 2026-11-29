@@ -334,7 +334,7 @@ def _run_local(
     if manifest.execution is not Execution.local:
         return run.result(RunStatus.blocked, "remote_not_supported")
     try:
-        payload = _payload(run_input)
+        payload = _payload(run_input, manifest.credentials)
     except (TypeError, ValueError):
         return run.result(RunStatus.error, "invalid_input")
     if manifest.runtime is Runtime.python and _is_frozen():

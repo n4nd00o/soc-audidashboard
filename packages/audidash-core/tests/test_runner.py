@@ -166,7 +166,7 @@ def test_credentials_via_stdin_only(tmp_path: Path) -> None:
         "type:" + payload["target_type"],
     ])
     """
-    plugin = make_plugin(tmp_path, body)
+    plugin = make_plugin(tmp_path, body, credentials=["token"])
     run_input = _input(parameters={"depth": 2}, credentials={"token": secret})
     assert secret not in repr(run_input)
     assert secret not in str(run_input)
@@ -378,7 +378,7 @@ def test_known_credentials_scrubbed(tmp_path: Path) -> None:
         ["w " + s],
     )
     """
-    plugin = make_plugin(tmp_path, body)
+    plugin = make_plugin(tmp_path, body, credentials=["token", "short"])
     result = run_local(plugin, _input(credentials={"token": secret, "short": "abc"}))
     assert result.status is RunStatus.ok, result
     assert secret not in result.model_dump_json()
@@ -541,7 +541,7 @@ def test_references_scrubbed_and_redacted(tmp_path: Path) -> None:
     s = payload["credentials"]["k"]
     emit([finding(references=["https://x.example/?token=abc", "see " + s, "https://ok.example"])])
     """
-    plugin = make_plugin(tmp_path, body)
+    plugin = make_plugin(tmp_path, body, credentials=["k"])
     result = run_local(plugin, _input(credentials={"k": secret}))
     assert result.status is RunStatus.ok, result
     refs = result.findings[0].references
@@ -560,7 +560,7 @@ def test_item_key_redaction_keeps_value_and_warns(tmp_path: Path) -> None:
         finding(id="KEY-3", item_key="/etc/ssh/sshd_config"),
     ])
     """
-    plugin = make_plugin(tmp_path, body)
+    plugin = make_plugin(tmp_path, body, credentials=["k"])
     result = run_local(plugin, _input(credentials={"k": "plain-cred-value-99"}))
     assert result.status is RunStatus.ok, result
     keys = {f.id: f.item_key for f in result.findings}
@@ -598,7 +598,7 @@ def test_stderr_scrubbed_before_redaction(tmp_path: Path) -> None:
     sys.stderr.write("err " + payload["credentials"]["k"] + " end\\n")
     raise SystemExit(1)
     """
-    plugin = make_plugin(tmp_path, body)
+    plugin = make_plugin(tmp_path, body, credentials=["k"])
     result = run_local(plugin, _input(credentials={"k": secret}))
     assert result.status is RunStatus.error
     assert "mysecretvalue" not in result.stderr_tail
