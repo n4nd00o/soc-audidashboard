@@ -23,7 +23,7 @@ x-ssh-lab: &ssh-lab
     interval: 2s
     timeout: 3s
     retries: 30
-  networks: [lab]
+  networks: [lab-ssh]
 
 services:
   db:
@@ -162,7 +162,13 @@ networks:
   backend:
     internal: true
   edge: {}
+  # The lab networks are NOT internal on purpose: Docker does not publish the ports of a container
+  # attached only to an internal network, and every lab service is reached through 127.0.0.1:PORT
+  # (the CI ssh-lab job uses 2222/2223). The trade-off is that lab containers have outbound access.
+  # They run no workload that needs it; the SSH targets sit on their own bridge so the weak host
+  # and the open Redis cannot reach each other.
   lab: {}
+  lab-ssh: {}
 
 volumes:
   db_data: {}
