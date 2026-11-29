@@ -243,7 +243,7 @@ def _execute(
         raise RemoteConnectError("ssh connection failed: no transport")
     try:
         channel = transport.open_session(timeout=max(0.1, deadline - time.monotonic()))
-        channel.exec_command(request.command)
+        channel.exec_command(request.command)  # nosec B601 - fixed command (remote_command); the payload travels on stdin
     except (paramiko.SSHException, OSError, EOFError) as exc:
         raise RemoteConnectError(f"ssh session failed: {type(exc).__name__}") from None
     writer = threading.Thread(target=_send_stdin, args=(channel, request.stdin), daemon=True)
