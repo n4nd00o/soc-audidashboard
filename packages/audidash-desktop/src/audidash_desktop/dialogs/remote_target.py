@@ -81,14 +81,7 @@ class RemoteTargetDialog(QDialog):
         self.auth_combo = QComboBox()
         self.auth_combo.addItem("Negotiate (Kerberos ou NTLM)", "negotiate")
         self.auth_combo.addItem("Somente Kerberos", "kerberos")
-        self.status_label = plain_label()
-        self.save_button = QPushButton("Salvar")
-        self.save_button.setDefault(True)
-        self.remove_button = QPushButton("Remover")
-        self.cancel_button = QPushButton("Cancelar")
-        self.save_button.clicked.connect(self.save)
-        self.remove_button.clicked.connect(self.remove)
-        self.cancel_button.clicked.connect(self.reject)
+        self._build_buttons()
 
         ca_row = QHBoxLayout()
         ca_row.addWidget(self.choose_ca_button)
@@ -112,6 +105,16 @@ class RemoteTargetDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(self.status_label)
         layout.addLayout(buttons)
+
+    def _build_buttons(self) -> None:
+        self.status_label = plain_label()
+        self.save_button = QPushButton("Salvar")
+        self.save_button.setDefault(True)
+        self.remove_button = QPushButton("Remover")
+        self.cancel_button = QPushButton("Cancelar")
+        self.save_button.clicked.connect(self.save)
+        self.remove_button.clicked.connect(self.remove)
+        self.cancel_button.clicked.connect(self.reject)
 
     # ------------------------------------------------------------------ state
 
