@@ -2,8 +2,14 @@
 
 Refused with ``WinrmInsecureRefused`` (reason ``winrm_insecure_refused``): plain HTTP, any
 authentication but ``negotiate`` / ``kerberos`` (so no Basic, no CredSSP), and disabled
-certificate validation. The server certificate is verified against the system CAs, or against
-the PEM pinned in ``RemoteTarget.winrm_ca_pem`` (written to a private temp file for the run).
+certificate validation. The server certificate is verified against an explicit CA bundle file
+(never one named by ``REQUESTS_CA_BUNDLE`` / ``CURL_CA_BUNDLE``), or against the PEM pinned in
+``RemoteTarget.winrm_ca_pem`` (written to a private temp directory for the run). Proxy
+environment variables are ignored.
+
+``negotiate`` may fall back to NTLM, but always inside HTTPS with a verified certificate;
+``kerberos`` is the strict option. On Linux/macOS it needs the optional ``gssapi`` package, which
+the app does not bundle (``WinrmKerberosUnavailable`` otherwise).
 
 PowerShell plugin contract. The script text is invoked as a script block and receives the run's
 JSON through the single parameter ``-PayloadJson`` (a string). It is passed as a PSRP parameter,
@@ -14,19 +20,25 @@ never concatenated into the script, so no payload content can become code. A plu
 and writes its result JSON to the output stream (``Write-Output``). Output objects are rendered
 as text, one per line; the error stream is the stderr. A terminating error is exit status 1.
 Privilege elevation is not supported (the manifest rejects it). Nothing is written to the target.
-This transport is covered by mocked tests only: no Windows Server is available in CI.
+Connecting blocks up to its timeout (the cancel event is checked right after it): callers run a
+transport in a worker thread. This transport is covered by mocked tests only: no Windows Server
+is available in CI.
 """
 
 import contextlib
+import importlib.util
 import math
 import os
+import sys
 import tempfile
 import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from ssl import get_default_verify_paths
 
+import certifi
 from pydantic import SecretStr
 from pypsrp.complex_objects import PSInvocationState
 from pypsrp.exceptions import AuthenticationError, WinRMError, WinRMTransportError
@@ -34,6 +46,7 @@ from pypsrp.powershell import PowerShell, RunspacePool
 from pypsrp.wsman import WSMan
 from spnego.exceptions import SpnegoError
 
+from audidash_core.client.config import write_private
 from audidash_core.manifest import Runtime
 from audidash_core.remote import (
     RemoteAuthError,
@@ -43,6 +56,7 @@ from audidash_core.remote import (
     RemoteOutput,
     RemoteRequest,
     WinrmInsecureRefused,
+    WinrmKerberosUnavailable,
 )
 from audidash_core.remote.target import RemoteTarget
 
@@ -50,8 +64,10 @@ PAYLOAD_PARAMETER = "PayloadJson"
 ALLOWED_AUTH = ("negotiate", "kerberos")
 _MAX_CONNECT_S = 30
 _OPERATION_TIMEOUT_S = 2  # one poll lasts at most this long: the cancel latency
-_READ_TIMEOUT_S = 30
+_READ_TIMEOUT_S = 10  # must exceed the operation timeout; bounds a stuck read
+_STDERR_HARD_FACTOR = 4  # past this many times the stderr cap the pipeline is stopped
 _UNAUTHORIZED = (401, 403)
+_NL = bytes([10])
 
 
 @dataclass
@@ -59,8 +75,9 @@ class _Collected:
     stdout: bytearray = field(default_factory=bytearray)
     stderr: bytearray = field(default_factory=bytearray)
     seen: int = 0
+    errors_seen: int = 0
+    stderr_total: int = 0
     stdout_truncated: bool = False
-    stderr_truncated: bool = False
 
 
 def _map_error(exc: BaseException) -> RemoteError:
@@ -73,6 +90,21 @@ def _map_error(exc: BaseException) -> RemoteError:
     return RemoteConnectError(f"winrm connection failed: {type(exc).__name__}")
 
 
+def _kerberos_available() -> bool:
+    """Windows uses SSPI; elsewhere Kerberos needs the optional ``gssapi`` package."""
+    return sys.platform == "win32" or importlib.util.find_spec("gssapi") is not None
+
+
+def default_ca_bundle() -> str:
+    """The trust anchors for a target without a pinned PEM: an explicit file, never the env.
+
+    The OpenSSL default file when the platform has one, else certifi's bundle. A private or
+    enterprise CA must be pinned with ``RemoteTarget.winrm_ca_pem``.
+    """
+    cafile = get_default_verify_paths().cafile
+    return cafile if cafile and os.path.isfile(cafile) else certifi.where()
+
+
 class WinrmTransport:
     """Runs a PowerShell script on a Windows target over PSRP (HTTPS)."""
 
@@ -81,17 +113,20 @@ class WinrmTransport:
         target: RemoteTarget,
         secrets: Mapping[str, SecretStr],
         *,
-        auth: str = "negotiate",
+        auth: str | None = None,
         ssl: bool = True,
         verify_certificate: bool = True,
     ) -> None:
         if target.connection != "winrm":
             raise ValueError("WinrmTransport needs a winrm target")
-        if ssl is not True or verify_certificate is not True or auth not in ALLOWED_AUTH:
+        chosen = target.winrm_auth if auth is None else auth
+        if ssl is not True or verify_certificate is not True or chosen not in ALLOWED_AUTH:
             raise WinrmInsecureRefused("WinRM needs HTTPS, a verified certificate and Negotiate")
+        if chosen == "kerberos" and not _kerberos_available():
+            raise WinrmKerberosUnavailable("kerberos needs the gssapi package on this system")
         password = secrets.get("winrm_password")
         self._password = password.get_secret_value() if password is not None else ""
-        self._target, self._auth = target, auth
+        self._target, self._auth = target, chosen
 
     def __repr__(self) -> str:
         return f"WinrmTransport({self._target.user}@{self._target.host}:{self._target.port})"
@@ -117,29 +152,28 @@ class WinrmTransport:
             return RemoteOutput(b"", b"", None, cancelled=True)
         deadline = time.monotonic() + timeout_s
         caps = (max_stdout_bytes, max_stderr_bytes)
-        ca_file = self._write_ca_file()
         try:
-            return self._invoke(script, payload, ca_file, deadline, cancel_event, caps)
+            # pypsrp/requests take a CA bundle path, not an SSLContext or cadata, so a pinned
+            # PEM needs a file: private per-run directory, removed on every path.
+            with tempfile.TemporaryDirectory(prefix="audidash-ca-") as private_dir:
+                verify = self._ca_bundle(Path(private_dir))
+                return self._invoke(script, payload, verify, deadline, cancel_event, caps)
         except (WinRMError, SpnegoError, OSError) as exc:
             raise _map_error(exc) from None
-        finally:
-            if ca_file is not None:
-                ca_file.unlink(missing_ok=True)
 
-    def _write_ca_file(self) -> Path | None:
+    def _ca_bundle(self, private_dir: Path) -> str:
         pem = self._target.winrm_ca_pem
         if pem is None:
-            return None
-        handle, name = tempfile.mkstemp(suffix=".pem", prefix="audidash-ca-")  # mode 0600
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(pem)
-        return Path(name)
+            return default_ca_bundle()
+        path = private_dir / "ca.pem"
+        write_private(path, pem.encode("utf-8"))  # owner-only, inside the 0700 temp directory
+        return str(path)
 
     def _invoke(
         self,
         script: str,
         payload: str,
-        ca_file: Path | None,
+        verify: str,
         deadline: float,
         cancel_event: threading.Event | None,
         caps: tuple[int, int],
@@ -153,7 +187,9 @@ class WinrmTransport:
             ssl=True,
             auth=self._auth,
             # pypsrp's annotation says bool; it also takes a CA bundle path (requests ``verify``).
-            cert_validation=True if ca_file is None else str(ca_file),  # type: ignore[arg-type]
+            # An explicit path also stops REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE from replacing it.
+            cert_validation=verify,  # type: ignore[arg-type]
+            no_proxy=True,  # HTTP(S)_PROXY from the environment must not see the traffic
             connection_timeout=max(1, min(math.ceil(deadline - time.monotonic()), _MAX_CONNECT_S)),
             operation_timeout=_OPERATION_TIMEOUT_S,
             read_timeout=_READ_TIMEOUT_S,
@@ -161,6 +197,8 @@ class WinrmTransport:
         pool = RunspacePool(wsman)
         try:
             pool.open()
+            if cancel_event is not None and cancel_event.is_set():
+                return RemoteOutput(b"", b"", None, cancelled=True)
             shell = PowerShell(pool)
             shell.add_script(script).add_parameter(PAYLOAD_PARAMETER, payload)
             return _run_pipeline(shell, deadline, cancel_event, caps)
@@ -175,15 +213,21 @@ def _take_output(shell: PowerShell, got: _Collected, cap: int) -> None:
     """Append the not yet seen output objects, as text lines, up to ``cap`` bytes."""
     for item in shell.output[got.seen :]:
         got.seen += 1
-        line = (b"\n" if got.seen > 1 else b"") + str(item).encode("utf-8", "replace")
+        line = (_NL if got.seen > 1 else b"") + str(item).encode("utf-8", "replace")
         room = cap - len(got.stdout)
         got.stdout += line[:room]
         got.stdout_truncated = got.stdout_truncated or len(line) > room
 
 
-def _error_text(shell: PowerShell, cap: int) -> tuple[bytes, bool]:
-    text = "\n".join(str(record) for record in shell.streams.error).encode("utf-8", "replace")
-    return text[-cap:] if cap else b"", len(text) > cap
+def _take_errors(shell: PowerShell, got: _Collected, cap: int) -> None:
+    """Keep the stderr tail (``cap`` bytes) and count every byte the error stream produced."""
+    for record in shell.streams.error[got.errors_seen :]:
+        got.errors_seen += 1
+        line = (_NL if got.errors_seen > 1 else b"") + str(record).encode("utf-8", "replace")
+        got.stderr_total += len(line)
+        got.stderr += line
+        if len(got.stderr) > cap:
+            del got.stderr[: len(got.stderr) - cap]
 
 
 def _run_pipeline(
@@ -195,24 +239,28 @@ def _run_pipeline(
     while shell.state == PSInvocationState.RUNNING:
         shell.poll_invoke()
         _take_output(shell, got, caps[0])
+        _take_errors(shell, got, caps[1])
         cancelled = cancel_event is not None and cancel_event.is_set()
         timed_out = time.monotonic() >= deadline
-        if (cancelled or timed_out or got.stdout_truncated) and (
-            shell.state == PSInvocationState.RUNNING
-        ):
+        flooded = got.stdout_truncated or got.stderr_total > caps[1] * _STDERR_HARD_FACTOR
+        if (cancelled or timed_out or flooded) and shell.state == PSInvocationState.RUNNING:
             with contextlib.suppress(Exception):
                 shell.stop()
             break
     _take_output(shell, got, caps[0])
-    stderr, stderr_cut = _error_text(shell, caps[1])
+    _take_errors(shell, got, caps[1])
+    # Only a pipeline that did not finish by itself was cut short by timeout or cancel.
+    unfinished = shell.state in (PSInvocationState.RUNNING, PSInvocationState.STOPPED)
+    cancelled = cancelled and unfinished
+    timed_out = timed_out and unfinished and not cancelled
     finished = shell.state in (PSInvocationState.COMPLETED, PSInvocationState.FAILED)
-    status = None if not finished else (1 if shell.state == PSInvocationState.FAILED else 0)
+    status = (1 if shell.state == PSInvocationState.FAILED else 0) if finished else None
     return RemoteOutput(
         bytes(got.stdout),
-        stderr,
+        bytes(got.stderr),
         status,
         stdout_truncated=got.stdout_truncated,
-        stderr_truncated=stderr_cut,
-        timed_out=timed_out and not cancelled,
+        stderr_truncated=got.stderr_total > caps[1],
+        timed_out=timed_out,
         cancelled=cancelled,
     )

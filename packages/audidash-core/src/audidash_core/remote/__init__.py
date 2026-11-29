@@ -69,6 +69,10 @@ class RemoteCredentialsMissing(RemoteError):
     """The asset has no (usable) credential to log in with."""
 
 
+class WinrmKerberosUnavailable(RemoteError):
+    """Kerberos was requested but this machine has no Kerberos support (``gssapi`` missing)."""
+
+
 class WinrmInsecureRefused(RemoteError):
     """A WinRM configuration without HTTPS, a verified certificate or Negotiate/Kerberos."""
 
