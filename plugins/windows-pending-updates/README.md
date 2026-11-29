@@ -2,7 +2,9 @@
 
 Counts updates waiting to be installed using a Windows Update Agent search (nothing is downloaded or installed). Remote plugin over WinRM, `privilege: user`.
 
-The Windows Update Agent API is usually refused inside a remote (PSRP) session. In that case the plugin falls back to the hotfix history (`Get-HotFix`), reports it with an info finding "verificação parcial (sem privilégio)" and only judges how old the latest hotfix is.
+The Windows Update Agent search **contacts the update service** (Windows Update, WSUS or Microsoft Update) and may be slow, from seconds to a few minutes on a host that has not searched recently. The manifest has no per-plugin timeout; the run uses the default of 300 seconds, so raise the run timeout for slow hosts.
+
+The Windows Update Agent API is usually refused inside a remote (PSRP) session. In that case the plugin falls back to the hotfix history (`Get-HotFix`), reports it with an info finding `WIN-UPD-PARTIAL` and only judges how old the latest hotfix is. That fallback is **partial**: `Get-HotFix` lists QFE entries only and omits cumulative updates, so `WIN-UPD-STALE` stays at low severity and its evidence says so.
 
 ## Findings
 

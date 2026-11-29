@@ -20,7 +20,6 @@ TESTS_DIR = Path(__file__).resolve().parent
 PLUGINS_DIR = TESTS_DIR.parent
 FIXTURES = TESTS_DIR / "fixtures" / "windows"
 DRIVER = TESTS_DIR / "windows" / "invoke-plugin.ps1"
-RUNNER = TESTS_DIR / "windows" / "run-fixtures.ps1"
 POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
 WINDOWS_PLUGINS = (
     "windows-password-lockout-policy",
@@ -84,11 +83,8 @@ def test_every_plugin_has_fixtures_for_a_clean_and_a_flagged_case() -> None:
         assert any(e["severities"] for e in expectations), plugin_id
 
 
-@requires_powershell
-@pytest.mark.parametrize(("plugin_id", "case"), _cases(), ids=lambda v: getattr(v, "stem", v))
-def test_plugin_output_follows_the_contract_on_recorded_data(plugin_id: str, case: Path) -> None:
+def _run_fixture(plugin_id: str, case: Path) -> PluginOutput:
     assert POWERSHELL is not None
-    expect = json.loads(case.read_text(encoding="utf-8"))["expect"]
     env = {**os.environ, "AUDIDASH_FIXTURE_DATA": str(case), "AUDIDASH_FIXTURE_MODE": "1"}
     proc = subprocess.run(  # noqa: S603 - fixed argv, fixture data only
         [
@@ -106,12 +102,46 @@ def test_plugin_output_follows_the_contract_on_recorded_data(plugin_id: str, cas
         check=False,
     )
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
-    output = PluginOutput.model_validate_json(proc.stdout.decode("utf-8", "replace"))
+    return PluginOutput.model_validate_json(proc.stdout.decode("utf-8", "replace"))
+
+
+@requires_powershell
+@pytest.mark.parametrize(("plugin_id", "case"), _cases(), ids=lambda v: getattr(v, "stem", v))
+def test_plugin_output_follows_the_contract_on_recorded_data(plugin_id: str, case: Path) -> None:
+    expect = json.loads(case.read_text(encoding="utf-8"))["expect"]
+    output = _run_fixture(plugin_id, case)
     assert sorted(f.id for f in output.findings) == expect["ids"]
     for finding_id, severity in expect["severities"].items():
         assert severity in {f.severity.value for f in output.findings if f.id == finding_id}
     assert len(output.warnings) == expect["warnings"]
     assert all(f.references for f in output.findings)
+
+
+def _evidence(plugin_id: str, case: str, finding_id: str) -> str:
+    case_file = FIXTURES / plugin_id / f"{case}.json"
+    output = _run_fixture(plugin_id, case_file)
+    return next(f.evidence for f in output.findings if f.id == finding_id)
+
+
+@requires_powershell
+def test_lockout_policy_evidence_says_it_is_the_local_policy() -> None:
+    evidence = _evidence("windows-password-lockout-policy", "weak", "WIN-PWD-MIN-LENGTH")
+    assert "local policy" in evidence and "domain" in evidence
+
+
+@requires_powershell
+def test_hotfix_fallback_evidence_says_that_qfe_omits_cumulative_updates() -> None:
+    evidence = _evidence("windows-pending-updates", "hotfix-stale", "WIN-UPD-STALE")
+    assert "QFE omits cumulative updates" in evidence
+    partial = _evidence("windows-pending-updates", "hotfix-stale", "WIN-UPD-PARTIAL")
+    assert "administrator" not in partial
+
+
+def test_readmes_state_the_known_limits() -> None:
+    lockout = (PLUGINS_DIR / "windows-password-lockout-policy" / "README.md").read_text("utf-8")
+    assert "effective domain GPO" in lockout
+    updates = (PLUGINS_DIR / "windows-pending-updates" / "README.md").read_text("utf-8")
+    assert "contacts the update service" in updates and "QFE" in updates
 
 
 @requires_powershell
@@ -139,17 +169,3 @@ def test_fixture_data_hook_is_inert_without_fixture_mode(tmp_path: Path) -> None
         check=False,
     )
     assert sentinel not in proc.stdout.decode("utf-8", "replace")
-
-
-@requires_powershell
-def test_run_fixtures_script_passes() -> None:
-    assert POWERSHELL is not None
-    proc = subprocess.run(  # noqa: S603 - fixed argv
-        [POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(RUNNER)],
-        capture_output=True,
-        timeout=600,
-        check=False,
-    )
-    text = proc.stdout.decode("utf-8", "replace")
-    assert proc.returncode == 0, text
-    assert "fixture cases passed" in text

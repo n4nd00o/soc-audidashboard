@@ -86,6 +86,8 @@ $Refs = @(
     'ISO27002:2022 8.5'
 )
 
+$ExpectedNetAccountsLines = 9
+$LocalScope = ' (local policy from net accounts; on a domain member the effective domain GPO may differ)'
 # `net accounts` prints its lines in a fixed order in every language, so the values are read by
 # position (the labels are localized). Non-numeric values mean "never" / "none" / "unlimited".
 function Get-PasswordPolicyData {
@@ -97,7 +99,10 @@ function Get-PasswordPolicyData {
 function ConvertFrom-NetAccounts {
     param([string[]]$Lines)
     $values = @($Lines | Where-Object { $_ -match ':' } | ForEach-Object { ($_ -split ':')[-1].Trim() })
-    if ($values.Count -lt 8) { throw 'Unexpected output of net accounts.' }
+    # Sanity check of the shape: net accounts prints exactly 9 "label: value" lines (force logoff, min/max
+    # age, min length, history, lockout threshold/duration/window, computer role) and the minimum length is
+    # always a number. Anything else is not guessed at.
+    if ($values.Count -ne $ExpectedNetAccountsLines -or $values[3] -notmatch '^\d+$') { return $null }
     $number = {
         param([string]$Text, [int]$NotNumeric)
         $parsed = 0
@@ -117,45 +122,53 @@ function ConvertFrom-NetAccounts {
 function Test-PasswordPolicy {
     param($Raw)
     $Data = ConvertFrom-NetAccounts @($Raw.NetAccounts)
+    if ($null -eq $Data) {
+        Add-Warning 'net accounts printed an unexpected output; the password policy was not evaluated.'
+        Add-Finding -Id 'WIN-PWD-PARTIAL' -Severity 'info' -Category 'compliance' `
+            -Title 'Verificação parcial: saída inesperada de net accounts' `
+            -Evidence "net accounts did not print the expected $ExpectedNetAccountsLines policy lines (access denied, truncated or changed output), so no value was guessed." `
+            -Recommendation 'Execute net accounts na máquina de destino e verifique o acesso e o formato da saída.' -References $Refs
+        return
+    }
     $length = [int]$Data.MinPasswordLength
     if ($length -lt 8) {
         Add-Finding -Id 'WIN-PWD-MIN-LENGTH' -Severity 'medium' -Title 'Tamanho mínimo de senha abaixo de 8 caracteres' `
-            -Evidence "Minimum password length is $length." -Recommendation 'Defina o tamanho mínimo da senha em 14 caracteres ou mais.' -References $Refs
+            -Evidence "Minimum password length is $length.$LocalScope" -Recommendation 'Defina o tamanho mínimo da senha em 14 caracteres ou mais.' -References $Refs
     }
     elseif ($length -lt 14) {
         Add-Finding -Id 'WIN-PWD-MIN-LENGTH' -Severity 'low' -Title 'Tamanho mínimo de senha abaixo de 14 caracteres' `
-            -Evidence "Minimum password length is $length." -Recommendation 'Defina o tamanho mínimo da senha em 14 caracteres ou mais.' -References $Refs
+            -Evidence "Minimum password length is $length.$LocalScope" -Recommendation 'Defina o tamanho mínimo da senha em 14 caracteres ou mais.' -References $Refs
     }
     $age = [int]$Data.MaxPasswordAgeDays
     if ($age -eq 0 -or $age -gt 365) {
         $shown = if ($age -eq 0) { 'never expires' } else { "$age days" }
         Add-Finding -Id 'WIN-PWD-MAX-AGE' -Severity 'low' -Title 'Validade máxima da senha ausente ou acima de 365 dias' `
-            -Evidence "Maximum password age: $shown." -Recommendation 'Defina a validade máxima entre 1 e 365 dias.' -References $Refs
+            -Evidence "Maximum password age: $shown.$LocalScope" -Recommendation 'Defina a validade máxima entre 1 e 365 dias.' -References $Refs
     }
     $history = [int]$Data.PasswordHistoryLength
     if ($history -lt 24) {
         Add-Finding -Id 'WIN-PWD-HISTORY' -Severity 'low' -Title 'Histórico de senhas abaixo de 24' `
-            -Evidence "Password history length is $history." -Recommendation 'Lembre as últimas 24 senhas ou mais.' -References $Refs
+            -Evidence "Password history length is $history.$LocalScope" -Recommendation 'Lembre as últimas 24 senhas ou mais.' -References $Refs
     }
     $threshold = [int]$Data.LockoutThreshold
     if ($threshold -eq 0) {
         Add-Finding -Id 'WIN-LOCKOUT-DISABLED' -Severity 'medium' -Title 'Bloqueio de conta por tentativas inválidas desativado' `
-            -Evidence 'Account lockout threshold is 0 (never locks).' -Recommendation 'Defina o limite de bloqueio entre 1 e 5 tentativas.' -References $Refs
+            -Evidence ('Account lockout threshold is 0 (never locks).' + $LocalScope) -Recommendation 'Defina o limite de bloqueio entre 1 e 5 tentativas.' -References $Refs
     }
     elseif ($threshold -gt 10) {
         Add-Finding -Id 'WIN-LOCKOUT-THRESHOLD' -Severity 'low' -Title 'Limite de bloqueio de conta acima de 10 tentativas' `
-            -Evidence "Account lockout threshold is $threshold." -Recommendation 'Defina o limite de bloqueio entre 1 e 5 tentativas.' -References $Refs
+            -Evidence "Account lockout threshold is $threshold.$LocalScope" -Recommendation 'Defina o limite de bloqueio entre 1 e 5 tentativas.' -References $Refs
     }
     if ($threshold -gt 0) {
         $duration = [int]$Data.LockoutDurationMinutes
         $window = [int]$Data.LockoutObservationMinutes
         if ($duration -ge 0 -and $duration -lt 15) {
             Add-Finding -Id 'WIN-LOCKOUT-DURATION' -Severity 'low' -Title 'Duração do bloqueio de conta abaixo de 15 minutos' `
-                -Evidence "Lockout duration is $duration minutes." -Recommendation 'Defina a duração do bloqueio em 15 minutos ou mais.' -References $Refs
+                -Evidence "Lockout duration is $duration minutes.$LocalScope" -Recommendation 'Defina a duração do bloqueio em 15 minutos ou mais.' -References $Refs
         }
         if ($window -ge 0 -and $window -lt 15) {
             Add-Finding -Id 'WIN-LOCKOUT-WINDOW' -Severity 'low' -Title 'Janela de redefinição do bloqueio abaixo de 15 minutos' `
-                -Evidence "Lockout observation window is $window minutes." -Recommendation 'Defina a janela de redefinição em 15 minutos ou mais.' -References $Refs
+                -Evidence "Lockout observation window is $window minutes.$LocalScope" -Recommendation 'Defina a janela de redefinição em 15 minutos ou mais.' -References $Refs
         }
     }
 }

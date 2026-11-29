@@ -113,13 +113,16 @@ function Get-PendingUpdateData {
 function Test-PendingUpdates {
     param($Data)
     if ([string]$Data.Source -eq 'hotfix') {
-        Add-Partial -Id 'WIN-UPD-PARTIAL' -What 'API do Windows Update indisponível nesta sessão; usado o histórico de hotfixes' -References $Refs
+        Add-Finding -Id 'WIN-UPD-PARTIAL' -Severity 'info' -Category 'compliance' `
+            -Title 'Verificação parcial: API do Windows Update indisponível nesta sessão; usado o histórico de hotfixes' `
+            -Evidence 'The Windows Update Agent search was refused or failed in this session, so pending updates were not counted; only the Get-HotFix (QFE) history was read.' `
+            -Recommendation 'Execute o plugin com uma conta administradora local ou verifique o Windows Update diretamente no host.' -References $Refs
         $now = if ($Data.PSObject.Properties.Name -contains 'Now') { [datetime]$Data.Now } else { Get-Date }
         if ($Data.LastHotfixDate) {
             $age = [int]($now - [datetime]$Data.LastHotfixDate).TotalDays
             if ($age -gt $StaleDays) {
                 Add-Finding -Id 'WIN-UPD-STALE' -Severity 'low' -Category 'vulnerability' -Title 'Nenhuma atualização instalada há mais de 90 dias' `
-                    -Evidence "Latest installed hotfix: $($Data.LastHotfixDate) ($age days ago)." `
+                    -Evidence "Latest installed hotfix (Get-HotFix/QFE): $($Data.LastHotfixDate) ($age days ago). QFE omits cumulative updates, so the real patch level may be newer; this is a partial indicator only." `
                     -Recommendation 'Aplique as atualizações cumulativas mensais do Windows.' -References $Refs
             }
         }

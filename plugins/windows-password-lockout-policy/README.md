@@ -2,7 +2,9 @@
 
 Checks the local password policy and the account lockout policy of a Windows target (CIS 1.1, 1.2). Remote plugin: `execution: remote`, `connection: winrm`, `runtime: powershell`, `privilege: user`.
 
-It runs `net accounts` and reads the values **by position**: the labels are localized, the order is not. Non-numeric values mean "never", "none" or "unlimited". On a domain member this is the *local* policy; domain policy needs a domain-side check.
+It runs `net accounts` and reads the values **by position**: the labels are localized, the order is not. Non-numeric values mean "never", "none" or "unlimited". This is the **local** policy: on a domain member it may differ from the effective domain GPO (the domain policy wins for domain accounts), so every finding says so in its evidence. Domain policy needs a domain-side check.
+
+The output shape is checked before anything is read: exactly 9 `label: value` lines and a numeric minimum length. Otherwise (access denied, truncated or changed output) the plugin adds a warning and an info finding `WIN-PWD-PARTIAL` instead of guessing.
 
 ## Findings
 
@@ -14,6 +16,7 @@ It runs `net accounts` and reads the values **by position**: the labels are loca
 | `WIN-LOCKOUT-DISABLED` | medium | lockout threshold is 0 |
 | `WIN-LOCKOUT-THRESHOLD` | low | lockout threshold above 10 |
 | `WIN-LOCKOUT-DURATION`, `WIN-LOCKOUT-WINDOW` | low | duration or reset window under 15 minutes |
+| `WIN-PWD-PARTIAL` | info | `net accounts` printed an unexpected output; nothing was evaluated |
 
 ## Tests
 
