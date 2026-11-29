@@ -79,6 +79,7 @@ REASON_LABELS = {
     "invalid_payload": "o alvo recusou os dados enviados (payload inválido)",
     "host_key_store_error": "arquivo de chaves de host danificado — redefina-o nas configurações",
     "script_invalid_bytes": "script do plugin contém bytes inválidos (CR ou NUL)",
+    "winrm_insecure_refused": "WinRM recusado: só HTTPS, certificado válido, Negotiate/Kerberos",
     "credentials_missing": "credencial do ativo não cadastrada no chaveiro do sistema",
 }
 BAND_LABELS: dict[Band, str] = {

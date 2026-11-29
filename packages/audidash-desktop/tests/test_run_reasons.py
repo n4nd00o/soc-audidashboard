@@ -16,6 +16,7 @@ REMOTE_REASONS = [
     "invalid_payload",
     "host_key_store_error",
     "script_invalid_bytes",
+    "winrm_insecure_refused",
 ]
 
 
