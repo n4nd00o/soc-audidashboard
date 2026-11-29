@@ -65,7 +65,7 @@ X11Forwarding no
 MaxAuthTries 3
 AllowUsers audit
 Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes256-ctr
-MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-256
 Subsystem sftp /usr/lib/openssh/sftp-server
 EOF
   chmod 0600 /etc/ssh/sshd_config

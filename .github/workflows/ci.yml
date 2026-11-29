@@ -105,6 +105,78 @@ jobs:
       - name: Server test suite against PostgreSQL
         run: uv run pytest -p no:pytest-qt packages/audidash-server -q
 
+  ssh-lab:
+    name: ssh lab (Linux remote plugins over SshTransport)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AUDIDASH_SSH_LAB: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install (locked)
+        run: uv sync --locked
+
+      - name: Generate a throwaway key pair (never stored, never committed)
+        run: |
+          key_dir="$RUNNER_TEMP/ssh-lab"
+          mkdir -p "$key_dir"
+          chmod 700 "$key_dir"
+          ssh-keygen -q -t ed25519 -N '' -C audidash-ci-lab -f "$key_dir/audit_key"
+          echo "AUDIDASH_SSH_LAB_KEY=$key_dir/audit_key" >> "$GITHUB_ENV"
+          echo "AUDIDASH_LAB_SSH_PUBKEY=$(cat "$key_dir/audit_key.pub")" >> "$GITHUB_ENV"
+
+      - name: Throwaway .env (compose requires its secrets even for the lab services)
+        working-directory: deploy
+        run: |
+          gen() { python3 -c "import secrets;print(secrets.token_urlsafe(48))"; }
+          {
+            echo "AUDIDASH_SECRET_KEY=$(gen)"
+            echo "AUDIDASH_PROXY_SECRET=$(gen)"
+            echo "AUDIDASH_CA_PASSPHRASE=$(gen)"
+            echo "POSTGRES_PASSWORD=$(gen)"
+          } > .env
+
+      - name: Build and start the weak and hardened SSH targets
+        working-directory: deploy
+        run: docker compose --profile lab up -d --build --wait --wait-timeout 180 ssh-target ssh-target-hardened
+
+      - name: The audit user can log in by key
+        run: |
+          ssh -p 2222 -i "$AUDIDASH_SSH_LAB_KEY" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null audit@127.0.0.1 'id -un'
+
+      - name: Linux plugins against the lab (marker ssh_lab)
+        run: uv run pytest -m ssh_lab -p no:pytest-qt plugins/tests/test_ssh_lab.py -q
+
+      - name: Lab logs on failure
+        if: failure()
+        working-directory: deploy
+        run: docker compose --profile lab logs --no-color ssh-target ssh-target-hardened
+
+      - name: Tear down
+        if: always()
+        working-directory: deploy
+        run: docker compose --profile lab down -v
+
+  powershell-fixtures:
+    name: powershell plugins (pwsh, recorded fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PowerShell version (pwsh ships with the ubuntu runner image)
+        run: pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+
+      - name: Windows plugins on recorded fixtures
+        run: pwsh -NoProfile -File plugins/tests/windows/run-fixtures.ps1
+
   compose-smoke:
     name: compose smoke (Caddy mTLS + demo lab)
     runs-on: ubuntu-latest

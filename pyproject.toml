@@ -43,6 +43,7 @@ filterwarnings = [
 ]
 markers = [
     "e2e: drives the real docker compose stack (needs AUDIDASH_E2E=1; run by the CI compose-smoke job)",
+    "ssh_lab: runs the Linux plugins through SshTransport against lab/ssh-target (needs AUDIDASH_SSH_LAB=1; run by the CI ssh-lab job)",
     "network_blackhole: needs 10.255.255.1 to silently drop packets (skip with AUDIDASH_SKIP_BLACKHOLE=1)",
 ]
 
