@@ -5,7 +5,8 @@
 # goes into the evidence or the item key, which are reduced to printable ASCII.
 LC_ALL=C
 export LC_ALL
-AD_ROOT="${AUDIDASH_FIXTURE_ROOT-}" # test hook: prefix of the files read (empty on a real target)
+AD_ROOT="" # test hook: prefix of the files read; honoured only when the test harness sets MODE=1
+if [ "${AUDIDASH_FIXTURE_MODE-}" = "1" ]; then AD_ROOT="${AUDIDASH_FIXTURE_ROOT-}"; fi
 if [ -z "$AD_ROOT" ]; then
   PATH="${PATH:-/usr/bin:/bin}:/usr/local/sbin:/usr/sbin:/sbin"
   export PATH

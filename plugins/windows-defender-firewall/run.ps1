@@ -3,7 +3,7 @@ param([string]$PayloadJson)
 # Output contract: ONE JSON document written with Write-Output. The scripts only read system
 # state. Windows-only cmdlets live in small Get-*Data functions; the decisions are in Test-*
 # functions that work on plain objects, so they run on recorded fixtures (AUDIDASH_FIXTURE_DATA,
-# a test hook that is never set on a real target).
+# a test hook honoured only together with AUDIDASH_FIXTURE_MODE=1, which only the test harnesses set).
 $null = $PayloadJson
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -58,7 +58,7 @@ function Write-Result {
 }
 
 function Get-FixtureData {
-    if ($env:AUDIDASH_FIXTURE_DATA) {
+    if ($env:AUDIDASH_FIXTURE_MODE -eq '1' -and $env:AUDIDASH_FIXTURE_DATA) {
         $document = Get-Content -Raw -Encoding UTF8 -LiteralPath $env:AUDIDASH_FIXTURE_DATA | ConvertFrom-Json
         return $document.data
     }

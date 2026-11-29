@@ -38,6 +38,7 @@ foreach ($dir in $pluginDirs) {
         $total++
         $label = "$($dir.Name)/$($case.BaseName)"
         $expect = (Get-Content -Raw -Encoding UTF8 -LiteralPath $case.FullName | ConvertFrom-Json).expect
+        $env:AUDIDASH_FIXTURE_MODE = '1'
         $env:AUDIDASH_FIXTURE_DATA = $case.FullName
         try {
             $output = & $engine -NoProfile -NonInteractive -File $driver -Script $script 2>&1
@@ -45,6 +46,7 @@ foreach ($dir in $pluginDirs) {
         }
         finally {
             Remove-Item Env:AUDIDASH_FIXTURE_DATA -ErrorAction SilentlyContinue
+            Remove-Item Env:AUDIDASH_FIXTURE_MODE -ErrorAction SilentlyContinue
         }
         $problems = @()
         if ($exit -ne 0) { $problems += "exit code $exit" }

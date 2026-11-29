@@ -70,6 +70,18 @@ def test_shell_sdk_is_identical_in_every_plugin() -> None:
     assert len(blocks) == 1
 
 
+@requires_bash
+def test_fixture_root_hook_is_inert_without_fixture_mode(tmp_path: Path) -> None:
+    out = run_bash_plugin(
+        tmp_path,
+        "linux-accounts-sudoers",
+        uid=0,
+        files={"/etc/passwd": "fixturesentinel:x:0:0::/:/bin/sh\n"},
+        fixture_mode=False,
+    )
+    assert "fixturesentinel" not in " ".join(f.evidence for f in out.findings)
+
+
 # ---- linux-ssh-hardening ----
 
 SSH = "linux-ssh-hardening"
