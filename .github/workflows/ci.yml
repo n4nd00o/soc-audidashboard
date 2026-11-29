@@ -34,7 +34,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v6
         with:
@@ -92,7 +92,7 @@ jobs:
       # migrations once per session and TRUNCATE every table between tests.
       AUDIDASH_TEST_DATABASE_URL: postgresql+psycopg://audidash:audidash-ci@localhost:5432/audidash_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v6
         with:
@@ -112,7 +112,7 @@ jobs:
     env:
       AUDIDASH_SSH_LAB: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v6
         with:
@@ -169,7 +169,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: PowerShell version (pwsh ships with the ubuntu runner image)
         run: pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
@@ -182,7 +182,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Windows PowerShell 5.1 on recorded fixtures
         shell: cmd
@@ -211,7 +211,7 @@ jobs:
         shell: bash
         working-directory: deploy
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Create .env with throwaway secrets
         run: |
