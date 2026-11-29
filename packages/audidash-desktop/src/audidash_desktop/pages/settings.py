@@ -6,6 +6,7 @@ once valid. Nothing here is a secret, but the QSettings keys are the only thing 
 
 from pathlib import Path
 
+from audidash_core.remote.hostkeys import HostKeyStore
 from PySide6.QtCore import QSettings, Signal
 from PySide6.QtWidgets import (
     QComboBox,
@@ -23,6 +24,7 @@ from audidash_desktop.dialogs.common import ERROR_STYLE, OK_STYLE, plain_label
 from audidash_desktop.interpreter import InterpreterCheck, check_interpreter, detect_interpreter
 from audidash_desktop.paths import PYTHON_PATH_KEY
 from audidash_desktop.theme import THEME_MODES, ThemeMode
+from audidash_desktop.widgets.hostkeys_section import HostKeysSection
 from audidash_desktop.workers import run_in_thread
 
 THEME_LABELS: dict[str, str] = {"dark": "Escuro", "light": "Claro"}
@@ -41,6 +43,7 @@ class SettingsPanel(QWidget):
         catalog: CatalogModel,
         theme: ThemeMode = "dark",
         parent: QWidget | None = None,
+        host_key_store: HostKeyStore | None = None,
     ) -> None:
         super().__init__(parent)
         self._settings = settings
@@ -85,6 +88,8 @@ class SettingsPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(form)
+        self.host_keys = HostKeysSection(host_key_store)
+        layout.addWidget(self.host_keys)
 
         self._catalog.changed.connect(self._show_plugins_dir)
         self._show_plugins_dir()
