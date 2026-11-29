@@ -22,6 +22,8 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 DIR_MODE = 0o700
 FILE_MODE = 0o600
+# Their DEBUG output dumps wire traffic (SOAP bodies, headers, auth tokens): never allowed.
+QUIET_LOGGERS = ("pypsrp", "spnego", "requests", "urllib3", "paramiko")
 
 
 class RedactingFormatter(logging.Formatter):
@@ -81,6 +83,10 @@ def configure_logging(config_dir: Path) -> Path | None:
         return None
     handler.setLevel(logging.INFO)
     handler.setFormatter(RedactingFormatter(LOG_FORMAT))
+    for name in QUIET_LOGGERS:
+        quiet = logging.getLogger(name)
+        if quiet.level == logging.NOTSET or quiet.level < logging.WARNING:
+            quiet.setLevel(logging.WARNING)
     root = logging.getLogger()
     root.addHandler(handler)
     if root.level == logging.NOTSET or root.level > logging.INFO:

@@ -1,8 +1,9 @@
 import pytest
 from audidash_core.remote.target import RemoteTarget
+from cert_helper import make_ca_pem
 from pydantic import ValidationError
 
-PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+PEM = make_ca_pem()
 
 
 def test_ssh_target_defaults_to_port_22_and_canonical_host() -> None:
@@ -32,7 +33,7 @@ def test_invalid_host_is_rejected(host: str) -> None:
         RemoteTarget(host=host, user="u", connection="ssh")
 
 
-@pytest.mark.parametrize("port", [0, -1, 65536, True])
+@pytest.mark.parametrize("port", [0, -1, 65536, True, "22"])
 def test_invalid_port_is_rejected(port: int) -> None:
     with pytest.raises(ValidationError):
         RemoteTarget(host="h", user="u", connection="ssh", port=port)
@@ -67,3 +68,30 @@ def test_target_is_frozen() -> None:
     target = RemoteTarget(host="h", user="u", connection="ssh")
     with pytest.raises(ValidationError):
         target.host = "other"  # type: ignore[misc]
+
+
+def test_marker_only_pem_is_rejected() -> None:
+    fake = (
+        "-----BEGIN CERTIFICATE-----"
+        + chr(10)
+        + "MIIB"
+        + chr(10)
+        + "-----END CERTIFICATE-----"
+        + chr(10)
+    )
+    with pytest.raises(ValidationError):
+        RemoteTarget(host="h", user="u", connection="winrm", winrm_ca_pem=fake)
+
+
+def test_winrm_auth_defaults_to_negotiate_and_accepts_kerberos_for_winrm_only() -> None:
+    assert RemoteTarget(host="h", user="u", connection="winrm").winrm_auth == "negotiate"
+    assert RemoteTarget(host="h", user="u", connection="winrm", winrm_auth="kerberos").winrm_auth
+    with pytest.raises(ValidationError):
+        RemoteTarget(host="h", user="u", connection="ssh", winrm_auth="kerberos")
+    with pytest.raises(ValidationError):
+        RemoteTarget(host="h", user="u", connection="winrm", winrm_auth="basic")
+
+
+def test_explicit_port_zero_is_rejected_not_defaulted() -> None:
+    with pytest.raises(ValidationError):
+        RemoteTarget(host="h", user="u", connection="ssh", port=0)
