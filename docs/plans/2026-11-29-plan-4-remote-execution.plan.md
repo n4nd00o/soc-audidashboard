@@ -228,9 +228,36 @@ pwsh -File plugins/tests/windows/run-fixtures.ps1
 
 ## Acceptance
 
-- [ ] `execution: remote` funciona por SSH (testado contra o lab) e por WinRM (testes unitários com simulação), com credenciais só no keyring e chave de host verificada.
+- [x] `execution: remote` funciona por SSH (testado contra o lab) e por WinRM (testes unitários com simulação), com credenciais só no keyring e chave de host verificada.
 - [ ] 11 plugins novos (6 Linux, 5 Windows) assinados no catálogo, com referências CIS/ISO.
-- [ ] CLI e desktop executam alvos remotos, com confirmação TOFU e cancelamento.
+- [x] CLI e desktop executam alvos remotos, com confirmação TOFU e cancelamento.
 - [ ] A validação passa, a cobertura é de pelo menos 85% e as revisões ECC não deixam CRITICAL nem HIGH.
-- [ ] Docs PT+EN, SECURITY e CHANGELOG `0.4.0-alpha.1` atualizados.
-- [ ] Os padrões existentes foram seguidos, sem reinventar.
+- [x] Docs PT+EN, SECURITY e CHANGELOG `0.4.0-alpha.1` atualizados.
+- [x] Os padrões existentes foram seguidos, sem reinventar.
+
+## Execution notes
+
+Desvios do plano, registrados na Fase E:
+
+- **Protocolo SSH:** o comando fixo é `bash --noprofile --norc -c '<prelúdio>'` (com `sudo -n` na
+  frente para `privilege: root`), em vez de `/bin/sh -s`. O prelúdio lê uma linha base64 para
+  `AUDIDASH_PAYLOAD_B64`, recusa o que não for base64 puro e só então avalia o restante do stdin
+  como script. A linha de comando é constante e o payload nunca é avaliado (`remote/__init__.py`).
+- **Fachada:** a execução remota é exposta por `audidash_core/client/remote.py`, usada pela CLI e
+  pelo desktop. `client/service.py` não foi alterado.
+- **CLI:** os comandos ficaram em `cli_remote.py`, `cli_remote_run.py`, `cli_parser.py` e
+  `cli_common.py`; `cli.py` só foi ajustado.
+- **Rótulos PT-BR:** ficam em `audidash_core/messages.py`, compartilhado por CLI e desktop, e não
+  em `audidash_desktop/messages.py`.
+- **Chaveiro indisponível:** não é um motivo de bloqueio. Aparece como erro de
+  `CredentialsBackendUnavailable` ("chaveiro do sistema indisponível ou bloqueado"), sem
+  alternativa em texto puro.
+- **Helper de achado no Bash:** a função do SDK é `ad_finding` (não `emit_finding`).
+- **Rede do laboratório SSH:** os alvos ficam na rede `lab-ssh`, própria e **não interna**, porque
+  o Docker não publica portas de redes `internal`. As portas são presas a `127.0.0.1:2222` e
+  `127.0.0.1:2223`, e por isso o laboratório tem saída para a rede (comentário em
+  `deploy/docker-compose.yml`).
+- **Catálogo:** os 11 plugins ainda não estão no `plugins/index.json` assinado. A reassinatura
+  (Task 12) depende da chave offline do mantenedor e está pendente.
+- **Validação e revisões:** o item de validação e cobertura continua aberto até o gate completo
+  passar e as revisões ECC da Task 13 serem registradas sem CRITICAL nem HIGH em aberto.

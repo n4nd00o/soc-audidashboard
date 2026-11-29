@@ -6,6 +6,88 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0-alpha.1] - 2026-11-29
+
+Fourth alpha: remote execution over SSH and WinRM (Plan 4), and the first wave of plugins for
+Linux and Windows. A student project: the WinRM path has not been tested against a real Windows
+Server (see *Known limitations*).
+
+### Added
+- Remote execution (`execution: remote`): a plugin runs **on the target**. Bash plugins go over
+  SSH (`paramiko`); PowerShell plugins go over WinRM/PSRP (`pypsrp`). The script and the JSON
+  payload travel on stdin (SSH) or as the `-PayloadJson` parameter (PSRP). Nothing is written to
+  the target's disk, and the JSON result comes back on the same session.
+- Per-asset login credentials in the operating system keyring only: `ssh_password`, `ssh_key`
+  (a key file path), `ssh_key_passphrase` and `winrm_password`. Managed with
+  `audidash creds set|rm|list`. They never go into argv, environment variables, logs or the
+  server.
+- App-owned SSH `known_hosts` with trust on first use: the SHA-256 fingerprint is shown and must
+  be confirmed. Managed with `audidash hostkeys list|forget|reset`.
+- Local per-asset remote connection (`audidash remote set|show|rm`) in `remote_targets.json`,
+  with no secrets. The host and port are pinned when it is saved.
+- `audidash run <plugin> --asset <asset>` runs a remote plugin on a server asset (the asset
+  list comes from the server, so `enroll` and `login` come first).
+- Manifest fields: `execution` (`local` or `remote`), `connection` (`ssh` or `winrm`),
+  `privilege` (`user`, the default, or `root`, SSH only, through `sudo -n`) and `credentials`
+  (an allowlist of stored credential names a plugin may receive).
+- Desktop app: "Conexão remota…" and "Credenciais…" on the Alvos page, a host-key dialog (default
+  button Cancelar), a changed-key warning, a root confirmation on the Executar page, and
+  "Chaves de host conhecidas" in Configurações.
+- Wave 1 of plugins, 11 in total, with CIS and ISO 27002:2022 references in each `plugin.yaml`:
+  - Linux (SSH, Bash): `linux-ssh-hardening`, `linux-accounts-sudoers`,
+    `linux-pending-updates`, `linux-listening-services`, `linux-sensitive-file-perms` and
+    `linux-firewall`.
+  - Windows (WinRM, PowerShell 5.1 and 7): `windows-password-lockout-policy`,
+    `windows-local-admins`, `windows-defender-firewall`, `windows-pending-updates` and
+    `windows-smbv1-rdp-nla`.
+- SSH lab in `lab/ssh-target/` (an intentionally weak target and a hardened one) under the
+  `lab` compose profile, bound to `127.0.0.1` on its own bridge.
+- CI jobs: `ssh-lab` (Linux plugins against the lab), `powershell-fixtures` (`pwsh` on Ubuntu,
+  recorded fixtures) and `powershell-windows` (Windows PowerShell 5.1 and 7 on `windows-latest`).
+- Run reasons from the core are shown with PT-BR labels, shared by the CLI and the desktop app.
+
+### Changed
+- All packages and the workspace are versioned `0.4.0a1`.
+- `audidash run` prints PT-BR reason labels (for example `host_key_unknown`).
+- For remote plugins `--target` is not needed (the address comes from the asset), and `--asset`
+  works without `--upload`. For local plugins the behaviour is unchanged.
+- Asset lookup takes a name or an id. Duplicate or ambiguous assets are refused.
+- Interactive questions need a terminal. With piped stdin nothing is trusted or confirmed.
+- `remote_targets.json` entries saved by earlier development builds must be saved again
+  (`audidash remote set`). Those builds were never released.
+- The 11 new plugins are not yet in the signed catalog (`plugins/index.json`). Until the
+  maintainer re-signs it they show as `community` and need review and consent.
+
+### Security
+- SSH host keys are never taken from `~/.ssh`. A new key needs an explicit confirmation of its
+  fingerprint, and the key is fetched again and must match the confirmed fingerprint before it
+  is stored.
+- A changed host key is refused (`host_key_changed`), and nothing is sent to the target. The
+  stored key has to be removed with `audidash hostkeys forget` first. `--yes` never trusts a
+  host key, and prompts need a terminal.
+- The host and port of each asset are pinned locally. If the server reports another address,
+  the run is blocked (`remote_address_changed`) and no stored credential is sent.
+- Plugins receive only the credentials listed in their manifest `credentials` allowlist. The
+  transport login secrets never reach a plugin.
+- `privilege: root` runs the plugin through `sudo -n`, which needs a NOPASSWD rule. It is
+  root-equivalent, so the user must confirm it. The sudo password is never sent or stored.
+- The SSH payload is base64 on a single line, and the prelude never evaluates it, so the payload
+  cannot become shell code.
+- WinRM is HTTPS only, with a verified certificate (a pinned PEM or the system/certifi bundle),
+  and Negotiate or Kerberos authentication. Basic, plain HTTP and disabled validation are refused.
+- Credential values are scrubbed from stderr, output and logs. See `SECURITY.md`.
+
+### Known limitations
+- The WinRM transport was tested only with mocks and recorded fixtures. It has not been run
+  against a real Windows Server over WinRM.
+- The signed catalog (`plugins/index.json`, `plugins/index.sig`) has not been re-signed with the
+  11 new plugins yet; the maintainer does this offline.
+- Kerberos on Linux and macOS needs the optional `gssapi` package, which is not bundled.
+- An SSH connection cannot be cancelled in the middle of the handshake. It is bounded by the
+  run's timeout (connecting is capped at 30 s).
+- The Linux plugins do not evaluate `Match` blocks in `sshd_config`.
+- The Windows password policy checks are local policy only, not domain Group Policy.
+
 ## [0.3.0-alpha.1] - 2026-11-27
 
 Third alpha: the desktop app (Plan 3), plus the fixes made on top of `0.2.0-alpha.1`.

@@ -98,6 +98,39 @@ login, **Sincronizar plugins verificados** atualiza a lista de hashes `verified`
    encerra o plugin e todos os seus processos filhos.
 4. Marque "Enviar ao servidor" para enviar o resultado (exige login).
 
+## Alvos remotos (SSH e WinRM) e credenciais
+
+Plugins com `execution: remote` rodam **no alvo**: o script vai por SSH (ativos Linux, plugins Bash)
+ou por WinRM/PSRP (ativos Windows, plugins PowerShell) e nada é gravado no disco do alvo. O
+alvo é o **ativo do servidor** escolhido em Executar (é preciso login). Cada ativo precisa de uma
+conexão configurada uma vez, em **Alvos**:
+
+1. **Conexão remota…**: escolha SSH ou WinRM, o usuário e a porta (padrão 22 para SSH, 5986 para
+   WinRM). Há a opção "Usar o agente SSH" e, no WinRM, a autenticação ("Negotiate (Kerberos ou
+   NTLM)" ou "Somente Kerberos") e, se preciso, um certificado de CA em PEM ("Escolher arquivo de
+   CA…"). O host é **fixado** ao salvar: se o servidor mudar o endereço do ativo, a execução é
+   bloqueada até você salvar a conexão de novo. Nenhuma senha fica nesta janela.
+2. **Credenciais…**: cadastre o segredo de login no chaveiro do sistema, como "Senha SSH",
+   "Arquivo de chave SSH (caminho)", "Senha da chave SSH" ou "Senha WinRM". O campo de valor é
+   mascarado e os valores nunca são exibidos depois; "Excluir" remove um nome. Sem chaveiro
+   utilizável o cadastro falha: não há gravação em texto puro.
+3. **Chave de host desconhecida** (primeira conexão SSH): a janela mostra host, porta, tipo e a
+   impressão digital SHA-256, em texto selecionável. Compare com o administrador do alvo. O botão
+   padrão é **Cancelar**. Só **Confiar e continuar** grava a chave (depois de lê-la de novo do
+   alvo e conferir a mesma impressão digital) e repete a execução uma vez.
+4. **A chave do host mudou**: a janela mostra a chave esperada e a recebida, e não tem botão de
+   confiar. Nada foi enviado ao alvo. Se a mudança for legítima, remova a chave antiga em
+   **Configurações › Chaves de host conhecidas** e execute de novo.
+5. **Plugins com privilégio root** (`privilege: root`) rodam com `sudo -n` no alvo, o que equivale
+   a root. Antes da revisão normal aparece **Executar como root**, a única resposta que confirma a
+   execução. Use uma conta de auditoria dedicada no alvo (veja [SECURITY.md](../SECURITY.md)).
+
+Em **Configurações › Chaves de host conhecidas** você vê as chaves que confiou (host, porta,
+impressão digital), pode remover uma por vez ou "Limpar todas" (pede confirmação).
+
+Os plugins de execução remota são os da onda 1 (6 Linux, 5 Windows). Eles ainda não estão no
+catálogo assinado, então aparecem como `community` e pedem revisão e consentimento.
+
 ## Resultados, histórico e exportação
 
 **Resultados** lista as **últimas 50 execuções** com pontuação e achados (já sanitizados).
@@ -118,6 +151,8 @@ POSIX; no Windows valem as permissões da pasta do perfil):
 | `token.json` | Token de sessão (expira) |
 | `verified.json` | Cache dos hashes de plugins verificados |
 | `history/` | Uma execução por arquivo JSON |
+| `known_hosts` | Chaves SSH que você confiou (só do app, não o `~/.ssh`); 0600 em POSIX |
+| `remote_targets.json` | Conexão remota de cada ativo (host fixado, usuário, porta); sem segredos |
 | `logs/desktop.log` | Log rotativo (1 MiB x 3), com mascaramento |
 
 As preferências (diretório de plugins, Python, tema) ficam no armazenamento de configurações do
@@ -133,6 +168,12 @@ Qt do sistema.
 - **Sessão expirada**: faça login de novo (o token e a sessão têm validade curta).
 - **Impressão digital diferente**: o token não foi enviado. Confirme o valor com o
   administrador; se continuar diferente, não prossiga (pode ser interceptação ou outro servidor).
+- **"Chaveiro do sistema indisponível ou bloqueado"**: no Linux, instale e desbloqueie um serviço
+  de segredos (por exemplo GNOME Keyring ou KWallet). Não há alternativa em texto puro.
+- **"Endereço do ativo mudou"**: o servidor informa outro endereço para o ativo. Confira-o e salve
+  a conexão remota de novo.
+- **"Autenticação recusada" / "Não foi possível conectar"**: confira usuário, porta e credencial em
+  Alvos. Os segredos nunca são exibidos; cadastre-os de novo em Credenciais… se necessário.
 - **SmartScreen (Windows)**: "Mais informações" › "Executar assim mesmo", depois de conferir o
   hash.
 - **Gatekeeper (macOS, só Apple Silicon)**: botão direito › Abrir, ou

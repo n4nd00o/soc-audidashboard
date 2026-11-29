@@ -179,7 +179,7 @@ Cuidado ao inserir dados da entrada no JSON manualmente; prefira uma ferramenta 
 
 ## Plugins remotos (`execution: remote`)
 
-O script **roda no alvo**, enviado pelo stdin da sessão, e não é gravado em disco. Combinações aceitas: `connection: ssh` com `runtime: bash`, ou `connection: winrm` com `runtime: powershell`. Referência rápida (a documentação completa chega na Fase E):
+O script **roda no alvo**, enviado pelo stdin da sessão, e não é gravado em disco. Combinações aceitas: `connection: ssh` com `runtime: bash`, ou `connection: winrm` com `runtime: powershell`. Referência:
 
 - **Bash (SSH):** o executor roda `[sudo -n ]bash --noprofile --norc -c '<prelúdio fixo>'`. O stdin é uma linha com o payload em base64, seguida do script. Dentro do script o payload está em `$AUDIDASH_PAYLOAD_B64` (decodifique com `printf %s "$AUDIDASH_PAYLOAD_B64" | base64 -d`). Escreva **um** documento JSON no stdout e saia com status 0. O script não pode conter CR nem NUL.
 - **PowerShell (WinRM):** o script começa com `param([string]$PayloadJson)` (o JSON chega como argumento, nunca concatenado ao texto) e escreve o JSON com `Write-Output`.
@@ -187,6 +187,86 @@ O script **roda no alvo**, enviado pelo stdin da sessão, e não é gravado em d
   - **Nota de segurança:** `privilege: root` exige uma regra sudo NOPASSWD para o `bash`, e uma regra para `bash -c` é **equivalente a root** (executa qualquer comando como root). Recomende-a só para contas de auditoria dedicadas, usadas para mais nada, com a chave protegida. Para ambientes mais rígidos, aponte a regra do sudoers para um pequeno wrapper que confira o sha256 do script fixado (o hash em `files:` do manifesto) antes de executá-lo, em vez de liberar o `bash` diretamente.
 - **`credentials`:** lista de nomes de credenciais que o plugin pode receber no payload (padrão vazio). Os segredos de login (`ssh_password`, `ssh_key`, `ssh_key_passphrase`, `winrm_password`) nunca vão para o plugin.
 - Só leia o estado do alvo, nunca o altere. Os plugins `linux-*` e `windows-*` em `plugins/` são exemplos completos, com testes sobre saídas gravadas em `plugins/tests/fixtures/`.
+
+### Campos do manifesto para execução remota
+
+| Campo | Valores | Regra |
+|---|---|---|
+| `execution` | `local` (padrão) ou `remote` | `remote` exige um dos pares aceitos abaixo |
+| `connection` | `ssh` ou `winrm` | `ssh` com `runtime: bash`; `winrm` com `runtime: powershell` |
+| `privilege` | `user` (padrão) ou `root` | `root` só com `ssh`, via `sudo -n`; o usuário confirma antes |
+| `credentials` | lista de nomes (padrão vazia) | Só os nomes listados vão no payload; os nomes de login são reservados |
+
+```yaml
+execution: remote
+connection: ssh
+runtime: bash
+privilege: user
+credentials: []
+```
+
+Os plugins da onda 1 não pedem credenciais armazenadas (`credentials: []`). Um plugin que precise de
+um segredo declara o nome na lista; o valor chega no objeto `credentials` do payload, com o nome
+como chave.
+
+### Bash (SSH): o SDK e `ad_finding`
+
+Todo plugin Bash começa com o bloco do SDK do shell, entre `# ---- audidash shell SDK` e
+`# ---- end of the shell SDK ----`. O teste `test_shell_sdk_is_identical_in_every_plugin` exige que
+o bloco seja idêntico em todos. Para cada achado use a função `ad_finding`:
+
+```bash
+ad_finding LNX-SSH-WEAK-MACS low misconfiguration "SSH habilita MACs fracos" \
+  "Weak MACs enabled: $WEAK_MACS" \
+  "Restrinja MACs aos algoritmos hmac-sha2." "$REFS"
+```
+
+Argumentos, em ordem: `id`, `severity` (`info`, `low`, `medium`, `high` ou `critical`),
+`category`, `title`, `evidence`, `recommendation`, `refs` (separadas por `|`) e, opcionalmente, a
+`item_key`. Título e recomendação são constantes do script; evidência e `item_key` vêm do alvo e
+são reduzidas a ASCII imprimível. `ad_partial` gera o achado `info` "Verificação parcial (sem
+privilégio)" e `ad_done` escreve o JSON final. Não existe uma função chamada `emit_finding`.
+
+### PowerShell (WinRM): `param([string]$PayloadJson)`
+
+O script começa com `param([string]$PayloadJson)` e escreve um único JSON com `Write-Output`. Como
+no Bash, o bloco do SDK (entre `# ---- audidash PowerShell SDK` e
+`# ---- end of the PowerShell SDK ----`) é verificado por teste. O JSON chega como parâmetro da
+sessão PSRP, nunca concatenado ao texto do script. Use `$null = $PayloadJson` se o plugin não
+precisar do payload, para evitar aviso de variável não usada.
+
+### Fixtures de teste (somente para testes)
+
+Os plugins leem a saída de comandos gravada, não o sistema, quando um harness de teste pede:
+
+- **Bash:** `AUDIDASH_FIXTURE_MODE=1` e `AUDIDASH_FIXTURE_ROOT=<diretório>`. Com o modo ativo, os
+  arquivos lidos ficam sob `AUDIDASH_FIXTURE_ROOT` em vez de `/`. `plugins/tests/bash_harness.py`
+  define as duas variáveis; em execução normal o modo fica sem valor e o gancho é inerte.
+- **PowerShell:** `AUDIDASH_FIXTURE_MODE=1` e `AUDIDASH_FIXTURE_DATA=<diretório>` (usado por
+  `plugins/tests/windows/run-fixtures.ps1`). A pasta traz os dados coletados gravados em
+  `plugins/tests/fixtures/windows/`.
+
+Esses ganchos só valem com `AUDIDASH_FIXTURE_MODE=1`, que apenas os harnesses de teste definem.
+Nunca os defina em uso real.
+
+### Plugins da onda 1
+
+| Plugin | Plataforma | Conexão, privilégio | Referências (CIS e ISO 27002:2022) |
+|---|---|---|---|
+| `linux-ssh-hardening` | Linux | ssh, user | CIS 5.2; 8.5, 8.9 |
+| `linux-accounts-sudoers` | Linux | ssh, root | CIS 5.4, 6.2; 5.18, 8.2 |
+| `linux-pending-updates` | Linux | ssh, user | CIS 1.9; 8.8 |
+| `linux-listening-services` | Linux | ssh, user | CIS 2.2; 8.9, 8.20 |
+| `linux-sensitive-file-perms` | Linux | ssh, user | CIS 6.1; 5.15, 8.3 |
+| `linux-firewall` | Linux | ssh, root | CIS 3.5; 8.20, 8.22 |
+| `windows-password-lockout-policy` | Windows | winrm, user | CIS 1.1, 1.2; 5.17, 8.5 |
+| `windows-local-admins` | Windows | winrm, user | CIS 2.2; 5.18, 8.2 |
+| `windows-defender-firewall` | Windows | winrm, user | CIS 9; 8.20, 8.22 |
+| `windows-pending-updates` | Windows | winrm, user | CIS 18.10.92; 8.8 |
+| `windows-smbv1-rdp-nla` | Windows | winrm, user | CIS 18.3, 18.10.57; 8.9, 8.20 |
+
+Os 11 plugins ainda não estão no catálogo assinado (`plugins/index.json`): aparecem como
+`community` até o mantenedor reassinar o catálogo.
 
 ## Níveis de confiança
 
