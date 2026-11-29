@@ -1,8 +1,11 @@
 """Packaging inputs that cannot be exercised without a build: they must at least stay valid."""
 
 import ast
+import sys
+import types
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "packaging").is_dir())
@@ -104,6 +107,15 @@ def test_macos_archive_keeps_symlinks_and_smoke_has_no_dead_echo() -> None:
     assert "BUNDLE(" not in SPEC.read_text(encoding="utf-8")
 
 
+def _stub_pyinstaller_hooks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The spec imports PyInstaller.utils.hooks; CI test jobs do not install PyInstaller."""
+    hooks = types.ModuleType("PyInstaller.utils.hooks")
+    hooks.collect_submodules = lambda name: [name]  # type: ignore[attr-defined]
+    for name in ("PyInstaller", "PyInstaller.utils"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "PyInstaller.utils.hooks", hooks)
+
+
 def _spec_datas() -> list[tuple[str, str]]:
     """Execute the spec with PyInstaller's injected names stubbed, returning its datas."""
     captured: dict[str, object] = {}
@@ -125,7 +137,8 @@ def _spec_datas() -> list[tuple[str, str]]:
     return datas
 
 
-def test_spec_does_not_bundle_the_plugin_test_suite() -> None:
+def test_spec_does_not_bundle_the_plugin_test_suite(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_pyinstaller_hooks(monkeypatch)
     datas = _spec_datas()
     plugin_dests = [dest for _src, dest in datas if dest.split("/")[0] == "plugins"]
     assert "plugins" in plugin_dests  # index.json / index.sig
