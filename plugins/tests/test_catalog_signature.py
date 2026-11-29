@@ -19,7 +19,19 @@ from audidash_core.catalog import (
 
 PLUGINS_DIR = Path(__file__).resolve().parent.parent
 
+# index.json is deliberately NOT regenerated here (that would invalidate index.sig and make every
+# bundled plugin "community"). Remove STALE once the maintainer has re-signed: strict=True turns
+# the XPASS into a failure, so the marker cannot outlive the stale catalog.
+STALE = pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "signature stale pending maintainer re-sign: index.json/index.sig still describe the "
+        "three original plugins, not the 11 wave-1 remote plugins"
+    ),
+)
 
+
+@STALE
 def test_index_json_lists_every_plugin_with_its_current_hashes() -> None:
     shipped = (PLUGINS_DIR / INDEX_NAME).read_bytes()
     assert shipped == build_index(PLUGINS_DIR), (
@@ -28,12 +40,6 @@ def test_index_json_lists_every_plugin_with_its_current_hashes() -> None:
     )
 
 
-# Remove this marker when the maintainer has re-signed: strict=True turns the XPASS into a failure,
-# so a stale marker cannot outlive the stale signature.
-@pytest.mark.xfail(
-    strict=True,
-    reason="signature stale pending maintainer re-sign: wave-1 plugins were added to index.json",
-)
 def test_index_signature_verifies_with_the_packaged_key() -> None:
     key = packaged_public_key()
     assert key is not None
