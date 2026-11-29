@@ -1,3 +1,6 @@
+import stat
+import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -13,17 +16,19 @@ from audidash_core.remote import (
     RemoteCredentialsMissing,
     RemoteRequest,
     WinrmInsecureRefused,
+    WinrmKerberosUnavailable,
 )
 from audidash_core.remote import winrm as winrm_module
 from audidash_core.remote.target import RemoteTarget
-from audidash_core.remote.winrm import PAYLOAD_PARAMETER, WinrmTransport
+from audidash_core.remote.winrm import PAYLOAD_PARAMETER, WinrmTransport, default_ca_bundle
+from cert_helper import make_ca_pem
 from pydantic import SecretStr
 from pypsrp.complex_objects import PSInvocationState
 from pypsrp.exceptions import AuthenticationError, WinRMTransportError
 from spnego.exceptions import SpnegoError
 
 PASSWORD = "W1nrm-Secret-pass"  # noqa: S105 - test fixture
-PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+PEM = make_ca_pem()
 SCRIPT = b"param([string]$PayloadJson)\r\nWrite-Output $PayloadJson\r\n"
 PAYLOAD = b'{"target": "10.0.0.5", "q": "\' ; $(x) \\""}'
 
@@ -42,6 +47,8 @@ class Session:
         self.closed = {"pool": 0, "wsman": 0}
         self.stopped = 0
         self.cert_file_text = ""
+        self.cert_dir_mode = 0
+        self.on_open: Callable[[], None] | None = None
 
 
 class FakeWSMan:
@@ -51,6 +58,7 @@ class FakeWSMan:
         cert = kwargs.get("cert_validation")
         if isinstance(cert, str):
             session.cert_file_text = Path(cert).read_text(encoding="utf-8")
+            session.cert_dir_mode = Path(cert).parent.stat().st_mode
 
     def close(self) -> None:
         self.session.closed["wsman"] += 1
@@ -61,6 +69,8 @@ class FakePool:
         self.session = wsman.session
 
     def open(self) -> None:
+        if self.session.on_open is not None:
+            self.session.on_open()
         if self.session.open_error is not None:
             raise self.session.open_error
 
@@ -106,6 +116,7 @@ def session(monkeypatch: pytest.MonkeyPatch) -> Session:
     monkeypatch.setattr(winrm_module, "WSMan", lambda **kw: FakeWSMan(current, **kw))
     monkeypatch.setattr(winrm_module, "RunspacePool", FakePool)
     monkeypatch.setattr(winrm_module, "PowerShell", FakePowerShell)
+    monkeypatch.setattr(winrm_module, "_kerberos_available", lambda: True)
     return current
 
 
@@ -151,7 +162,9 @@ def test_connection_is_https_negotiate_with_a_verified_certificate(session: Sess
     kwargs = session.wsman_kwargs
     assert kwargs["server"] == "win01.example.com"
     assert (kwargs["port"], kwargs["ssl"], kwargs["auth"]) == (5986, True, "negotiate")
-    assert kwargs["cert_validation"] is True
+    assert kwargs["cert_validation"] == default_ca_bundle()
+    assert Path(kwargs["cert_validation"]).is_file()
+    assert kwargs["no_proxy"] is True and kwargs["read_timeout"] == 10
     assert (kwargs["username"], kwargs["password"]) == ("DOM\\audit", PASSWORD)
     assert 1 <= kwargs["connection_timeout"] <= 30
 
@@ -314,3 +327,86 @@ def test_winrm_target_is_required_and_repr_hides_secrets() -> None:
     with pytest.raises(ValueError, match="winrm target"):
         WinrmTransport(RemoteTarget(host="h", user="u", connection="ssh"), {})
     assert PASSWORD not in repr(_transport())
+
+
+def test_environment_ca_overrides_and_proxies_are_ignored(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", "/evil/ca.pem")
+    monkeypatch.setenv("CURL_CA_BUNDLE", "/evil/ca.pem")
+    monkeypatch.setenv("HTTPS_PROXY", "http://evil.example:3128")
+
+    _run(_transport())
+
+    kwargs = session.wsman_kwargs
+    assert kwargs["cert_validation"] not in (True, False, "/evil/ca.pem")
+    assert kwargs["no_proxy"] is True
+
+
+def test_ca_directory_is_removed_even_when_writing_the_pem_fails(
+    session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(winrm_module, "write_private", _boom)
+
+    with pytest.raises(RemoteConnectError):
+        _run(_transport(target=_target(winrm_ca_pem=PEM)))
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def _boom(path: Path, data: bytes) -> None:
+    raise OSError("disk full")
+
+
+def test_pinned_pem_lives_in_a_private_directory(session: Session) -> None:
+    _run(_transport(target=_target(winrm_ca_pem=PEM)))
+
+    if sys.platform != "win32":
+        assert stat.S_IMODE(session.cert_dir_mode) == 0o700
+
+
+def test_kerberos_target_uses_kerberos_and_needs_gssapi(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _run(_transport({}, target=_target(winrm_auth="kerberos")))
+    assert session.wsman_kwargs["auth"] == "kerberos"
+
+    monkeypatch.setattr(winrm_module, "_kerberos_available", lambda: False)
+    with pytest.raises(WinrmKerberosUnavailable):
+        _transport({}, target=_target(winrm_auth="kerberos"))
+    _transport()  # negotiate does not care
+
+
+def test_cancel_right_after_opening_never_starts_the_script(session: Session) -> None:
+    cancel = threading.Event()
+    session.on_open = cancel.set
+
+    output = _run(_transport(), cancel=cancel)
+
+    assert output.cancelled and session.script == ""
+    assert session.closed == {"pool": 1, "wsman": 1}
+
+
+def test_stderr_flood_stops_the_pipeline_and_flags_truncation(session: Session) -> None:
+    flood = lambda ps: session.errors.extend(["E" * 100] * 3)  # noqa: E731
+    session.polls = [flood] * 50
+
+    output = _run(_transport(), max_stderr=50)
+
+    assert session.stopped == 1 and output.stderr_truncated and len(output.stderr) == 50
+    assert not output.timed_out and not output.cancelled
+
+
+def test_a_run_that_completed_is_not_marked_timed_out(session: Session) -> None:
+    def finish(shell: Any) -> None:
+        shell.output.append("{}")
+        shell.state = PSInvocationState.COMPLETED
+
+    session.polls = [finish]
+
+    # The pipeline finishes on its own in the very poll in which the deadline passes.
+    output = _run(_transport(), timeout_s=0.0)
+
+    assert output.exit_status == 0 and not output.timed_out and not output.cancelled
+    assert session.stopped == 0
