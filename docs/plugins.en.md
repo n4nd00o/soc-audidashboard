@@ -29,7 +29,7 @@ Every file the plugin needs must be listed in `files` with its sha256 hash. The 
 | `license` | string | non-empty (e.g. `Apache-2.0`) |
 | `description` | string | non-empty |
 | `runtime` | enum | `python`, `powershell` or `bash` |
-| `execution` | enum | `local` or `remote`. **Remote execution arrives in a later release; for now use `local`.** |
+| `execution` | enum | `local` or `remote`. See the "Remote plugins" section. |
 | `entrypoint` | string | relative POSIX path (no `..`, no drive, no `\`), must be listed in `files` |
 | `files` | map | relative path -> sha256 hex (64 lowercase chars) |
 | `targets` | list | at least one of `linux`, `windows`, `aws`, `azure`, `gcp`, `m365`, `network`, `web`, `local` |
@@ -176,6 +176,16 @@ printf '{"findings":[{"id":"DEMO-SH-1","title":"Example finding","severity":"inf
 ```
 
 Be careful when interpolating input into JSON by hand; prefer a tool that escapes (`jq`, `python3`).
+
+## Remote plugins (`execution: remote`)
+
+The script **runs on the target**, sent over the session's stdin, and is never written to disk. Accepted combinations: `connection: ssh` with `runtime: bash`, or `connection: winrm` with `runtime: powershell`. Quick reference (the full documentation comes in Phase E):
+
+- **Bash (SSH):** the runner executes `[sudo -n ]bash --noprofile --norc -c '<fixed prelude>'`. Stdin is one line with the base64 payload, followed by the script. Inside the script the payload is in `$AUDIDASH_PAYLOAD_B64` (decode it with `printf %s "$AUDIDASH_PAYLOAD_B64" | base64 -d`). Write **one** JSON document to stdout and exit with status 0. The script must not contain CR or NUL bytes.
+- **PowerShell (WinRM):** the script starts with `param([string]$PayloadJson)` (the JSON arrives as an argument, never concatenated into the script text) and writes its JSON with `Write-Output`.
+- **`privilege: user|root`** (default `user`): `root` is valid for SSH only and uses `sudo -n`, so it needs `NOPASSWD`. The sudo password is never sent or stored. Without privilege, degrade to an `info` finding "verificação parcial (sem privilégio)" instead of failing.
+- **`credentials`:** names of stored credentials the plugin may receive in its payload (default empty). The login secrets (`ssh_password`, `ssh_key`, `ssh_key_passphrase`, `winrm_password`) never reach a plugin.
+- Only read the target's state, never change it. The `linux-*` and `windows-*` plugins in `plugins/` are complete examples, tested on recorded outputs in `plugins/tests/fixtures/`.
 
 ## Trust tiers
 
