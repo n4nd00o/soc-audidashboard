@@ -1,14 +1,17 @@
 """The app's own SSH known_hosts (trust on first use), separate from the user's ``~/.ssh``.
 
-One line per host, OpenSSH style: ``<hostspec> <key-type> <base64-key> SHA256:<fingerprint>``
-where the hostspec is ``host`` for port 22 and ``[host]:port`` otherwise. The trailing
-fingerprint (base64 SHA-256, no padding, as ``ssh-keygen -l`` prints it) is a comment to
+One line per host and key type, OpenSSH style:
+``<hostspec> <key-type> <base64-key> SHA256:<fingerprint>`` where the hostspec is ``host`` for
+port 22 and ``[host]:port`` otherwise. Hosts are canonical: lowercase, no trailing dot, IPv6 in
+compressed form. Fields are whitespace separated (tabs, CRLF and trailing blanks are fine).
+The trailing fingerprint (base64 SHA-256, no padding, as ``ssh-keygen -l`` prints it) is a comment to
 OpenSSH and a tamper check for us. Keys are handled as ``(key_type, key_bytes)``: no SSH
 library is needed here. The file is rewritten atomically and owner-only.
 """
 
 import base64
 import hashlib
+import ipaddress
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,7 +19,7 @@ from pathlib import Path
 from audidash_core.client.config import default_config_dir, ensure_private_dir, write_private
 
 DEFAULT_SSH_PORT = 22
-_HOST = re.compile(r"^[A-Za-z0-9._:-]{1,253}$")
+_HOSTNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,252}$")
 _KEY_TYPE = re.compile(r"^[A-Za-z0-9@._-]{1,64}$")
 _FINGERPRINT_PREFIX = "SHA256:"
 
@@ -68,16 +71,42 @@ class HostKeyEntry:
 _Entries = list[HostKeyEntry]  # alias: ``list`` is shadowed inside HostKeyStore
 
 
+def _sort_key(entry: "HostKeyEntry") -> tuple[str, int, str]:
+    return (entry.host, entry.port, entry.key.key_type)
+
+
+def _dedupe(entries: _Entries) -> _Entries:
+    """Drop exact duplicates; two different keys for one host and type are a damaged file."""
+    unique: dict[tuple[str, int, str], HostKeyEntry] = {}
+    for entry in entries:
+        slot = (entry.host, entry.port, entry.key.key_type)
+        if slot in unique and unique[slot].key != entry.key:
+            raise HostKeyStoreError("known_hosts holds conflicting keys for one host")
+        unique[slot] = entry
+    return sorted(unique.values(), key=_sort_key)
+
+
 def default_known_hosts_path() -> Path:
     return default_config_dir() / "known_hosts"
 
 
+def _canonical_host(host: str) -> str:
+    name = host.lower().removesuffix(".")
+    if ":" in name:
+        try:
+            return ipaddress.IPv6Address(name).compressed if "%" not in name else ""
+        except ValueError:
+            return ""
+    return name if _HOSTNAME.fullmatch(name) else ""
+
+
 def _normalize(host: str, port: int) -> tuple[str, int]:
-    if not _HOST.fullmatch(host):
+    canonical = _canonical_host(host)
+    if not canonical:
         raise ValueError("invalid host")
     if isinstance(port, bool) or not 1 <= port <= 65535:
         raise ValueError("invalid port")
-    return host.lower(), port
+    return canonical, port
 
 
 def _check_key(key: HostKey) -> None:
@@ -108,7 +137,7 @@ def _format_line(entry: HostKeyEntry) -> str:
 
 def _parse_line(line: str) -> HostKeyEntry:
     try:
-        spec, key_type, blob, comment = line.split(" ")
+        spec, key_type, blob, comment = line.split()
         host, port = _parse_hostspec(spec)
         key = HostKey(key_type, base64.b64decode(blob.encode("ascii"), validate=True))
         _check_key(key)
@@ -120,30 +149,32 @@ def _parse_line(line: str) -> HostKeyEntry:
 
 
 class HostKeyStore:
-    """Trusted host keys kept in one private file."""
+    """Trusted host keys kept in one private file: one key per host, port and key type."""
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = path if path is not None else default_known_hosts_path()
 
     def list(self) -> _Entries:
-        """Every trusted entry, sorted by host then port."""
+        """Every trusted entry, sorted by host, port and key type."""
         try:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return []
         except (OSError, UnicodeDecodeError) as exc:
             raise HostKeyStoreError("known_hosts cannot be read") from exc
-        entries = [
-            _parse_line(line)
+        parsed = [
+            _parse_line(line.strip())
             for line in text.splitlines()
-            if line.strip() and not line.startswith("#")
+            if line.strip() and not line.strip().startswith("#")
         ]
-        return sorted(entries, key=lambda e: (e.host, e.port))
+        return _dedupe(parsed)
 
     def verify(self, host: str, port: int, key: HostKey) -> None:
-        """Return when ``key`` is the trusted key of the host, else raise.
+        """Return when ``key`` is a trusted key of the host, else raise.
 
-        Raises HostKeyUnknown (never seen) or HostKeyMismatch (known host, different key).
+        Raises HostKeyUnknown (host never seen) or HostKeyMismatch (known host, and this key
+        type is stored with another key, or this type is not stored at all: the first contact
+        decided which key types the host may present).
         """
         host, port = _normalize(host, port)
         known = [e for e in self.list() if (e.host, e.port) == (host, port)]
@@ -151,17 +182,23 @@ class HostKeyStore:
             raise HostKeyUnknown(host, port, key.fingerprint)
         if any(e.key == key for e in known):
             return
-        raise HostKeyMismatch(host, port, key.fingerprint, known[0].key.fingerprint)
+        same_type = [e for e in known if e.key.key_type == key.key_type]
+        expected = (same_type or known)[0].key.fingerprint
+        raise HostKeyMismatch(host, port, key.fingerprint, expected)
 
     def add(self, host: str, port: int, key: HostKey) -> None:
-        """Trust ``key`` for the host, replacing any previous key (an explicit user decision)."""
+        """Trust ``key`` for the host, replacing only the stored key of the same type."""
         host, port = _normalize(host, port)
         _check_key(key)
-        kept = [e for e in self.list() if (e.host, e.port) != (host, port)]
+        kept = [
+            e
+            for e in self.list()
+            if not ((e.host, e.port) == (host, port) and e.key.key_type == key.key_type)
+        ]
         self._save([*kept, HostKeyEntry(host, port, key)])
 
     def forget(self, host: str, port: int) -> bool:
-        """Drop the host; False when it was not trusted."""
+        """Drop every key of the host; False when it was not trusted."""
         host, port = _normalize(host, port)
         entries = self.list()
         kept = [e for e in entries if (e.host, e.port) != (host, port)]
@@ -170,8 +207,15 @@ class HostKeyStore:
         self._save(kept)
         return True
 
+    def reset(self) -> None:
+        """Delete the whole file (recovery from a damaged one); every host becomes unknown."""
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise HostKeyStoreError("known_hosts cannot be removed") from exc
+
     def _save(self, entries: _Entries) -> None:
-        ordered = sorted(entries, key=lambda e: (e.host, e.port))
+        ordered = sorted(entries, key=_sort_key)
         body = "".join(_format_line(e) + "\n" for e in ordered)
         ensure_private_dir(self.path.parent)
         write_private(self.path, body.encode("utf-8"))
