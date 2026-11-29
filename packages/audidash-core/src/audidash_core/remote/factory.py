@@ -25,14 +25,18 @@ def make_transport_factory(
     target: RemoteTarget,
     asset_id: str,
     store: HostKeyStore,
-    credentials_getter: CredentialsGetter = credentials.get_credentials,
+    credentials_getter: CredentialsGetter | None = None,
 ) -> Callable[[RunInput], RemoteTransport]:
-    """A ``RemoteTransportFactory`` for ``target`` (SSH or WinRM), logging in as its user."""
+    """A ``RemoteTransportFactory`` for ``target`` (SSH or WinRM), logging in as its user.
 
-    def factory(run_input: RunInput) -> RemoteTransport:
+    ``credentials_getter`` defaults to ``credentials.get_credentials``, resolved on each call.
+    """
+
+    def factory(_run_input: RunInput) -> RemoteTransport:
+        getter = credentials_getter or credentials.get_credentials  # looked up at call time
         try:
-            stored = credentials_getter(asset_id)
-        except (credentials.CredentialsBackendUnavailable, ValueError):
+            stored = getter(asset_id)
+        except Exception:  # noqa: BLE001 - any keyring/backend failure; its text may hold secrets
             raise RemoteCredentialsMissing("the credentials of the asset cannot be read") from None
         login = {name: value for name, value in stored.items() if name in TRANSPORT_SECRET_NAMES}
         if target.connection == "ssh":
