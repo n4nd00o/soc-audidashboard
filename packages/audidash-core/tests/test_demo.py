@@ -146,7 +146,7 @@ def _stub_run_local(
             manifest_sha256="0" * 64,
         )
 
-    monkeypatch.setattr("audidash_core.cli.run_local", _fake)
+    monkeypatch.setattr("audidash_core.cli_run.run_local", _fake)
 
 
 def test_demo_official_plugins_need_no_community_override(

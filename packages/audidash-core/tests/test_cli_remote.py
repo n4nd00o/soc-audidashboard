@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 import keyring
 import pytest
-from audidash_core import cli, cli_remote, cli_server
+from audidash_core import cli_remote, cli_run, cli_server
 from audidash_core.cli import main
 from audidash_core.client import config as client_config
 from audidash_core.client import remote
@@ -395,7 +395,7 @@ def _install(
     monkeypatch.setattr(remote, "run_remote_for_asset", fake.run)
     monkeypatch.setattr(remote, "trust_host_key", fake.trust)
     if community_ok:  # the community-plugin review is covered by test_cli; skip its prompt here
-        monkeypatch.setattr(cli, "_confirm", lambda *args, **kwargs: True)
+        monkeypatch.setattr(cli_run, "confirm_plugin", lambda *args, **kwargs: True)
 
 
 def _plugins(tmp_path: Path, **overrides: Any) -> list[str]:

@@ -489,7 +489,7 @@ def test_main_keyboard_interrupt_is_one_line_exit_130(
     def _boom(*_a: Any, **_k: Any) -> Any:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr("audidash_core.cli.run_local", _boom)
+    monkeypatch.setattr("audidash_core.cli_run.run_local", _boom)
     code, _, err = _run(
         [
             "run",

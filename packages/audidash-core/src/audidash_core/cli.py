@@ -3,153 +3,51 @@
 import argparse
 import sys
 from pathlib import Path
-from typing import TextIO
 
 import yaml
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from audidash_core import cli_remote, cli_remote_run, cli_server, demo
-from audidash_core.catalog import (
-    CatalogEntry,
-    Trust,
-    load_catalog,
-    load_public_key,
-    packaged_public_key,
+from audidash_core import cli_server, demo
+from audidash_core.catalog import Trust
+from audidash_core.cli_common import (
+    DEFAULT_PLUGINS_DIR,
+    EXIT_FAILED,
+    EXIT_INTERRUPTED,
+    EXIT_OK,
+    EXIT_USAGE,
+    UsageError,
+    catalog,
+    err,
+    find,
+    out,
+    plugins_dir,
 )
 from audidash_core.cli_format import (
     TROJAN_SOURCE_WARNING,
-    clean,
-    clean_line,
-    findings_table,
     has_invisible_chars,
     read_sources,
     render_source,
     summary,
     table,
 )
-from audidash_core.findings import FindingStatus
-from audidash_core.interpreter import python_for_plugins
+from audidash_core.cli_parser import build_parser
+from audidash_core.cli_run import cmd_run
 from audidash_core.manifest import (
-    Execution,
     IntegrityError,
     ManifestError,
-    PluginManifest,
-    TargetType,
     compute_hashes,
     load_manifest,
-    matches_hashes,
     verify_integrity,
-)
-from audidash_core.messages import reason_label
-from audidash_core.params import ParameterError, convert_params
-from audidash_core.runner import RunInput, RunResult, RunStatus, run_local
-from audidash_core.scoring import Criticality, ScoredFinding, asset_score, band
-
-EXIT_OK = 0
-EXIT_FAILED = 1
-EXIT_USAGE = 2
-EXIT_INTERRUPTED = 130
-
-DEFAULT_PLUGINS_DIR = "plugins"
-ETHICAL_NOTICE = (
-    "NOTICE: use audidash only on infrastructure you are authorized to audit. "
-    "Unauthorized scanning may be illegal."
 )
 
 _HASH_SKIP_NAMES = {"plugin.yaml", "README.md"}
 _HASH_SKIP_DIRS = {"tests", "__pycache__"}
 
-
-class UsageError(Exception):
-    """Invalid command-line input (exit code 2)."""
+__all__ = ["DEFAULT_PLUGINS_DIR", "EXIT_FAILED", "EXIT_OK", "EXIT_USAGE", "UsageError", "main"]
 
 
-def _err(message: str) -> None:
-    """Print one sanitized line to stderr (messages may embed plugin-controlled text)."""
-    print(clean_line(message), file=sys.stderr)
-
-
-def _out(message: str) -> None:
-    """Print one sanitized line to stdout."""
-    print(clean_line(message))
-
-
-# ---------------------------------------------------------------- catalog helpers
-
-
-def _plugins_dir(args: argparse.Namespace) -> Path:
-    return Path(args.plugins_dir) if args.plugins_dir else Path(DEFAULT_PLUGINS_DIR)
-
-
-def _packaged_key() -> Ed25519PublicKey | None:
-    """The maintainer's catalog key shipped inside the package, if any.
-
-    The trust root never comes from the (untrusted) plugins directory.
-    """
-    try:
-        return packaged_public_key()
-    except (ValueError, OSError) as exc:
-        _err(f"warning: ignoring malformed packaged public key: {exc}")
-        return None
-
-
-def _load_key(args: argparse.Namespace) -> Ed25519PublicKey | None:
-    """Explicit --public-key override, else the packaged key; None means all community."""
-    if not args.public_key:
-        return _packaged_key()
-    path = Path(args.public_key)
-    _err(f"notice: using custom trust root {path}")
-    if not path.exists():
-        _err(f"warning: public key {path} not found; treating all plugins as community")
-        return None
-    try:
-        return load_public_key(path)
-    except (ValueError, OSError) as exc:
-        _err(f"warning: ignoring malformed public key {path}: {exc}")
-        return None
-
-
-def _catalog(
-    args: argparse.Namespace, verified: frozenset[str] = frozenset()
-) -> list[CatalogEntry]:
-    plugins_dir = _plugins_dir(args)
-    return load_catalog(plugins_dir, _load_key(args), verified)
-
-
-def _find(
-    args: argparse.Namespace, plugin_id: str, verified: frozenset[str] = frozenset()
-) -> CatalogEntry:
-    matches = [e for e in _catalog(args, verified) if e.manifest.id == plugin_id]
-    if len(matches) > 1:
-        dirs = ", ".join(str(e.path) for e in matches)
-        raise UsageError(f"ambiguous plugin id {plugin_id!r}: found in {dirs}")
-    if not matches:
-        raise UsageError(f"unknown plugin {plugin_id!r} in {_plugins_dir(args)}")
-    return matches[0]
-
-
-# ---------------------------------------------------------------- parameters
-
-
-def _parse_params(manifest: PluginManifest, raw: list[str]) -> dict[str, object]:
-    params: dict[str, object] = {}
-    for item in raw:
-        name, sep, value = item.partition("=")
-        if not sep:
-            raise UsageError(f"invalid --param {item!r}: expected k=v")
-        try:
-            params.update(convert_params(manifest, {name: value}))
-        except ParameterError as exc:
-            raise UsageError(str(exc)) from exc
-    return params
-
-
-# ---------------------------------------------------------------- commands
-
-
-def _cmd_list(args: argparse.Namespace) -> int:
+def cmd_list(args: argparse.Namespace) -> int:
     verified = cli_server.sync_verified() if args.sync_verified else frozenset()
-    entries = _catalog(args, verified)
+    entries = catalog(args, verified)
     rows = [
         [
             e.manifest.id,
@@ -164,12 +62,12 @@ def _cmd_list(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _cmd_show(args: argparse.Namespace) -> int:
-    entry = _find(args, args.id)
+def cmd_show(args: argparse.Namespace) -> int:
+    entry = find(args, args.id)
     try:
         files = read_sources(entry)
     except OSError as exc:
-        _err(f"error: cannot read source of {entry.manifest.id}: {exc}")
+        err(f"error: cannot read source of {entry.manifest.id}: {exc}")
         return EXIT_FAILED
     print(summary(entry))
     print()
@@ -195,14 +93,14 @@ def _hash_targets(plugin_dir: Path) -> list[str]:
     return found
 
 
-def _cmd_hash(args: argparse.Namespace) -> int:
+def cmd_hash(args: argparse.Namespace) -> int:
     plugin_dir = Path(args.dir)
     if not plugin_dir.is_dir():
         raise UsageError(f"{plugin_dir} is not a directory")
     try:
         hashes = compute_hashes(plugin_dir, sorted(_hash_targets(plugin_dir)))
     except (ManifestError, OSError) as exc:
-        _err(f"error: {exc}")
+        err(f"error: {exc}")
         return EXIT_FAILED
     print(yaml.safe_dump({"files": hashes}, default_flow_style=False, sort_keys=True), end="")
     return EXIT_OK
@@ -217,7 +115,7 @@ def _validate_one(plugin_dir: Path) -> str | None:
     return None
 
 
-def _cmd_validate(args: argparse.Namespace) -> int:
+def cmd_validate(args: argparse.Namespace) -> int:
     root = Path(args.dir) if args.dir else Path(DEFAULT_PLUGINS_DIR)
     if not root.is_dir():
         raise UsageError(f"{root} is not a directory")
@@ -229,135 +127,23 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     for plugin_dir in candidates:
         problem = _validate_one(plugin_dir)
         if problem is None:
-            _out(f"ok      {plugin_dir.name}")
+            out(f"ok      {plugin_dir.name}")
         else:
             failures += 1
-            _err(f"FAILED  {plugin_dir.name}: {problem}")
+            err(f"FAILED  {plugin_dir.name}: {problem}")
     if not candidates:
-        _err(f"error: no plugins found in {root}")
+        err(f"error: no plugins found in {root}")
         return EXIT_FAILED
     return EXIT_FAILED if failures else EXIT_OK
 
 
-def _confirm(entry: CatalogEntry, files: dict[str, bytes], assume_yes: bool, info: TextIO) -> bool:
-    """Trust-tier gate; True when the run may proceed.
-
-    The manifest summary (permissions, connection, parameters) is shown for every tier;
-    community plugins also show the full source of ``files`` and need confirmation.
-    """
-    print(summary(entry), file=info)
-    print(file=info)
-    if entry.trust is not Trust.community:
-        _err(f"Trust: {entry.trust.value} plugin {entry.manifest.id}")
-        return True
-    print(f"Trust: community plugin {entry.manifest.id} (unreviewed). Source:\n", file=info)
-    print(render_source(files), file=info)
-    if has_invisible_chars(files):
-        print(f"\n{TROJAN_SOURCE_WARNING}", file=info)
-    if assume_yes:
-        return True
-    if not sys.stdin.isatty():
-        _err("error: confirmation needed but stdin is not interactive; pass --yes to proceed")
-        return False
-    info.write("\nRun this community plugin? [y/N] ")
-    info.flush()
-    try:
-        return sys.stdin.readline().strip().lower() in {"y", "yes"}
-    except (EOFError, KeyboardInterrupt):
-        return False
-
-
-def _report(result: RunResult, criticality: Criticality) -> None:
-    _out(f"Plugin: {result.plugin_id} {result.plugin_version}  Target: {result.target}")
-    _out(
-        f"Status: {result.status.value}"
-        + (f" ({reason_label(result.reason)})" if result.reason else "")
-    )
-    for warning in result.warnings:
-        _out(f"Warning: {warning}")
-    if result.findings:
-        print()
-        print(findings_table(result.findings))
-    if result.stderr_tail and result.status is not RunStatus.ok:
-        print(f"\nstderr:\n{clean(result.stderr_tail)}")
-    if result.status is RunStatus.ok:
-        scored = [
-            ScoredFinding(f.severity, f.category, FindingStatus.open) for f in result.findings
-        ]
-        score = asset_score(scored, criticality)
-        print(f"\nAsset score: {score:.1f} ({band(score).value})")
-
-
-def _cmd_run(args: argparse.Namespace) -> int:
-    entry = _find(args, args.id, cli_server.cached_verified())
-    manifest = entry.manifest
-    target_type = TargetType(args.target_type) if args.target_type else manifest.targets[0]
-    if target_type not in manifest.targets:
-        allowed = ", ".join(t.value for t in manifest.targets)
-        raise UsageError(f"plugin {manifest.id} supports target types: {allowed}")
-    params = _parse_params(manifest, args.param)
-    is_remote = manifest.execution is Execution.remote
-    if not is_remote and not args.target:
-        raise UsageError("--target is required for a local plugin")
-    # Validates --upload/--asset before anything runs (a remote plugin always needs its asset).
-    plan = cli_server.prepare_upload(args, remote=is_remote)
-    info = sys.stderr if args.json else sys.stdout
-    _err(ETHICAL_NOTICE)
-    files: dict[str, bytes] = {}
-    if entry.trust is Trust.community:
-        try:
-            files = read_sources(entry)
-        except OSError as exc:
-            _err(f"error: cannot read source of {manifest.id}; plugin was not run: {exc}")
-            return EXIT_FAILED
-        if not matches_hashes(manifest, files):
-            # Only bytes matching the pinned hashes may be shown as the plugin's source.
-            _err(f"error: {manifest.id} files do not match plugin.yaml; plugin was not run")
-            return EXIT_FAILED
-    if not _confirm(entry, files, args.yes, info):
-        _err("aborted: plugin was not run")
-        return EXIT_USAGE
-    if not cli_remote_run.confirm_root(manifest, args.yes):
-        _err("aborted: plugin was not run")
-        return EXIT_USAGE
-    run_input = RunInput(
-        target=plan.target if plan else args.target,
-        target_type=target_type,
-        parameters=params,
-        credentials={},
-    )
-    # Pin what was reviewed: the runner blocks if plugin.yaml or any hashed file changed since.
-    if plan and is_remote:
-        result = cli_remote_run.run_remote_plugin(entry, run_input, plan, assume_yes=args.yes)
-    else:
-        result = run_local(
-            entry.path,
-            run_input,
-            expected_manifest=manifest,
-            expected_manifest_sha256=entry.manifest_sha256,
-            python=python_for_plugins(),
-        )
-    result = result.model_copy(update={"trust": entry.trust.value})
-    if args.json:
-        print(result.model_dump_json())
-    else:
-        _report(result, Criticality(args.criticality))
-    if result.status is not RunStatus.ok:
-        if plan and plan.upload:
-            _err("not uploaded: the run did not finish ok")
-        return EXIT_FAILED
-    if plan and plan.upload and cli_server.upload_result(plan, result, json_mode=args.json):
-        return EXIT_FAILED
-    return EXIT_OK
-
-
-def _cmd_demo(args: argparse.Namespace) -> int:
+def cmd_demo(args: argparse.Namespace) -> int:
     """Run the three lab audits against the compose demo stack and upload them."""
-    entries = {e.manifest.id: e for e in _catalog(args, cli_server.cached_verified())}
+    entries = {e.manifest.id: e for e in catalog(args, cli_server.cached_verified())}
     missing = [r.plugin_id for r in demo.LAB_RUNS if r.plugin_id not in entries]
     if missing:
-        raise UsageError(f"demo plugins not found in {_plugins_dir(args)}: {', '.join(missing)}")
-    plugins_args = ["--plugins-dir", str(_plugins_dir(args))]
+        raise UsageError(f"demo plugins not found in {plugins_dir(args)}: {', '.join(missing)}")
+    plugins_args = ["--plugins-dir", str(plugins_dir(args))]
     if args.public_key:
         plugins_args += ["--public-key", args.public_key]
     community = frozenset(i for i, e in entries.items() if e.trust is Trust.community)
@@ -368,82 +154,21 @@ def _cmd_demo(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------- parser
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument(
-        "--plugins-dir", help=f"plugins directory (default ./{DEFAULT_PLUGINS_DIR})"
-    )
-    common.add_argument(
-        "--public-key", help="override the packaged catalog public key (custom trust root)"
-    )
-    parser = argparse.ArgumentParser(
-        prog="audidash", description="SOC AudiDashboard plugin command line (student project)."
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    plugins = sub.add_parser("plugins", help="list, inspect, hash and validate plugins")
-    psub = plugins.add_subparsers(dest="plugins_command", required=True)
-    p_list = psub.add_parser("list", parents=[common], help="list available plugins")
-    p_list.add_argument(
-        "--sync-verified",
-        action="store_true",
-        help="fetch the server's verified-plugin allowlist (needs enrol + login); a plugin whose "
-        "plugin.yaml hash is listed and whose files are intact shows as 'verified'. The list is "
-        "cached in the config dir (verified.json) and `run` uses that cache when present",
-    )
-    p_list.set_defaults(func=_cmd_list)
-    p_show = psub.add_parser("show", parents=[common], help="show a plugin and its full source")
-    p_show.add_argument("id")
-    p_show.set_defaults(func=_cmd_show)
-    p_hash = psub.add_parser("hash", help="print the files: YAML block for a plugin directory")
-    p_hash.add_argument("dir")
-    p_hash.set_defaults(func=_cmd_hash)
-    p_val = psub.add_parser("validate", help="check every manifest and its file hashes")
-    p_val.add_argument("dir", nargs="?")
-    p_val.set_defaults(func=_cmd_validate)
-
-    run = sub.add_parser(
-        "run",
-        parents=[common],
-        help="run a plugin: local with --target, or remote on a server asset with --asset",
-    )
-    run.add_argument("id")
-    run.add_argument("--target", help="required for local plugins; remote ones use --asset")
-    run.add_argument(
-        "--target-type",
-        choices=[t.value for t in TargetType],
-        help="default: the plugin's first supported target type",
-    )
-    run.add_argument("--param", action="append", default=[], metavar="K=V")
-    run.add_argument("--criticality", choices=[c.value for c in Criticality], default="medium")
-    run.add_argument("--json", action="store_true", help="print the RunResult JSON only")
-    run.add_argument(
-        "--yes",
-        action="store_true",
-        help="consent without prompting: community-plugin review and running as root (sudo -n) "
-        "on a remote target; it never trusts an unknown SSH host key",
-    )
-    cli_server.add_upload_args(run)
-    run.set_defaults(func=_cmd_run)
-    cli_server.register(sub)
-    cli_remote.register(sub)
-    demo_cmd = sub.add_parser(
-        "demo",
-        parents=[common],
-        help="audit the bundled lab targets (docker compose demo) and upload the results",
-        description="Needs a prior `audidash enroll` + `audidash login`. Creates the assets "
-        "lab-web, lab-tls and lab-redis if missing, runs three bundled plugins against the lab "
-        "targets published on 127.0.0.1 by deploy/docker-compose.yml, and uploads each run.",
-    )
-    demo_cmd.set_defaults(func=_cmd_demo)
-    return parser
+HANDLERS = {
+    "list": cmd_list,
+    "show": cmd_show,
+    "hash": cmd_hash,
+    "validate": cmd_validate,
+    "run": cmd_run,
+    "demo": cmd_demo,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
-    parser = _build_parser()
+    parser = build_parser(HANDLERS)
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -451,14 +176,18 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.func(args))
     except UsageError as exc:
-        _err(f"error: {exc}")
+        err(f"error: {exc}")
         return EXIT_USAGE
     except cli_server.ServerCliError as exc:
-        _err(f"error: {exc}")
+        err(f"error: {exc}")
         return EXIT_USAGE if exc.usage else EXIT_FAILED
     except KeyboardInterrupt:
-        _err("interrupted")
+        err("interrupted")
         return EXIT_INTERRUPTED
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())
 
 
 if __name__ == "__main__":  # pragma: no cover
