@@ -16,3 +16,22 @@ def settings(tmp_path: Path) -> Iterator[QSettings]:
     store = QSettings(str(tmp_path / "desktop.ini"), QSettings.Format.IniFormat)
     yield store
     store.sync()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_user_files(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    """Never touch the developer's real config dir (known_hosts, remote_targets.json) or keyring."""
+    import keyring
+    from audidash_core.testing import InMemoryKeyring
+
+    config = tmp_path_factory.mktemp("user-config")
+    monkeypatch.setattr(
+        "audidash_core.client.config.user_config_dir", lambda *_a, **_k: str(config)
+    )
+    memory = InMemoryKeyring()
+    previous = keyring.get_keyring()
+    keyring.set_keyring(memory)
+    yield
+    keyring.set_keyring(previous)

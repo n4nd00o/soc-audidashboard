@@ -306,7 +306,7 @@ def test_tampered_file_after_review_is_blocked(
     dialog = confirm(qtbot, page)
     (plugin / "run.py").write_text(_PRELUDE + "emit()\n# swapped\n", encoding="utf-8")
     # Bypass the pre-launch re-check to prove the runner pin is the backstop (TOCTOU window).
-    monkeypatch.setattr("audidash_desktop.pages.run.integrity_ok", lambda *_: True)
+    monkeypatch.setattr("audidash_desktop.pages.run_confirm.integrity_ok", lambda *_: True)
     result = run_to_end(qtbot, page, dialog)
     assert result.status is RunStatus.blocked
     assert result.reason is not None
@@ -872,7 +872,7 @@ def test_shutdown_keeps_reference_to_stuck_worker(
     isolated: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    import audidash_desktop.pages.run as run_mod
+    import audidash_desktop.pages.run_worker as run_mod
 
     make_plugin(tmp_path)
     page, _ = make_page(qtbot, settings, tmp_path, isolated)
@@ -887,10 +887,10 @@ def test_shutdown_keeps_reference_to_stuck_worker(
         page.shutdown()
     assert stuck.cancelled
     assert page.worker is as_worker
-    assert as_worker in run_mod._STUCK_WORKERS
+    assert as_worker in run_mod.STUCK_WORKERS
     assert page.stuck_workers() == [as_worker]  # handed to shutdown_workers on close
     assert "did not finish" in caplog.text
-    run_mod._STUCK_WORKERS.discard(as_worker)
+    run_mod.STUCK_WORKERS.discard(as_worker)
     page.worker = None
 
 
