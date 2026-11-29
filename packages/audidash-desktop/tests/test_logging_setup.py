@@ -166,3 +166,20 @@ def test_posix_branch_requests_private_modes(
         assert (LOG_FILENAME, 0o600) in calls
     finally:
         shutdown_logging()
+
+
+@pytest.mark.parametrize("name", ["pypsrp", "spnego", "requests", "urllib3", "paramiko"])
+def test_remote_libraries_never_log_below_warning(tmp_path: Path, name: str) -> None:
+    logger = logging.getLogger(name)
+    before = logger.level
+    logger.setLevel(logging.DEBUG)  # something (or a user setting) turned debugging on
+    try:
+        path = configure_logging(tmp_path)
+        assert path is not None
+        logger.debug("wire dump with SECRET-WIRE-VALUE")
+        logger.warning("kept")
+        assert logger.level >= logging.WARNING
+        assert "SECRET-WIRE-VALUE" not in read(path) and "kept" in read(path)
+    finally:
+        shutdown_logging()
+        logger.setLevel(before)
