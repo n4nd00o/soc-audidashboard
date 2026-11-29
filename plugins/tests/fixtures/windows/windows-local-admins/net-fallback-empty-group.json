@@ -1,0 +1,19 @@
+{
+  "data": {
+    "Members": null,
+    "NetLocalGroup": [
+      "Alias name     Administrators",
+      "",
+      "Members",
+      "",
+      "-------------------------------------------------------------------------------",
+      "The command completed successfully."
+    ],
+    "NetSids": []
+  },
+  "expect": {
+    "ids": [],
+    "severities": {},
+    "warnings": 0
+  }
+}

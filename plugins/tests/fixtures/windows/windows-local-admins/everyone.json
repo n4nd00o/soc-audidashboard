@@ -13,7 +13,9 @@
         "Class": "Group",
         "Source": "Local"
       }
-    ]
+    ],
+    "NetLocalGroup": null,
+    "NetSids": null
   },
   "expect": {
     "ids": [

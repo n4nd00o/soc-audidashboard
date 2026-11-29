@@ -85,13 +85,58 @@ $Refs = @(
     'ISO27002:2022 8.2'
 )
 $MaxAdministrators = 4
-# Everyone, Authenticated Users, BUILTIN\Users, ANONYMOUS LOGON, and the "Domain Users" RID.
+# Everyone, Authenticated Users, BUILTIN\Users, ANONYMOUS LOGON; plus "Domain Users" (RID 513) of a domain.
 $BroadSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-7')
+$DomainUsersSidPattern = '^S-1-5-21-\d+-\d+-\d+-513$'
 
+# Members of `net localgroup <group>`: the lines between the dashed separator and the final status
+# line. Both the labels and the status text are localized, so the parse never reads their wording.
+function ConvertFrom-NetLocalGroup {
+    param([string[]]$Lines)
+    $trimmed = @($Lines | ForEach-Object { ([string]$_).Trim() })
+    $separator = -1
+    $last = -1
+    for ($i = 0; $i -lt $trimmed.Count; $i++) {
+        if ($separator -lt 0 -and $trimmed[$i] -match '^-{5,}$') { $separator = $i }
+        if ($trimmed[$i] -ne '') { $last = $i }
+    }
+    if ($separator -lt 0 -or $last -le $separator) { throw 'Unexpected output of net localgroup.' }
+    $names = @()
+    for ($i = $separator + 1; $i -lt $last; $i++) {
+        if ($trimmed[$i] -ne '') { $names += $trimmed[$i] }
+    }
+    return $names
+}
+
+function Resolve-AccountSid {
+    param([string]$Name)
+    try {
+        $account = New-Object System.Security.Principal.NTAccount($Name)
+        return $account.Translate([System.Security.Principal.SecurityIdentifier]).Value
+    }
+    catch {
+        return ''
+    }
+}
+
+# Get-LocalGroupMember throws on Windows PowerShell 5.1 when a member is an orphaned SID; then the
+# members come from `net localgroup`, with the SIDs resolved here (orphans are printed as raw SIDs).
 function Get-LocalAdminData {
     $fixture = Get-FixtureData
     if ($null -ne $fixture) { return $fixture }
-    $members = @(Get-LocalGroupMember -SID 'S-1-5-32-544')
+    try {
+        $members = @(Get-LocalGroupMember -SID 'S-1-5-32-544')
+    }
+    catch {
+        $sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
+        $groupName = ($sid.Translate([System.Security.Principal.NTAccount]).Value -split '\\')[-1]
+        $lines = @(net localgroup $groupName 2>$null | ForEach-Object { [string]$_ })
+        $names = @(ConvertFrom-NetLocalGroup $lines)
+        $resolved = @($names | ForEach-Object {
+            [pscustomobject]@{ Name = [string]$_; Sid = (Resolve-AccountSid ([string]$_)) }
+        })
+        return [pscustomobject]@{ Members = $null; NetLocalGroup = $lines; NetSids = $resolved }
+    }
     [pscustomobject]@{
         Members = @($members | ForEach-Object {
             [pscustomobject]@{
@@ -101,14 +146,33 @@ function Get-LocalAdminData {
                 Source = [string]$_.PrincipalSource
             }
         })
+        NetLocalGroup = $null
+        NetSids = $null
     }
+}
+
+function Get-AdminMember {
+    param($Data)
+    if ($null -ne $Data.Members) { return @($Data.Members) }
+    $lookup = @{}
+    foreach ($entry in @($Data.NetSids)) {
+        if ($null -ne $entry) { $lookup[[string]$entry.Name] = [string]$entry.Sid }
+    }
+    $members = @()
+    foreach ($name in @(ConvertFrom-NetLocalGroup @($Data.NetLocalGroup))) {
+        $sid = ''
+        if ($name -match '^S-1-\d+(-\d+)+$') { $sid = $name }
+        elseif ($lookup.ContainsKey($name)) { $sid = $lookup[$name] }
+        $members += [pscustomobject]@{ Name = $name; Sid = $sid; Class = 'Unknown'; Source = 'net localgroup' }
+    }
+    return $members
 }
 
 function Test-LocalAdmins {
     param($Data)
-    $members = @($Data.Members)
+    $members = @(Get-AdminMember $Data)
     foreach ($member in $members) {
-        $broad = ($BroadSids -contains [string]$member.Sid) -or ([string]$member.Sid -match '-513$')
+        $broad = ($BroadSids -contains [string]$member.Sid) -or ([string]$member.Sid -match $DomainUsersSidPattern)
         if ($broad) {
             Add-Finding -Id 'WIN-ADM-BROAD-GROUP' -Severity 'high' -Title 'Grupo amplo é administrador local' `
                 -Evidence "Broad principal in Administrators: $($member.Name) ($($member.Sid))." `
@@ -122,8 +186,9 @@ function Test-LocalAdmins {
     }
     if ($members.Count -gt 0) {
         $names = ($members | ForEach-Object { [string]$_.Name }) -join ', '
+        $via = if ($null -eq $Data.Members) { ' (read with net localgroup: Get-LocalGroupMember failed)' } else { '' }
         Add-Finding -Id 'WIN-ADM-MEMBERS' -Severity 'info' -Category 'compliance' -Title 'Membros do grupo Administradores local' `
-            -Evidence "Members ($($members.Count)): $names" -Recommendation 'Revise periodicamente a lista de administradores.' -References $Refs
+            -Evidence "Members ($($members.Count)): $names$via" -Recommendation 'Revise periodicamente a lista de administradores.' -References $Refs
     }
 }
 
