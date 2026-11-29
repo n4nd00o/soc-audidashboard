@@ -127,7 +127,7 @@ def test_blocked_on_bad_manifest(tmp_path: Path) -> None:
 
 
 def test_remote_execution_rejected(tmp_path: Path) -> None:
-    plugin = make_plugin(tmp_path, "emit()\n", execution="remote")
+    plugin = make_plugin(tmp_path, "emit()\n", execution="remote", runtime="bash", connection="ssh")
     result = run_local(plugin, _input())
     assert result.status is RunStatus.blocked
     assert result.reason == "remote_not_supported"

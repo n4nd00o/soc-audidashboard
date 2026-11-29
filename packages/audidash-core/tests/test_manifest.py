@@ -214,3 +214,54 @@ def test_control_characters_in_paths_rejected(tmp_path: Path, bad: str) -> None:
     (plugin_dir / "plugin.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
     with pytest.raises(ManifestError):
         load_manifest(plugin_dir)
+
+
+def test_privilege_defaults_to_user(tmp_path: Path) -> None:
+    assert load_manifest(make_plugin(tmp_path)).privilege == "user"
+
+
+def test_privilege_root_accepted(tmp_path: Path) -> None:
+    manifest = load_manifest(make_plugin(tmp_path, privilege="root"))
+    assert manifest.privilege == "root"
+
+
+@pytest.mark.parametrize("value", ["admin", "", "ROOT", 0])
+def test_privilege_rejects_unknown_values(tmp_path: Path, value: object) -> None:
+    with pytest.raises(ManifestError, match="privilege"):
+        load_manifest(make_plugin(tmp_path, privilege=value))
+
+
+@pytest.mark.parametrize(("runtime", "connection"), [("bash", "ssh"), ("powershell", "winrm")])
+def test_remote_execution_accepts_matching_runtime_and_connection(
+    tmp_path: Path, runtime: str, connection: str
+) -> None:
+    manifest = load_manifest(
+        make_plugin(tmp_path, execution="remote", runtime=runtime, connection=connection)
+    )
+    assert manifest.execution.value == "remote"
+
+
+@pytest.mark.parametrize(
+    ("runtime", "connection"),
+    [
+        ("python", "ssh"),
+        ("bash", "winrm"),
+        ("powershell", "ssh"),
+        ("python", "winrm"),
+        ("bash", "local"),
+        ("bash", "network"),
+        ("bash", "cloud_api"),
+    ],
+)
+def test_remote_execution_rejects_mismatched_runtime_or_connection(
+    tmp_path: Path, runtime: str, connection: str
+) -> None:
+    with pytest.raises(ManifestError, match="remote"):
+        load_manifest(
+            make_plugin(tmp_path, execution="remote", runtime=runtime, connection=connection)
+        )
+
+
+def test_local_execution_is_not_constrained_by_remote_rules(tmp_path: Path) -> None:
+    manifest = load_manifest(make_plugin(tmp_path, runtime="bash", connection="local"))
+    assert manifest.runtime.value == "bash"
