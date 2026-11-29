@@ -5,8 +5,12 @@
     ]
   },
   "expect": {
-    "ids": [],
-    "severities": {},
+    "ids": [
+      "WIN-PWD-PARTIAL"
+    ],
+    "severities": {
+      "WIN-PWD-PARTIAL": "info"
+    },
     "warnings": 1
   }
 }
