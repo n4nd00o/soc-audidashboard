@@ -21,4 +21,6 @@ AUDIDASH_SSH_LAB=1 AUDIDASH_SSH_LAB_KEY="$KEYDIR/audit_key" uv run pytest -m ssh
 
 **Sudo caveat.** The hardened variant lets `audit` run `/usr/bin/bash --noprofile --norc -c *` as root without a password. That rule is **root-equivalent** (`bash -c` runs any command), not least privilege: it only restricts the command line to the one the remote protocol uses, which is what `privilege: root` plugins need. The `hardened` variant is therefore hardened against *findings of the plugins*, not against a malicious `audit` user.
 
+**Network trade-off.** The two targets sit on their own `lab-ssh` bridge (apart from the other lab services), which is **not** `internal: true`. Docker does not publish the ports of a container attached only to an internal network, so an internal network would make `127.0.0.1:2222` and `2223` unreachable from the host and from the CI `ssh-lab` job. The cost is that the containers can open outbound connections; they run nothing that needs it and are bound to loopback. To block egress without losing the published ports, a future change can try the `com.docker.network.bridge.enable_ip_masquerade: "false"` driver option on `lab-ssh`, after checking it in CI.
+
 The two services use the `lab` compose profile, so a plain `docker compose up` does not start them.
