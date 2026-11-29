@@ -231,7 +231,7 @@ pwsh -File plugins/tests/windows/run-fixtures.ps1
 - [x] `execution: remote` funciona por SSH (testado contra o lab) e por WinRM (testes unitários com simulação), com credenciais só no keyring e chave de host verificada.
 - [ ] 11 plugins novos (6 Linux, 5 Windows) assinados no catálogo, com referências CIS/ISO.
 - [x] CLI e desktop executam alvos remotos, com confirmação TOFU e cancelamento.
-- [ ] A validação passa, a cobertura é de pelo menos 85% e as revisões ECC não deixam CRITICAL nem HIGH.
+- [x] A validação passa, a cobertura é de pelo menos 85% e as revisões ECC não deixam CRITICAL nem HIGH. (Revisões security, python e code reviewer em cada fase, A a D; nenhum CRITICAL; os HIGH e MEDIUM foram corrigidos em ondas com TDD.)
 - [x] Docs PT+EN, SECURITY e CHANGELOG `0.4.0-alpha.1` atualizados.
 - [x] Os padrões existentes foram seguidos, sem reinventar.
 
