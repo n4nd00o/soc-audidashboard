@@ -15,10 +15,12 @@ OS credential stores' size limits (Windows Credential Manager: 2560 bytes) never
 ``look_for_keys`` is off and ``allow_agent`` is explicit: nothing is tried implicitly.
 """
 
+import stat
 import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 import paramiko
 from pydantic import SecretStr
@@ -35,6 +37,8 @@ from audidash_core.remote.hostkeys import HostKey, HostKeyStore
 from audidash_core.remote.target import RemoteTarget
 
 _KEY_CLASSES = (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey)
+_MAX_KEY_BYTES = 1024 * 1024
+_KEY_SNIFF_BYTES = 4096
 _POLL_S = 0.02
 _CHUNK = 65536
 _MAX_CONNECT_S = 30.0
@@ -114,18 +118,41 @@ def _secret(secrets: Mapping[str, SecretStr], name: str) -> str | None:
     return revealed or None
 
 
+def _read_key_file(path_text: str) -> Path:
+    """The key path when it is a regular, reasonably small file (never a FIFO or a device)."""
+    path = Path(path_text)
+    try:
+        info = path.stat()
+    except OSError:
+        raise RemoteCredentialsMissing("the ssh key file cannot be read") from None
+    if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_KEY_BYTES:
+        raise RemoteCredentialsMissing("the ssh key path is not a regular key file")
+    return path
+
+
+def _looks_like_private_key(path: Path) -> bool:
+    try:
+        with path.open("rb") as stream:
+            return b"PRIVATE KEY-----" in stream.read(_KEY_SNIFF_BYTES)
+    except OSError:
+        return False
+
+
 def _load_key(path_text: str, passphrase: str | None) -> paramiko.PKey:
     # Not PKey.from_path: paramiko 5.1 hands its str passphrase to cryptography, which wants bytes.
+    path = _read_key_file(path_text)
     for key_class in _KEY_CLASSES:
         try:
-            return key_class.from_private_key_file(path_text, passphrase)
+            return key_class.from_private_key_file(str(path), passphrase)
         except paramiko.PasswordRequiredException:
             raise RemoteCredentialsMissing("the ssh key needs a passphrase") from None
         except OSError:
             raise RemoteCredentialsMissing("the ssh key file cannot be read") from None
         except (paramiko.SSHException, ValueError):
             continue  # another key format, or a wrong passphrase: tried below
-    raise RemoteAuthError("the ssh key could not be loaded (passphrase or format)")
+    if passphrase is not None and _looks_like_private_key(path):
+        raise RemoteAuthError("the ssh key could not be decrypted (wrong passphrase?)")
+    raise RemoteCredentialsMissing("the ssh key file is not a supported private key")
 
 
 class SshTransport:
@@ -177,6 +204,9 @@ class SshTransport:
         client = paramiko.SSHClient()  # known_hosts files are deliberately not loaded
         try:
             self._connect(client, auth, deadline)
+            # connect itself blocks up to its timeout: callers run this in a worker thread.
+            if cancel_event is not None and cancel_event.is_set():
+                return RemoteOutput(b"", b"", None, cancelled=True)
             return _execute(
                 client, request, deadline, cancel_event, (max_stdout_bytes, max_stderr_bytes)
             )
@@ -217,18 +247,45 @@ def _send_stdin(channel: paramiko.Channel, data: bytes) -> None:
         pass  # the remote closed early (e.g. sudo refused); the exit status tells why
 
 
-def _pump(channel: paramiko.Channel, got: _Collected, caps: tuple[int, int]) -> None:
-    """Move everything that is ready into the capped buffers (stdout head, stderr tail)."""
-    while channel.recv_ready():
+def _pump(channel: paramiko.Channel, got: _Collected, caps: tuple[int, int]) -> bool:
+    """Move at most one chunk per stream into the capped buffers; True when anything moved.
+
+    Bounded on purpose: the caller's loop re-checks timeout and cancel between chunks.
+    """
+    progressed = False
+    if channel.recv_ready():
         data = channel.recv(_CHUNK)
         room = caps[0] - len(got.stdout)
         got.stdout += data[:room]
         got.stdout_truncated = got.stdout_truncated or len(data) > room
-    while channel.recv_stderr_ready():
+        progressed = True
+    if channel.recv_stderr_ready():
         got.stderr += channel.recv_stderr(_CHUNK)
         if len(got.stderr) > caps[1]:
             del got.stderr[: len(got.stderr) - caps[1]]
             got.stderr_truncated = True
+        progressed = True
+    return progressed
+
+
+def _watch(
+    channel: paramiko.Channel,
+    got: _Collected,
+    deadline: float,
+    cancel_event: threading.Event | None,
+    caps: tuple[int, int],
+) -> tuple[bool, bool]:
+    """Read until the remote is done; returns (cancelled, timed_out)."""
+    while True:
+        progressed = _pump(channel, got, caps)
+        cancelled = cancel_event is not None and cancel_event.is_set()
+        timed_out = time.monotonic() >= deadline and not channel.exit_status_ready()
+        if got.stdout_truncated or cancelled or timed_out:
+            return cancelled, timed_out and not cancelled
+        if not progressed:
+            if channel.exit_status_ready() or channel.closed:
+                return False, False
+            time.sleep(_POLL_S)
 
 
 def _execute(
@@ -249,28 +306,20 @@ def _execute(
     writer = threading.Thread(target=_send_stdin, args=(channel, request.stdin), daemon=True)
     writer.start()
     got = _Collected(bytearray(), bytearray())
-    cancelled = timed_out = False
     try:
-        while True:
-            _pump(channel, got, caps)
-            cancelled = cancel_event is not None and cancel_event.is_set()
-            timed_out = time.monotonic() >= deadline and not channel.exit_status_ready()
-            if got.stdout_truncated or cancelled or timed_out:
-                break
-            if channel.exit_status_ready() or channel.closed:
-                _pump(channel, got, caps)
-                break
-            time.sleep(_POLL_S)
-        done = channel.exit_status_ready() and not (cancelled or timed_out or got.stdout_truncated)
-        status = channel.recv_exit_status() if done else None
+        cancelled, timed_out = _watch(channel, got, deadline, cancel_event, caps)
+        stopped = cancelled or timed_out or got.stdout_truncated
+        status = None if stopped else channel.recv_exit_status()
+        if not stopped and status is not None and status < 0:  # closed: paramiko reports -1
+            raise RemoteConnectError("ssh session closed without an exit status")
     finally:
         channel.close()
     return RemoteOutput(
         bytes(got.stdout),
         bytes(got.stderr),
-        None if status is None or status < 0 else status,
+        status,
         stdout_truncated=got.stdout_truncated,
         stderr_truncated=got.stderr_truncated,
-        timed_out=timed_out and not cancelled,
+        timed_out=timed_out,
         cancelled=cancelled,
     )
