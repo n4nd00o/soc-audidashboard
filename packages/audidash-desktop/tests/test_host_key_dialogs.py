@@ -97,3 +97,13 @@ def test_changed_dialog_closes(qtbot: QtBot) -> None:
 
     with qtbot.waitSignal(dialog.finished, timeout=1000):
         _button(dialog, "Fechar").click()
+
+
+def test_dialogs_say_the_host_is_the_one_pinned_in_the_connection(qtbot: QtBot) -> None:
+    unknown = HostKeyDialog(_info())
+    changed = HostKeyChangedDialog(_info(expected=OLD))
+    qtbot.addWidget(unknown)
+    qtbot.addWidget(changed)
+
+    assert "fixado" in unknown.fingerprint_label.text()
+    assert "fixado" in changed.fingerprint_label.text()

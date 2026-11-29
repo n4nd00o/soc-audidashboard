@@ -127,6 +127,7 @@ class CredentialsDialog(QDialog):
 
     def _on_name(self) -> None:
         is_key = self._name() == "ssh_key"
+        self.value_edit.clear()  # a typed password must never reappear as visible text
         mode = QLineEdit.EchoMode.Normal if is_key else QLineEdit.EchoMode.Password
         self.value_edit.setEchoMode(mode)
         self.value_edit.setPlaceholderText("caminho do arquivo da chave" if is_key else "")
@@ -150,7 +151,6 @@ class CredentialsDialog(QDialog):
 
     def save(self) -> None:
         value = SecretStr(self.value_edit.text())
-        self.value_edit.clear()  # the typed secret never stays in the widget
         run_in_thread(
             remote.set_credential,
             self._asset.id,
@@ -161,6 +161,7 @@ class CredentialsDialog(QDialog):
         )
 
     def _saved(self, _result: object) -> None:
+        self.value_edit.clear()  # cleared only once stored; after a failure it stays masked
         self._status(SAVED_TEXT, ok=True)
         self.refresh()
 

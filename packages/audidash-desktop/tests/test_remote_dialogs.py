@@ -209,8 +209,8 @@ def test_saving_stores_the_secret_and_clears_the_field(
 
     dialog.save_button.click()
 
-    assert dialog.value_edit.text() == ""
     qtbot.waitUntil(lambda: _names_shown(dialog) == ["winrm_password"], timeout=3000)
+    assert dialog.value_edit.text() == ""
     stored = credentials.get_credential(ASSET_ID, "winrm_password")
     assert stored is not None and stored.get_secret_value() == SECRET
     assert SECRET not in dialog.status_label.text()
@@ -268,3 +268,46 @@ def test_a_failing_keyring_is_reported_without_its_text(
 
     qtbot.waitUntil(lambda: "chaveiro" in dialog.status_label.text(), timeout=3000)
     assert SECRET not in dialog.status_label.text()
+
+
+def test_switching_the_credential_name_clears_the_typed_value(
+    qtbot: QtBot, backend: InMemoryKeyring
+) -> None:
+    dialog = CredentialsDialog(_asset())
+    qtbot.addWidget(dialog)
+    dialog.name_combo.setCurrentIndex(dialog.name_combo.findData("ssh_password"))
+    dialog.value_edit.setText(SECRET)
+
+    dialog.name_combo.setCurrentIndex(dialog.name_combo.findData("ssh_key"))
+
+    assert dialog.value_edit.text() == ""
+    assert dialog.value_edit.echoMode() == QLineEdit.EchoMode.Normal
+
+
+def test_a_failed_save_keeps_the_value_masked(qtbot: QtBot, backend: InMemoryKeyring) -> None:
+    dialog = CredentialsDialog(_asset())
+    qtbot.addWidget(dialog)
+    dialog.name_combo.setCurrentIndex(dialog.name_combo.findData("ssh_password"))
+    dialog.value_edit.setText("abc")
+
+    dialog.save_button.click()
+
+    qtbot.waitUntil(lambda: "curto" in dialog.status_label.text(), timeout=3000)
+    assert dialog.value_edit.text() == "abc"
+    assert dialog.value_edit.echoMode() == QLineEdit.EchoMode.Password
+
+
+def test_the_host_is_prefilled_from_the_asset_and_pinned_when_saved(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    dialog = RemoteTargetDialog(_asset(), tmp_path)
+    qtbot.addWidget(dialog)
+    assert dialog.host_edit.text() == "srv-01.example.com"
+    dialog.host_edit.setText("other.example.com")
+    dialog.user_edit.setText("audit")
+
+    dialog.save_button.click()
+
+    saved = get_settings(tmp_path, ASSET_ID)
+    assert saved is not None and saved.host == "other.example.com"
+    assert saved.port == 22  # the default port is pinned too
