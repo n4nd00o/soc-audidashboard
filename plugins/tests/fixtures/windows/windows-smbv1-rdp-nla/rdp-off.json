@@ -1,0 +1,15 @@
+{
+  "data": {
+    "Smb1Enabled": false,
+    "SmbSigningRequired": true,
+    "SmbError": "",
+    "RdpEnabled": false,
+    "NlaRequired": false,
+    "SecurityLayer": 2
+  },
+  "expect": {
+    "ids": [],
+    "severities": {},
+    "warnings": 0
+  }
+}

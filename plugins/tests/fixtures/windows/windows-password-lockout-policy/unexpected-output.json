@@ -1,0 +1,12 @@
+{
+  "data": {
+    "NetAccounts": [
+      "Access is denied."
+    ]
+  },
+  "expect": {
+    "ids": [],
+    "severities": {},
+    "warnings": 1
+  }
+}

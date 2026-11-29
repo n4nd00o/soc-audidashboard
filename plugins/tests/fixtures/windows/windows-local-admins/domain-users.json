@@ -1,0 +1,20 @@
+{
+  "data": {
+    "Members": [
+      {
+        "Name": "CORP\\Domain Users",
+        "Sid": "S-1-5-21-1-2-3-513",
+        "Class": "Group",
+        "Source": "ActiveDirectory"
+      }
+    ]
+  },
+  "expect": {
+    "ids": [
+      "WIN-ADM-BROAD-GROUP",
+      "WIN-ADM-MEMBERS"
+    ],
+    "severities": {},
+    "warnings": 0
+  }
+}

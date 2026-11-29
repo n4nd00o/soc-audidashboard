@@ -1,0 +1,21 @@
+id: windows-defender-firewall
+name: Windows Defender Firewall profiles
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Checks that every Windows Defender Firewall profile is enabled and blocks inbound traffic by default.
+runtime: powershell
+execution: remote
+entrypoint: run.ps1
+files:
+  run.ps1: "edfc1e2129982c6b1fff7cd5b8e2b26ee61974f18dad634d0f897b489a2d73f3"
+targets: [windows]
+connection: winrm
+privilege: user
+permissions:
+  - "Runs Get-NetFirewallProfile"
+  - "Read-only: changes nothing on the target and needs no stored credentials"
+references:
+  - "CIS Microsoft Windows Benchmark 9"
+  - "ISO27002:2022 8.20"
+  - "ISO27002:2022 8.22"

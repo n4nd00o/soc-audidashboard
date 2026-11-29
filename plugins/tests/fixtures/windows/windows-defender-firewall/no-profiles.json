@@ -1,0 +1,10 @@
+{
+  "data": {
+    "Profiles": []
+  },
+  "expect": {
+    "ids": [],
+    "severities": {},
+    "warnings": 1
+  }
+}

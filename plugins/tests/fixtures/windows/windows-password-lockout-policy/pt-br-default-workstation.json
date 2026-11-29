@@ -1,0 +1,26 @@
+{
+  "data": {
+    "NetAccounts": [
+      "For\u00e7ar logoff do usu\u00e1rio ap\u00f3s expira\u00e7\u00e3o depois de:          Nunca",
+      "Dura\u00e7\u00e3o m\u00ednima da senha (dias):                             0",
+      "Dura\u00e7\u00e3o m\u00e1xima da senha (dias):                             42",
+      "Comprimento m\u00ednimo da senha:                                0",
+      "Dura\u00e7\u00e3o do hist\u00f3rico de senhas:                             Nenhum",
+      "Limite de prote\u00e7\u00e3o:                                         10",
+      "Dura\u00e7\u00e3o da prote\u00e7\u00e3o (minutos):                           10",
+      "Janela de observa\u00e7\u00e3o de prote\u00e7\u00e3o (minutos):                 10",
+      "Fun\u00e7\u00e3o do computador:                                       ESTA\u00c7\u00c3O de trabalho",
+      "Comando conclu\u00eddo com \u00eaxito."
+    ]
+  },
+  "expect": {
+    "ids": [
+      "WIN-LOCKOUT-DURATION",
+      "WIN-LOCKOUT-WINDOW",
+      "WIN-PWD-HISTORY",
+      "WIN-PWD-MIN-LENGTH"
+    ],
+    "severities": {},
+    "warnings": 0
+  }
+}

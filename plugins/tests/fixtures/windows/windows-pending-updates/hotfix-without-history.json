@@ -1,0 +1,14 @@
+{
+  "data": {
+    "Source": "hotfix",
+    "Updates": [],
+    "LastHotfixDate": null
+  },
+  "expect": {
+    "ids": [
+      "WIN-UPD-PARTIAL"
+    ],
+    "severities": {},
+    "warnings": 1
+  }
+}

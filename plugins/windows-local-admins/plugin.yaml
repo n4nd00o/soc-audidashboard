@@ -1,0 +1,21 @@
+id: windows-local-admins
+name: Windows local administrators
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Lists the members of the local Administrators group and flags broad groups and oversized membership.
+runtime: powershell
+execution: remote
+entrypoint: run.ps1
+files:
+  run.ps1: "fc6be2f9e8a80dad3ffa616d404a0b0759b0c7d1cbda278a6ec6894c82785a81"
+targets: [windows]
+connection: winrm
+privilege: user
+permissions:
+  - "Runs Get-LocalGroupMember for the Administrators group (S-1-5-32-544)"
+  - "Read-only: changes nothing on the target and needs no stored credentials"
+references:
+  - "CIS Microsoft Windows Benchmark 2.2"
+  - "ISO27002:2022 5.18"
+  - "ISO27002:2022 8.2"

@@ -1,0 +1,27 @@
+{
+  "data": {
+    "Source": "wua",
+    "Updates": [
+      {
+        "Title": "2025-05 Cumulative Update (KB5000001)",
+        "Severity": "Critical"
+      },
+      {
+        "Title": "Defender definitions",
+        "Severity": ""
+      }
+    ],
+    "LastHotfixDate": null
+  },
+  "expect": {
+    "ids": [
+      "WIN-UPD-PENDING",
+      "WIN-UPD-SECURITY"
+    ],
+    "severities": {
+      "WIN-UPD-SECURITY": "medium",
+      "WIN-UPD-PENDING": "low"
+    },
+    "warnings": 0
+  }
+}
