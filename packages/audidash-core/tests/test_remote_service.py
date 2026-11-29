@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import keyring
 import paramiko
@@ -9,7 +10,7 @@ from audidash_core.client import remote
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.remote import RemoteServiceError
 from audidash_core.client.remote_targets import RemoteSettings, save_settings
-from audidash_core.manifest import load_manifest, manifest_sha256, read_manifest_bytes
+from audidash_core.manifest import TargetType, load_manifest, manifest_sha256, read_manifest_bytes
 from audidash_core.remote import RemoteConnectError, RemoteOutput
 from audidash_core.remote.hostkeys import HostKey, HostKeyStore
 from audidash_core.remote.target import RemoteTarget
@@ -65,6 +66,7 @@ def _run(
         manifest=load_manifest(plugin_dir),
         manifest_sha256=manifest_sha256(read_manifest_bytes(plugin_dir)),
         store=HostKeyStore(tmp_path / "known_hosts"),
+        root_confirmed=bool(kwargs.pop("root_confirmed", True)),
         **({"transport_builder": builder} if builder else {}),  # type: ignore[arg-type]
         **kwargs,  # type: ignore[arg-type]
     )
@@ -84,13 +86,21 @@ def test_a_run_without_an_asset_is_not_configured(tmp_path: Path) -> None:
 
 
 def test_an_asset_without_an_address_is_not_configured(tmp_path: Path) -> None:
-    save_settings(tmp_path / "cfg", ASSET_ID, RemoteSettings(connection="ssh", user="audit"))
+    save_settings(
+        tmp_path / "cfg",
+        ASSET_ID,
+        RemoteSettings(connection="ssh", host="srv-01.example.com", user="audit"),
+    )
 
     assert _run(tmp_path, _asset(address=None)).reason == "remote_not_configured"
 
 
 def test_configured_asset_runs_through_the_built_transport(tmp_path: Path) -> None:
-    save_settings(tmp_path / "cfg", ASSET_ID, RemoteSettings(connection="ssh", user="audit"))
+    save_settings(
+        tmp_path / "cfg",
+        ASSET_ID,
+        RemoteSettings(connection="ssh", host="srv-01.example.com", user="audit"),
+    )
     seen: list[tuple[RemoteTarget, str]] = []
     transport = FakeTransport(RemoteOutput(stdout=OK_JSON, stderr=b"", exit_status=0))
 
@@ -120,7 +130,11 @@ def test_unknown_host_key_blocks_then_trusting_it_lets_the_run_through(
     server, key = _serve(tmp_path)
     try:
         cfg = tmp_path / "cfg"
-        save_settings(cfg, ASSET_ID, RemoteSettings(connection="ssh", user=USER, port=server.port))
+        save_settings(
+            cfg,
+            ASSET_ID,
+            RemoteSettings(connection="ssh", host="127.0.0.1", user=USER, port=server.port),
+        )
         credentials.set_credential(ASSET_ID, "ssh_password", SecretStr(PASSWORD))
         asset = _asset(address="127.0.0.1")
         store = HostKeyStore(tmp_path / "known_hosts")
@@ -181,7 +195,7 @@ def test_a_key_that_differs_from_the_confirmed_fingerprint_is_not_stored(tmp_pat
 
 def test_an_unreachable_target_is_reported_when_trusting(tmp_path: Path) -> None:
     store = HostKeyStore(tmp_path / "known_hosts")
-    info = HostKeyInfo(host="h.example", port=22, key_type=None, fingerprint="SHA256:seen")
+    info = HostKeyInfo(host="h.example", port=22, key_type="ssh-ed25519", fingerprint="SHA256:seen")
 
     def fetcher(host: str, port: int) -> HostKey:
         raise RemoteConnectError("down")
@@ -286,3 +300,141 @@ def test_a_failing_keyring_is_a_service_error_without_its_text(
 def test_an_invalid_asset_id_is_a_service_error(backend: InMemoryKeyring) -> None:
     with pytest.raises(RemoteServiceError):
         remote.list_credential_names("../bad")
+
+
+# ------------------------------------------------------------------ pinning, root gate, trust
+
+HOST = "srv-01.example.com"
+
+
+def _pin(tmp_path: Path, host: str = HOST) -> None:
+    save_settings(tmp_path / "cfg", ASSET_ID, RemoteSettings(connection="ssh", host=host, user="a"))
+
+
+def _ok_builder(seen: list[Any]) -> Any:
+    transport = FakeTransport(RemoteOutput(stdout=OK_JSON, stderr=b"", exit_status=0))
+
+    def builder(target: RemoteTarget, asset_id: str, known: HostKeyStore) -> object:
+        seen.append((target, known))
+        return lambda _run_input: transport
+
+    return builder
+
+
+def test_a_changed_server_address_is_refused_before_connecting(tmp_path: Path) -> None:
+    _pin(tmp_path)
+    seen: list[Any] = []
+
+    result = _run(tmp_path, _asset(address="evil.example.net"), builder=_ok_builder(seen))
+
+    assert (result.status, result.reason) == (RunStatus.blocked, "remote_address_changed")
+    assert seen == []
+
+
+def test_the_pinned_host_is_what_connects(tmp_path: Path) -> None:
+    _pin(tmp_path, "Srv-01.Example.com")
+    seen: list[Any] = []
+
+    result = _run(tmp_path, _asset(address=HOST), builder=_ok_builder(seen))
+
+    assert result.status is RunStatus.ok
+    assert seen[0][0].host == HOST
+
+
+def _run_root(tmp_path: Path, confirmed: bool, seen: list[Any]) -> RunResult:
+    plugin_dir = make_remote_plugin(tmp_path / "plugins", privilege="root")
+    return remote.run_remote_for_asset(
+        plugin_dir,
+        RunInput(target=HOST, target_type=TargetType.linux),
+        _asset(),
+        directory=tmp_path / "cfg",
+        manifest=load_manifest(plugin_dir),
+        manifest_sha256=manifest_sha256(read_manifest_bytes(plugin_dir)),
+        root_confirmed=confirmed,
+        store=HostKeyStore(tmp_path / "known_hosts"),
+        transport_builder=_ok_builder(seen),
+    )
+
+
+def test_a_root_plugin_is_blocked_without_the_callers_confirmation(tmp_path: Path) -> None:
+    _pin(tmp_path)
+    seen: list[Any] = []
+
+    blocked = _run_root(tmp_path, False, seen)
+
+    assert (blocked.status, blocked.reason) == (RunStatus.blocked, "root_not_confirmed")
+    assert seen == []
+
+
+def test_a_confirmed_root_plugin_runs(tmp_path: Path) -> None:
+    _pin(tmp_path)
+
+    assert _run_root(tmp_path, True, []).status is RunStatus.ok
+
+
+def test_a_host_key_without_a_type_is_never_trusted(tmp_path: Path) -> None:
+    store = HostKeyStore(tmp_path / "known_hosts")
+    info = HostKeyInfo(host="h.example", port=22, key_type=None, fingerprint="SHA256:seen")
+
+    with pytest.raises(RemoteServiceError):
+        remote.trust_host_key(info, confirmed=True, store=store, fetcher=_never)
+
+
+def test_trusting_stores_the_key_and_the_next_run_reuses_it(tmp_path: Path) -> None:
+    key = HostKey("ssh-ed25519", b"k" * 40)
+    store = HostKeyStore(tmp_path / "known_hosts")
+    info = HostKeyInfo(host=HOST, port=22, key_type=key.key_type, fingerprint=key.fingerprint)
+    _pin(tmp_path)
+    seen: list[Any] = []
+
+    remote.trust_host_key(info, confirmed=True, store=store, fetcher=lambda h, p: key)
+    store.verify(HOST, 22, key)  # raises when the key is not trusted
+    result = _run(tmp_path, _asset(), builder=_ok_builder(seen))
+
+    assert result.status is RunStatus.ok
+    assert seen[0][1].path == store.path
+
+
+def test_a_short_secret_raises_the_typed_error() -> None:
+    with pytest.raises(credentials.SecretTooShort):
+        credentials.set_credential(ASSET_ID, "ssh_password", SecretStr("abc"))
+
+
+def _assets(*pairs: tuple[str, str]) -> list[AssetInfo]:
+    return [
+        AssetInfo.model_validate(
+            {
+                "id": i,
+                "name": n,
+                "address": "a.example",
+                "asset_type": "linux",
+                "criticality": "low",
+            }
+        )
+        for i, n in pairs
+    ]
+
+
+def test_resolve_asset_finds_by_name_or_id() -> None:
+    assets = _assets(("id-1", "one"), ("id-2", "two"))
+
+    assert remote.resolve_asset(assets, "two").id == "id-2"
+    assert remote.resolve_asset(assets, "id-1").name == "one"
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        (("id-1", "one"), ("id-1", "two")),
+        (("id-1", "one"), ("id-2", "one")),
+        (("id-1", "one"), ("id-2", "id-1")),
+    ],
+)
+def test_resolve_asset_refuses_ambiguous_server_data(pairs: tuple[tuple[str, str], ...]) -> None:
+    with pytest.raises(RemoteServiceError):
+        remote.resolve_asset(_assets(*pairs), "one")
+
+
+def test_resolve_asset_reports_an_unknown_asset() -> None:
+    with pytest.raises(RemoteServiceError, match="desconhecido"):
+        remote.resolve_asset(_assets(("id-1", "one")), "nope")

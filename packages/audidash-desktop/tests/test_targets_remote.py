@@ -76,7 +76,9 @@ def test_credentials_button_opens_the_credentials_dialog(qtbot: QtBot, tmp_path:
 
 
 def test_the_remote_summary_follows_the_selection(qtbot: QtBot, tmp_path: Path) -> None:
-    save_settings(tmp_path, "a1", RemoteSettings(connection="ssh", user="audit", port=2222))
+    save_settings(
+        tmp_path, "a1", RemoteSettings(connection="ssh", host="10.0.0.5", user="audit", port=2222)
+    )
     page = _page(qtbot, tmp_path)
 
     page.table.selectRow(0)

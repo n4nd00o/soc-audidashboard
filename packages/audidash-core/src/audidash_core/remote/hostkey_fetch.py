@@ -17,7 +17,11 @@ def fetch_host_key(host: str, port: int, timeout_s: float = 10.0) -> HostKey:
     transport: paramiko.Transport | None = None
     try:
         sock = socket.create_connection((host, port), timeout=timeout_s)
-        transport = paramiko.Transport(sock)
+        try:
+            transport = paramiko.Transport(sock)
+        except BaseException:
+            sock.close()
+            raise
         transport.start_client(timeout=timeout_s)
         key = transport.get_remote_server_key()
         return HostKey(key.get_name(), key.asbytes())

@@ -35,6 +35,10 @@ class CredentialsBackendUnavailable(Exception):
     """No usable OS keyring (missing, locked or failing). Carries no secret."""
 
 
+class SecretTooShort(ValueError):
+    """The secret is shorter than ``MIN_SECRET_CHARS`` (it could not be scrubbed from output)."""
+
+
 class CredentialsIndexCorrupt(CredentialsBackendUnavailable):
     """The name index of an asset is unreadable; it is left untouched for manual repair."""
 
@@ -104,7 +108,7 @@ def set_credential(asset_id: str, name: str, value: SecretStr) -> None:
     service, entry = service_name(asset_id), _check_name(name)
     secret = value.get_secret_value()
     if len(secret) < MIN_SECRET_CHARS:
-        raise ValueError(f"credential value too short (minimum {MIN_SECRET_CHARS} characters)")
+        raise SecretTooShort(f"credential value too short (minimum {MIN_SECRET_CHARS} characters)")
 
     def action() -> None:
         names = _read_index(service)  # fails first on a corrupt index: nothing is written

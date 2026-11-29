@@ -21,7 +21,7 @@ from pydantic import SecretStr
 from audidash_core import credentials
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientError
-from audidash_core.client.remote_targets import get_settings, to_target
+from audidash_core.client.remote_targets import AddressChanged, get_settings, to_target
 from audidash_core.manifest import TRANSPORT_SECRET_NAMES, PluginManifest
 from audidash_core.remote import RemoteError
 from audidash_core.remote.factory import make_transport_factory
@@ -39,12 +39,15 @@ __all__ = [
     "list_credential_names",
     "list_host_keys",
     "reset_host_keys",
+    "resolve_asset",
     "run_remote_for_asset",
     "set_credential",
     "trust_host_key",
 ]
 
 NOT_CONFIGURED = "remote_not_configured"
+ADDRESS_CHANGED = "remote_address_changed"
+ROOT_NOT_CONFIRMED = "root_not_confirmed"
 TransportBuilder = Callable[[RemoteTarget, str, HostKeyStore], Any]
 HostKeyFetcher = Callable[[str, int], HostKey]
 
@@ -71,14 +74,14 @@ class HostKeyView:
 # ---------------------------------------------------------------- run
 
 
-def _not_configured(manifest: PluginManifest, target: str) -> RunResult:
+def _blocked(manifest: PluginManifest, target: str, reason: str) -> RunResult:
     now = datetime.now(UTC)
     return RunResult(
         plugin_id=manifest.id,
         plugin_version=manifest.version,
         target=target,
         status=RunStatus.blocked,
-        reason=NOT_CONFIGURED,
+        reason=reason,
         findings=[],
         warnings=[],
         started_at=now,
@@ -95,6 +98,7 @@ def run_remote_for_asset(
     directory: Path,
     manifest: PluginManifest,
     manifest_sha256: str,
+    root_confirmed: bool,
     store: HostKeyStore | None = None,
     cancel_event: threading.Event | None = None,
     timeout_s: int = DEFAULT_TIMEOUT_S,
@@ -103,16 +107,23 @@ def run_remote_for_asset(
     """Run a remote plugin against ``asset`` using its local connection settings.
 
     An asset with no settings (or no usable address) is blocked with ``remote_not_configured``
-    before anything connects. The run is pinned to ``manifest``/``manifest_sha256``.
+    before anything connects. An asset whose address no longer equals the pinned host is blocked
+    with ``remote_address_changed``. A ``root`` plugin (``sudo -n`` on the target) is blocked with
+    ``root_not_confirmed`` unless the caller passes ``root_confirmed=True`` after asking the user.
+    The run is pinned to ``manifest``/``manifest_sha256``.
     ``transport_builder`` is a test seam; production callers must not pass it.
     """
+    if manifest.privilege == "root" and not root_confirmed:
+        return _blocked(manifest, run_input.target, ROOT_NOT_CONFIRMED)
     settings = get_settings(directory, asset.id) if asset is not None else None
     if asset is None or settings is None:
-        return _not_configured(manifest, run_input.target)
+        return _blocked(manifest, run_input.target, NOT_CONFIGURED)
     try:
         target = to_target(settings, asset.address)
+    except AddressChanged:
+        return _blocked(manifest, run_input.target, ADDRESS_CHANGED)
     except ValueError:
-        return _not_configured(manifest, run_input.target)
+        return _blocked(manifest, run_input.target, NOT_CONFIGURED)
     factory = transport_builder(target, asset.id, store or HostKeyStore())
     return run_plugin(
         plugin_dir,
@@ -122,6 +133,30 @@ def run_remote_for_asset(
         expected_manifest_sha256=manifest_sha256,
         cancel_event=cancel_event,
         transport_factory=factory,
+    )
+
+
+# ---------------------------------------------------------------- assets
+
+
+def resolve_asset(assets: list[AssetInfo], ref: str) -> AssetInfo:
+    """The asset whose id or name is ``ref``; refuses ambiguous server data.
+
+    Duplicate ids, duplicate names and a name equal to another asset's id are rejected, so a
+    server cannot make a name resolve to an asset (and its stored credentials) by surprise.
+    """
+    ids = [a.id for a in assets]
+    names = [a.name for a in assets]
+    if len(set(ids)) != len(ids) or len(set(names)) != len(names):
+        raise RemoteServiceError("o servidor devolveu ativos com id ou nome duplicado; recusado")
+    if any(a.name in ids and a.name != a.id for a in assets):
+        raise RemoteServiceError("o servidor devolveu um nome igual ao id de outro ativo; recusado")
+    for asset in assets:
+        if ref in (asset.id, asset.name):
+            return asset
+    known = ", ".join(sorted(names)) or "(nenhum)"
+    raise RemoteServiceError(
+        f"ativo desconhecido {ref!r}; ativos conhecidos: {known}", invalid_input=True
     )
 
 
@@ -143,6 +178,8 @@ def trust_host_key(
     """
     if not confirmed:
         raise RemoteServiceError("chave de host não confirmada pelo usuário; nada foi confiado")
+    if info.key_type is None:
+        raise RemoteServiceError("tipo da chave de host desconhecido; nada foi confiado")
     if info.expected is not None:
         raise RemoteServiceError(
             "a chave do host mudou: remova a chave antiga (hostkeys forget) e conecte novamente"
@@ -153,7 +190,7 @@ def trust_host_key(
         raise RemoteServiceError(
             "não foi possível alcançar o alvo para ler a chave de host"
         ) from None
-    same_type = info.key_type is None or info.key_type == key.key_type
+    same_type = info.key_type == key.key_type
     if not (same_type and hmac.compare_digest(key.fingerprint, info.fingerprint)):
         raise RemoteServiceError(
             "a chave apresentada agora difere da confirmada; nada foi confiado"
@@ -231,10 +268,12 @@ def _keyring[T](action: Callable[[], T]) -> T:
         return action()
     except credentials.CredentialsBackendUnavailable:
         raise RemoteServiceError("chaveiro do sistema indisponível ou bloqueado") from None
-    except ValueError as exc:
-        message = (
-            f"valor curto demais (mínimo {credentials.MIN_SECRET_CHARS} caracteres)"
-            if "too short" in str(exc)
-            else "ativo ou nome de credencial inválido"
-        )
-        raise RemoteServiceError(message, invalid_input=True) from None
+    except credentials.SecretTooShort:
+        raise RemoteServiceError(
+            f"valor curto demais (mínimo {credentials.MIN_SECRET_CHARS} caracteres)",
+            invalid_input=True,
+        ) from None
+    except ValueError:
+        raise RemoteServiceError(
+            "ativo ou nome de credencial inválido", invalid_input=True
+        ) from None

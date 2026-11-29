@@ -57,13 +57,11 @@ def server_assets() -> list[AssetInfo]:
 
 
 def find_asset(ref: str) -> AssetInfo:
-    """The server asset whose id or name is ``ref``."""
-    assets = server_assets()
-    for asset in assets:
-        if ref in (asset.id, asset.name):
-            return asset
-    known = ", ".join(sorted(a.name for a in assets)) or "(nenhum)"
-    raise ServerCliError(f"ativo desconhecido {ref!r}; ativos conhecidos: {known}", usage=True)
+    """The server asset whose id or name is ``ref`` (ambiguous server data is refused)."""
+    try:
+        return remote.resolve_asset(server_assets(), ref)
+    except ClientError as exc:
+        raise ServerCliError(str(exc), usage=bool(getattr(exc, "invalid_input", False))) from None
 
 
 def _offline_id(ref: str, failure: ServerCliError) -> str:
@@ -96,9 +94,10 @@ def _read_pem(path_text: str) -> str:
         raise ServerCliError(f"--winrm-ca-pem: não foi possível ler {path}", usage=True) from None
 
 
-def _settings_from(args: argparse.Namespace, connection: str) -> RemoteSettings:
+def _settings_from(args: argparse.Namespace, connection: str, host: str) -> RemoteSettings:
     data: dict[str, object] = {
         "connection": connection,
+        "host": host,
         "user": args.user,
         "port": args.port,
         "ssh_agent": args.ssh_agent,
@@ -130,7 +129,9 @@ def cmd_remote_set(args: argparse.Namespace) -> int:
         raise ServerCliError(
             f"--connection é obrigatório para ativos do tipo {asset.asset_type.value}", usage=True
         )
-    settings = _settings_from(args, connection)
+    if not asset.address:
+        raise ServerCliError("o ativo não tem endereço no servidor; defina-o antes", usage=True)
+    settings = _settings_from(args, connection, asset.address)
     save_settings(directory(), asset.id, settings)
     where = _endpoint(settings, asset.address)
     say(f"Conexão remota salva para {asset.name}: {connection} {settings.user}@{where}")
