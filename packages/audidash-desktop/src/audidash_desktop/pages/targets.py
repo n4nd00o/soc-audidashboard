@@ -1,10 +1,14 @@
 """Alvos page: the server's assets (loaded off the GUI thread), shown as plain text."""
 
 from audidash_core.cli_format import clean_line
+from audidash_core.client.api import AssetInfo
+from audidash_core.client.config import ClientError
+from audidash_core.client.remote_targets import get_settings
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QDialog,
     QHBoxLayout,
     QPushButton,
     QTableWidget,
@@ -15,6 +19,8 @@ from PySide6.QtWidgets import (
 
 from audidash_desktop.assets_model import AssetsModel
 from audidash_desktop.dialogs.common import plain_label
+from audidash_desktop.dialogs.credentials import CredentialsDialog
+from audidash_desktop.dialogs.remote_target import RemoteTargetDialog
 
 HEADERS = ["Nome", "Endereço", "Tipo", "Criticidade"]
 CRITICALITY_LABELS = {"low": "Baixa", "medium": "Média", "high": "Alta"}
@@ -30,11 +36,15 @@ class TargetsPage(QWidget):
     def __init__(self, model: AssetsModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.model = model
+        self.dialog: QDialog | None = None
         title = plain_label("Alvos")
         title.setObjectName("pageTitle")
         self.refresh_button = QPushButton("Atualizar")
         self.refresh_button.clicked.connect(self.model.refresh)
         self.message_label = plain_label()
+        self.remote_button = QPushButton("Conexão remota…")
+        self.credentials_button = QPushButton("Credenciais…")
+        self.remote_label = plain_label()
         self.table = QTableWidget(0, len(HEADERS))
         self.table.setHorizontalHeaderLabels(HEADERS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -51,6 +61,14 @@ class TargetsPage(QWidget):
         layout.addLayout(header)
         layout.addWidget(self.message_label)
         layout.addWidget(self.table, 1)
+        actions = QHBoxLayout()
+        actions.addWidget(self.remote_label, 1)
+        actions.addWidget(self.remote_button)
+        actions.addWidget(self.credentials_button)
+        layout.addLayout(actions)
+        self.table.itemSelectionChanged.connect(self._on_selection)
+        self.remote_button.clicked.connect(self._open_remote)
+        self.credentials_button.clicked.connect(self._open_credentials)
         self.model.changed.connect(self._render)
         self._render()
 
@@ -65,6 +83,7 @@ class TargetsPage(QWidget):
         self.message_label.setVisible(bool(self.model.message))
         assets = self.model.assets
         self.table.setRowCount(len(assets))
+        self._on_selection()
         for row, asset in enumerate(assets):
             values = [
                 asset.name,
@@ -74,3 +93,54 @@ class TargetsPage(QWidget):
             ]
             for col, value in enumerate(values):
                 self.table.setItem(row, col, _item(value))
+
+    # ------------------------------------------------------------------ remote connection
+
+    def selected_asset(self) -> AssetInfo | None:
+        rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
+        index = rows[0].row() if rows else -1
+        return self.model.assets[index] if 0 <= index < len(self.model.assets) else None
+
+    def _on_selection(self) -> None:
+        asset = self.selected_asset()
+        self.remote_button.setEnabled(asset is not None)
+        self.credentials_button.setEnabled(asset is not None)
+        self.remote_label.setText(self._remote_summary(asset))
+
+    def _remote_summary(self, asset: AssetInfo | None) -> str:
+        if asset is None:
+            return ""
+        try:
+            settings = get_settings(self.model.directory, asset.id)
+        except ClientError:
+            return "Conexão remota: arquivo de configuração danificado"
+        if settings is None:
+            return "Conexão remota: não configurada"
+        port = settings.port or "padrão"
+        return clean_line(
+            f"Conexão remota: {settings.connection}, usuário {settings.user}, porta {port}"
+        )
+
+    def _open_remote(self) -> None:
+        asset = self.selected_asset()
+        if asset is None:
+            return
+        dialog = RemoteTargetDialog(asset, self.model.directory, self)
+        dialog.saved.connect(self._on_selection)
+        self._show(dialog)
+
+    def _open_credentials(self) -> None:
+        asset = self.selected_asset()
+        if asset is not None:
+            self._show(CredentialsDialog(asset, self))
+
+    def _show(self, dialog: QDialog) -> None:
+        if self.dialog is not None:
+            self.dialog.close()
+        self.dialog = dialog
+        dialog.finished.connect(lambda _code, d=dialog: self._forget(d))
+        dialog.open()
+
+    def _forget(self, dialog: QDialog) -> None:
+        if self.dialog is dialog:
+            self.dialog = None
