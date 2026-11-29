@@ -23,6 +23,10 @@ Contract for transport implementations and their factory:
 * The transport must verify the host key (raising ``HostKeyUnknown``/``HostKeyMismatch``)
   before it sends any credential or any stdin byte.
 * ``timeout_s`` covers connecting plus running; ``cancel_event`` must close the channel.
+* PowerShell (WinRM/PSRP) does not use ``stdin``/``command``: the transport takes
+  ``request.script`` as the script text and hands ``request.payload`` (JSON text) to it as the
+  ``-PayloadJson`` parameter, never concatenated into the script (see ``remote.winrm``).
+  ``RemoteRequest.stdin`` and ``.command`` are the bash protocol only.
 * Targets need ``bash`` on the PATH of the login. A non-POSIX login shell (fish, csh, ...)
   is unsupported. Privilege ``root`` relies on passwordless ``sudo -n`` only.
 """
@@ -63,6 +67,10 @@ class RemoteAuthError(RemoteError):
 
 class RemoteCredentialsMissing(RemoteError):
     """The asset has no (usable) credential to log in with."""
+
+
+class WinrmInsecureRefused(RemoteError):
+    """A WinRM configuration without HTTPS, a verified certificate or Negotiate/Kerberos."""
 
 
 def build_stdin(script: bytes, payload: bytes) -> bytes:

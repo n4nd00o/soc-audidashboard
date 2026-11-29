@@ -9,7 +9,13 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from audidash_core.manifest import Execution, IntegrityError, PluginManifest, matches_hashes
+from audidash_core.manifest import (
+    Execution,
+    IntegrityError,
+    PluginManifest,
+    Runtime,
+    matches_hashes,
+)
 from audidash_core.remote import (
     BAD_PAYLOAD_EXIT,
     RemoteAuthError,
@@ -18,6 +24,7 @@ from audidash_core.remote import (
     RemoteOutput,
     RemoteRequest,
     RemoteTransport,
+    WinrmInsecureRefused,
 )
 from audidash_core.remote.hostkeys import HostKeyMismatch, HostKeyStoreError, HostKeyUnknown
 from audidash_core.runner_common import (
@@ -43,7 +50,8 @@ from audidash_core.runner_common import (
 RemoteTransportFactory = Callable[[RunInput], RemoteTransport]
 
 _MAX_REMOTE_STDERR_BYTES = _STDERR_TAIL_BYTES
-# The prelude evaluates the script as shell text: CR (CRLF files) and NUL cannot survive that.
+# The bash prelude evaluates the script as shell text: CR (CRLF files) and NUL cannot survive
+# that. PowerShell scripts travel as text through PSRP and may be CRLF.
 _FORBIDDEN_SCRIPT_BYTES = (b"\r", b"\x00")
 
 
@@ -93,7 +101,7 @@ def execute_remote(
         script = _read_pinned_script(plugin_dir, manifest)
     except IntegrityError as exc:
         return run.result(RunStatus.blocked, f"integrity: {_short(str(exc))}")
-    if any(byte in script for byte in _FORBIDDEN_SCRIPT_BYTES):
+    if manifest.runtime is Runtime.bash and any(byte in script for byte in _FORBIDDEN_SCRIPT_BYTES):
         return run.result(RunStatus.blocked, "script_invalid_bytes")
     try:
         payload = _payload(run_input, manifest.credentials)
@@ -117,6 +125,8 @@ def execute_remote(
         return _host_key_result(run, exc)
     except HostKeyStoreError:
         return run.result(RunStatus.blocked, "host_key_store_error")
+    except WinrmInsecureRefused:
+        return run.result(RunStatus.blocked, "winrm_insecure_refused")
     except RemoteAuthError:
         return run.result(RunStatus.blocked, "auth_failed")
     except RemoteCredentialsMissing:

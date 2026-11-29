@@ -21,6 +21,7 @@ from audidash_core.remote import (
     RemoteError,
     RemoteOutput,
     RemoteRequest,
+    WinrmInsecureRefused,
 )
 from audidash_core.remote.hostkeys import HostKeyMismatch, HostKeyStoreError, HostKeyUnknown
 from audidash_core.runner import (
@@ -139,6 +140,21 @@ def test_root_privilege_is_forwarded(tmp_path: Path) -> None:
     fake = FakeTransport(_out(_ok()))
     assert _run(plugin, fake).status is RunStatus.ok
     assert fake.calls[0].request.privilege == "root"
+
+
+def test_powershell_script_with_crlf_is_not_refused(tmp_path: Path) -> None:
+    plugin = make_remote_plugin(
+        tmp_path,
+        b"Write-Output '{}'\r\n",
+        name="windows-crlf",
+        runtime="powershell",
+        connection="winrm",
+        targets=["windows"],
+    )
+    fake = FakeTransport(_out(_ok()))
+    result = _run(plugin, fake, run_input=_input(target_type=TargetType.windows))
+    assert result.status is RunStatus.ok
+    assert fake.calls[0].request.script.endswith(b"\r\n")
 
 
 def test_powershell_runtime_is_forwarded(tmp_path: Path) -> None:
@@ -276,6 +292,7 @@ def test_run_plugin_runs_local_plugins_locally(tmp_path: Path) -> None:
         (RemoteAuthError("denied"), RunStatus.blocked, "auth_failed"),
         (RemoteConnectError("refused"), RunStatus.error, "connect_failed"),
         (RemoteCredentialsMissing("none"), RunStatus.blocked, "credentials_missing"),
+        (WinrmInsecureRefused("http"), RunStatus.blocked, "winrm_insecure_refused"),
     ],
 )
 def test_transport_failures_map_to_reasons(
