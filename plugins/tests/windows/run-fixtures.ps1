@@ -8,28 +8,10 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $pluginsDir = Split-Path -Parent (Split-Path -Parent $here)
 $fixturesDir = Join-Path (Join-Path (Join-Path $pluginsDir 'tests') 'fixtures') 'windows'
 $driver = Join-Path $here 'invoke-plugin.ps1'
+. (Join-Path $here 'contract.ps1')
 $engine = (Get-Process -Id $PID).Path
-$severities = @('info', 'low', 'medium', 'high', 'critical')
 $failures = 0
 $total = 0
-
-function Test-Contract {
-    param($Document)
-    $errors = @()
-    foreach ($name in @('findings', 'warnings')) {
-        if (-not ($Document.PSObject.Properties.Name -contains $name)) { $errors += "missing '$name'" }
-    }
-    foreach ($finding in @($Document.findings)) {
-        foreach ($field in @('id', 'title', 'severity', 'category', 'target', 'evidence', 'recommendation', 'references')) {
-            if (-not ($finding.PSObject.Properties.Name -contains $field)) { $errors += "finding without '$field'" }
-        }
-        if ($finding.id -notmatch '^[A-Z0-9][A-Z0-9_-]{1,63}$') { $errors += "bad id '$($finding.id)'" }
-        if ($severities -notcontains $finding.severity) { $errors += "bad severity '$($finding.severity)'" }
-        if (-not $finding.title -or $finding.title.Length -gt 200) { $errors += "bad title in $($finding.id)" }
-        if (@($finding.references).Count -eq 0) { $errors += "no references in $($finding.id)" }
-    }
-    return $errors
-}
 
 $pluginDirs = Get-ChildItem -Directory -LiteralPath $fixturesDir | Where-Object { -not $Plugin -or $_.Name -eq $Plugin }
 foreach ($dir in $pluginDirs) {

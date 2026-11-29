@@ -177,6 +177,31 @@ jobs:
       - name: Windows plugins on recorded fixtures
         run: pwsh -NoProfile -File plugins/tests/windows/run-fixtures.ps1
 
+  powershell-windows:
+    name: powershell plugins (windows-latest, PowerShell 5.1 and 7)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Windows PowerShell 5.1 on recorded fixtures
+        shell: cmd
+        run: powershell.exe -NoProfile -File plugins/tests/windows/run-fixtures.ps1
+
+      - name: PowerShell 7 on recorded fixtures
+        shell: cmd
+        run: pwsh -NoProfile -File plugins/tests/windows/run-fixtures.ps1
+
+      # No fixture hooks here: the real Get-* collectors run on the runner and must still print one
+      # valid contract document (findings depend on the machine and are not judged).
+      - name: Real collectors, Windows PowerShell 5.1
+        shell: cmd
+        run: powershell.exe -NoProfile -File plugins/tests/windows/smoke-real.ps1
+
+      - name: Real collectors, PowerShell 7
+        shell: cmd
+        run: pwsh -NoProfile -File plugins/tests/windows/smoke-real.ps1
+
   compose-smoke:
     name: compose smoke (Caddy mTLS + demo lab)
     runs-on: ubuntu-latest
