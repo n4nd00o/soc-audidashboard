@@ -3,9 +3,12 @@
     "Smb1Enabled": false,
     "SmbSigningRequired": true,
     "SmbError": "",
-    "RdpEnabled": false,
-    "NlaRequired": false,
-    "SecurityLayer": 2
+    "RdpDenyLocal": 1,
+    "RdpDenyPolicy": null,
+    "NlaLocal": 0,
+    "NlaPolicy": null,
+    "LayerLocal": 2,
+    "LayerPolicy": null
   },
   "expect": {
     "ids": [],

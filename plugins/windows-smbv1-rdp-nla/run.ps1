@@ -86,6 +86,14 @@ $Refs = @(
     'ISO27002:2022 8.20'
 )
 
+function Get-RegistryValue {
+    param([string]$Path, [string]$Name)
+    # A missing key or value is "not configured", never an error that discards the other results.
+    $item = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return $null }
+    return $item.$Name
+}
+
 function Get-SmbRdpData {
     $fixture = Get-FixtureData
     if ($null -ne $fixture) { return $fixture }
@@ -102,17 +110,27 @@ function Get-SmbRdpData {
     }
     $terminalServer = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
     $rdpTcp = "$terminalServer\WinStations\RDP-Tcp"
-    $deny = (Get-ItemProperty -LiteralPath $terminalServer -Name 'fDenyTSConnections').fDenyTSConnections
-    $nla = (Get-ItemProperty -LiteralPath $rdpTcp -Name 'UserAuthentication').UserAuthentication
-    $layer = (Get-ItemProperty -LiteralPath $rdpTcp -Name 'SecurityLayer').SecurityLayer
+    $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
     [pscustomobject]@{
         Smb1Enabled = $smb1
         SmbSigningRequired = $signing
         SmbError = $smbError
-        RdpEnabled = ([int]$deny -eq 0)
-        NlaRequired = ([int]$nla -eq 1)
-        SecurityLayer = [int]$layer
+        RdpDenyLocal = (Get-RegistryValue $terminalServer 'fDenyTSConnections')
+        RdpDenyPolicy = (Get-RegistryValue $policy 'fDenyTSConnections')
+        NlaLocal = (Get-RegistryValue $rdpTcp 'UserAuthentication')
+        NlaPolicy = (Get-RegistryValue $policy 'UserAuthentication')
+        LayerLocal = (Get-RegistryValue $rdpTcp 'SecurityLayer')
+        LayerPolicy = (Get-RegistryValue $policy 'SecurityLayer')
     }
+}
+
+# The GPO value (Terminal Services policy key) overrides the local one; a missing value falls back
+# to the Windows default: RDP off, NLA not required, security layer "negotiate".
+function Resolve-RdpSetting {
+    param($PolicyValue, $LocalValue, [int]$Default)
+    if ($null -ne $PolicyValue) { return [pscustomobject]@{ Value = [int]$PolicyValue; Source = 'group policy' } }
+    if ($null -ne $LocalValue) { return [pscustomobject]@{ Value = [int]$LocalValue; Source = 'local registry' } }
+    return [pscustomobject]@{ Value = $Default; Source = 'not set (default)' }
 }
 
 function Test-SmbRdp {
@@ -130,19 +148,22 @@ function Test-SmbRdp {
                 -Evidence 'RequireSecuritySignature is False.' -Recommendation 'Exija a assinatura SMB no servidor.' -References $Refs
         }
     }
-    if ($Data.RdpEnabled -eq $true) {
-        if ($Data.NlaRequired -ne $true) {
+    $deny = Resolve-RdpSetting $Data.RdpDenyPolicy $Data.RdpDenyLocal 1
+    $nla = Resolve-RdpSetting $Data.NlaPolicy $Data.NlaLocal 0
+    $layer = Resolve-RdpSetting $Data.LayerPolicy $Data.LayerLocal 1
+    if ($deny.Value -eq 0) {
+        if ($nla.Value -ne 1) {
             Add-Finding -Id 'WIN-RDP-NO-NLA' -Severity 'high' -Title 'Área de Trabalho Remota sem NLA' `
-                -Evidence 'RDP is enabled and UserAuthentication is not 1 (Network Level Authentication not required).' `
+                -Evidence "RDP is enabled and UserAuthentication is $($nla.Value) from $($nla.Source) (Network Level Authentication not required)." `
                 -Recommendation 'Exija autenticação em nível de rede (NLA) para o RDP.' -References $Refs
         }
-        if ([int]$Data.SecurityLayer -eq 0) {
+        if ($layer.Value -eq 0) {
             Add-Finding -Id 'WIN-RDP-WEAK-SECURITY-LAYER' -Severity 'medium' -Title 'RDP usa a camada de segurança RDP nativa' `
-                -Evidence 'SecurityLayer is 0 (native RDP encryption).' -Recommendation 'Exija TLS (SecurityLayer 2) para o RDP.' -References $Refs
+                -Evidence "SecurityLayer is 0 from $($layer.Source) (native RDP encryption)." -Recommendation 'Exija TLS (SecurityLayer 2) para o RDP.' -References $Refs
         }
-        if ($Data.NlaRequired -eq $true) {
+        if ($nla.Value -eq 1) {
             Add-Finding -Id 'WIN-RDP-ENABLED' -Severity 'info' -Category 'compliance' -Title 'Área de Trabalho Remota habilitada com NLA' `
-                -Evidence "RDP is enabled; NLA required; security layer $([int]$Data.SecurityLayer)." `
+                -Evidence "RDP is enabled; NLA required ($($nla.Source)); security layer $($layer.Value) ($($layer.Source))." `
                 -Recommendation 'Restrinja a porta 3389 por firewall e VPN.' -References $Refs
         }
     }
