@@ -79,3 +79,29 @@ def test_invalid_asset_id_is_credentials_missing(tmp_path: Path) -> None:
     target = RemoteTarget(host="h", user="u", connection="ssh")
     with pytest.raises(RemoteCredentialsMissing):
         make_transport_factory(target, "bad id", _store(tmp_path), getter)(_input())
+
+
+def test_any_backend_exception_is_credentials_missing_without_its_text(tmp_path: Path) -> None:
+    def getter(asset_id: str) -> dict[str, SecretStr]:
+        raise RuntimeError("backend dump with hunter2-secret")
+
+    target = RemoteTarget(host="h", user="u", connection="ssh")
+    with pytest.raises(RemoteCredentialsMissing) as caught:
+        make_transport_factory(target, "a", _store(tmp_path), getter)(_input())
+    assert "hunter2" not in f"{caught.value!s}{caught.value.__cause__!r}"
+
+
+def test_default_getter_is_looked_up_when_the_factory_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = RemoteTarget(host="h", user="u", connection="ssh")
+    factory = make_transport_factory(target, "asset-9", _store(tmp_path))
+    seen: list[str] = []
+
+    def patched(asset_id: str) -> dict[str, SecretStr]:
+        seen.append(asset_id)
+        return {"ssh_password": SecretStr("pw-123456")}
+
+    monkeypatch.setattr("audidash_core.credentials.get_credentials", patched)
+
+    assert isinstance(factory(_input()), SshTransport) and seen == ["asset-9"]
