@@ -69,7 +69,9 @@ MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-256
 Subsystem sftp /usr/lib/openssh/sftp-server
 EOF
   chmod 0600 /etc/ssh/sshd_config
-  # Least privilege: only the fixed bash command of the remote protocol, never "ALL".
+  # NOT least privilege: a rule on "bash -c *" lets the user run ANY command as root, so it is
+  # root-equivalent. It only narrows the rule to the command line of the remote protocol (which is
+  # what "privilege: root" plugins need), not what the command may do. Fine for a lab; see docs/plugins.md.
   printf 'audit ALL=(root) NOPASSWD: /usr/bin/bash --noprofile --norc -c *\n' >/etc/sudoers.d/audit
 fi
 chmod 0440 /etc/sudoers.d/audit
