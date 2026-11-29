@@ -23,11 +23,11 @@ import keyring.errors
 from keyring.backends import fail, null
 from pydantic import SecretStr
 
+from audidash_core.runner_common import MIN_SECRET_CHARS as MIN_SECRET_CHARS
+
 _ASSET_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SECRET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _INDEX_ENTRY = "__index__"
-# Shorter values cannot be reliably scrubbed from output (see runner scrubbing).
-MIN_SECRET_CHARS = 4
 _LOCK = threading.RLock()
 
 

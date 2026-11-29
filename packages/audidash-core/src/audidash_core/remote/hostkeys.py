@@ -27,17 +27,20 @@ _FINGERPRINT_PREFIX = "SHA256:"
 class HostKeyUnknown(Exception):
     """First contact with this host: the user must confirm ``fingerprint``."""
 
-    def __init__(self, host: str, port: int, fingerprint: str) -> None:
+    def __init__(self, host: str, port: int, fingerprint: str, key_type: str | None = None) -> None:
         super().__init__(f"unknown host key for {host}:{port} ({fingerprint})")
         self.host, self.port, self.fingerprint = host, port, fingerprint
+        self.key_type = key_type
 
 
 class HostKeyMismatch(Exception):
     """The host presents a key other than the trusted one (possible interception)."""
 
-    def __init__(self, host: str, port: int, fingerprint: str, expected: str) -> None:
+    def __init__(
+        self, host: str, port: int, fingerprint: str, expected: str, key_type: str | None = None
+    ) -> None:
         super().__init__(f"host key for {host}:{port} changed ({expected} -> {fingerprint})")
-        self.host, self.port = host, port
+        self.host, self.port, self.key_type = host, port, key_type
         self.fingerprint, self.expected = fingerprint, expected
 
 
@@ -179,12 +182,12 @@ class HostKeyStore:
         host, port = _normalize(host, port)
         known = [e for e in self.list() if (e.host, e.port) == (host, port)]
         if not known:
-            raise HostKeyUnknown(host, port, key.fingerprint)
+            raise HostKeyUnknown(host, port, key.fingerprint, key.key_type)
         if any(e.key == key for e in known):
             return
         same_type = [e for e in known if e.key.key_type == key.key_type]
         expected = (same_type or known)[0].key.fingerprint
-        raise HostKeyMismatch(host, port, key.fingerprint, expected)
+        raise HostKeyMismatch(host, port, key.fingerprint, expected, key.key_type)
 
     def add(self, host: str, port: int, key: HostKey) -> None:
         """Trust ``key`` for the host, replacing only the stored key of the same type."""

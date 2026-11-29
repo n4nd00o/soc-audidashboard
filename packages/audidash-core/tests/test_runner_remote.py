@@ -1,21 +1,32 @@
+import base64
 import json
+import shlex
 import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from audidash_core.manifest import TargetType, compute_hashes, load_manifest
+from audidash_core.manifest import (
+    TargetType,
+    compute_hashes,
+    load_manifest,
+    manifest_sha256,
+    read_manifest_bytes,
+)
 from audidash_core.remote import (
     RemoteAuthError,
     RemoteConnectError,
     RemoteCredentialsMissing,
+    RemoteError,
     RemoteOutput,
+    RemoteRequest,
 )
-from audidash_core.remote.hostkeys import HostKeyMismatch, HostKeyUnknown
+from audidash_core.remote.hostkeys import HostKeyMismatch, HostKeyStoreError, HostKeyUnknown
 from audidash_core.runner import (
     CANCELLED_REASON,
     MAX_STDOUT_BYTES,
+    HostKeyInfo,
     RunInput,
     RunResult,
     RunStatus,
@@ -23,6 +34,7 @@ from audidash_core.runner import (
     run_plugin,
     run_remote,
 )
+from audidash_core.runner_common import _payload
 from audidash_core.testing import FakeTransport
 from pydantic import SecretStr
 
@@ -103,7 +115,7 @@ def test_ok_run_returns_sanitized_findings_attributed_to_the_target(tmp_path: Pa
 
 
 def test_transport_receives_pinned_script_payload_and_limits(tmp_path: Path) -> None:
-    plugin = make_remote_plugin(tmp_path)
+    plugin = make_remote_plugin(tmp_path, credentials=["password"])
     fake = FakeTransport(_out(_ok()))
     cancel = threading.Event()
     result = _run(plugin, fake, timeout_s=42, cancel_event=cancel)
@@ -276,20 +288,25 @@ def test_transport_failures_map_to_reasons(
 
 
 def test_unknown_host_key_blocks_and_reports_the_fingerprint(tmp_path: Path) -> None:
-    fake = FakeTransport(error=HostKeyUnknown("srv-01", 22, FINGERPRINT))
+    fake = FakeTransport(error=HostKeyUnknown("srv-01", 22, FINGERPRINT, "ssh-ed25519"))
     result = _run(make_remote_plugin(tmp_path), fake)
     assert result.status is RunStatus.blocked
     assert result.reason == "host_key_unknown"
-    assert f"host_key_fingerprint:{FINGERPRINT}" in result.warnings
+    assert result.host_key == HostKeyInfo(
+        host="srv-01", port=22, key_type="ssh-ed25519", fingerprint=FINGERPRINT, expected=None
+    )
+    assert result.warnings == []
 
 
 def test_changed_host_key_blocks_and_reports_both_fingerprints(tmp_path: Path) -> None:
-    fake = FakeTransport(error=HostKeyMismatch("srv-01", 22, "SHA256:new", "SHA256:old"))
+    fake = FakeTransport(
+        error=HostKeyMismatch("srv-01", 22, "SHA256:new", "SHA256:old", "ssh-ed25519")
+    )
     result = _run(make_remote_plugin(tmp_path), fake)
     assert result.status is RunStatus.blocked
     assert result.reason == "host_key_changed"
-    assert "host_key_fingerprint:SHA256:new" in result.warnings
-    assert "host_key_expected:SHA256:old" in result.warnings
+    assert result.host_key is not None
+    assert (result.host_key.fingerprint, result.host_key.expected) == ("SHA256:new", "SHA256:old")
 
 
 def test_factory_errors_are_mapped_too(tmp_path: Path) -> None:
@@ -393,3 +410,162 @@ def test_request_repr_and_result_never_contain_the_password(tmp_path: Path) -> N
     result = _run(make_remote_plugin(tmp_path), fake)
     assert PASSWORD not in repr(fake.calls[0])
     assert PASSWORD not in result.model_dump_json()
+
+
+class _UnknownRemoteError(RemoteError):
+    pass
+
+
+def test_unknown_remote_error_subclass_maps_to_connect_failed(tmp_path: Path) -> None:
+    result = _run(make_remote_plugin(tmp_path), FakeTransport(error=_UnknownRemoteError("x")))
+    assert result.status is RunStatus.error
+    assert result.reason == "connect_failed"
+
+
+def test_host_key_store_error_is_blocked(tmp_path: Path) -> None:
+    result = _run(make_remote_plugin(tmp_path), FakeTransport(error=HostKeyStoreError("bad")))
+    assert result.status is RunStatus.blocked
+    assert result.reason == "host_key_store_error"
+
+
+def test_exit_97_means_the_target_rejected_the_payload(tmp_path: Path) -> None:
+    result = _run(make_remote_plugin(tmp_path), FakeTransport(_out(b"", exit_status=97)))
+    assert result.status is RunStatus.blocked
+    assert result.reason == "invalid_payload"
+
+
+@pytest.mark.parametrize("script", [b"echo a\r\necho b\r\n", b"echo \x00 nul\n"])
+def test_scripts_with_cr_or_nul_are_blocked_and_never_sent(tmp_path: Path, script: bytes) -> None:
+    fake = FakeTransport(_out(_ok()))
+    result = _run(make_remote_plugin(tmp_path, script), fake)
+    assert result.status is RunStatus.blocked
+    assert result.reason == "script_invalid_bytes"
+    assert fake.calls == []
+
+
+def test_only_allowlisted_credentials_reach_the_payload(tmp_path: Path) -> None:
+    plugin = make_remote_plugin(tmp_path, credentials=["api_token"])
+    run_input = _input(
+        credentials={
+            "api_token": SecretStr("token-value-1"),
+            "other": SecretStr("other-value-22"),
+            "ssh_password": SecretStr("login-pass-333"),
+            "ssh_key": SecretStr("key-material-44"),
+        }
+    )
+    fake = FakeTransport(_out(_ok()))
+    assert _run(plugin, fake, run_input=run_input).status is RunStatus.ok
+    sent = json.loads(fake.calls[0].request.payload)
+    assert sent["credentials"] == {"api_token": "token-value-1"}
+
+
+def test_default_allowlist_sends_no_credentials(tmp_path: Path) -> None:
+    fake = FakeTransport(_out(_ok()))
+    _run(make_remote_plugin(tmp_path), fake)
+    assert json.loads(fake.calls[0].request.payload)["credentials"] == {}
+
+
+def test_transport_secrets_never_reach_the_payload_even_if_allowlisted(tmp_path: Path) -> None:
+    plugin = make_remote_plugin(tmp_path)
+    manifest = load_manifest(plugin)
+    forged = manifest.model_copy(update={"credentials": ["ssh_password"]})
+    payload = _payload(
+        _input(credentials={"ssh_password": SecretStr("login-pass-333")}), forged.credentials
+    )
+    assert json.loads(payload)["credentials"] == {}
+
+
+def test_login_secrets_are_still_scrubbed_from_output(tmp_path: Path) -> None:
+    run_input = _input(credentials={"ssh_password": SecretStr("login-pass-333")})
+    out = _out(_ok([_finding(evidence="saw login-pass-333")]), stderr=b"err login-pass-333")
+    result = _run(make_remote_plugin(tmp_path), FakeTransport(out), run_input=run_input)
+    assert "login-pass-333" not in result.model_dump_json()
+
+
+def test_result_exposes_the_privilege(tmp_path: Path) -> None:
+    user = _run(make_remote_plugin(tmp_path / "u"), FakeTransport(_out(_ok())))
+    root = _run(make_remote_plugin(tmp_path / "r", privilege="root"), FakeTransport(_out(_ok())))
+    assert (user.privilege, root.privilege) == ("user", "root")
+
+
+def test_privilege_is_covered_by_the_pin(tmp_path: Path) -> None:
+    plugin = make_remote_plugin(tmp_path)
+    pinned = load_manifest(plugin)
+    digest = manifest_sha256((plugin / "plugin.yaml").read_bytes())
+    (plugin / "plugin.yaml").write_text(
+        (plugin / "plugin.yaml").read_text(encoding="utf-8") + "privilege: root\n",
+        encoding="utf-8",
+    )
+    fake = FakeTransport(_out(_ok()))
+    by_manifest = _run(plugin, fake, expected_manifest=pinned)
+    by_digest = _run(plugin, fake, expected_manifest_sha256=digest)
+    assert by_manifest.status is RunStatus.blocked and "differs" in (by_manifest.reason or "")
+    assert by_digest.status is RunStatus.blocked and "changed" in (by_digest.reason or "")
+    assert fake.calls == []
+
+
+def test_plugin_warnings_cannot_spoof_the_host_key_field(tmp_path: Path) -> None:
+    out = _out(_ok(warnings=["host_key_fingerprint:SHA256:fake"]))
+    result = _run(make_remote_plugin(tmp_path), FakeTransport(out))
+    assert result.status is RunStatus.ok
+    assert result.host_key is None
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        "base64:" + base64.b64encode(b"hunter2-very-secret").decode(),
+        "base64:" + base64.b64encode(b"hunter2-very-secret").decode().rstrip("="),
+        "quoted:" + shlex.quote("pa ss'w$ord-secret"),
+    ],
+)
+def test_secret_variants_are_scrubbed(tmp_path: Path, variant: str) -> None:
+    run_input = _input(
+        credentials={
+            "password": SecretStr("hunter2-very-secret"),
+            "q": SecretStr("pa ss'w$ord-secret"),
+        }
+    )
+    out = _out(_ok(warnings=[variant]), stderr=variant.encode())
+    result = _run(make_remote_plugin(tmp_path), FakeTransport(out), run_input=run_input)
+    assert variant.split(":", 1)[1] not in result.model_dump_json()
+
+
+def test_the_whole_payload_line_is_scrubbed(tmp_path: Path) -> None:
+    plugin = make_remote_plugin(tmp_path, credentials=["password"])
+    captured: list[str] = []
+
+    def handler(request: RemoteRequest) -> RemoteOutput:
+        captured.append(base64.b64encode(request.payload).decode())
+        return _out(b"", stderr=("dump " + captured[0]).encode(), exit_status=1)
+
+    result = _run(plugin, FakeTransport(handler=handler))
+    assert captured[0] not in result.stderr_tail
+    assert "[REDACTED:credential]" in result.stderr_tail
+
+
+def test_run_plugin_loads_the_manifest_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    real = read_manifest_bytes
+
+    def counting(plugin_dir: Path) -> bytes:
+        calls.append(plugin_dir)
+        return real(plugin_dir)
+
+    monkeypatch.setattr("audidash_core.runner_common.read_manifest_bytes", counting)
+    fake = FakeTransport(_out(_ok()))
+    result = run_plugin(make_remote_plugin(tmp_path), _input(), transport_factory=lambda _i: fake)
+    assert result.status is RunStatus.ok
+    assert len(calls) == 1
+
+
+def test_no_production_module_imports_the_test_helpers() -> None:
+    root = Path(__file__).resolve().parents[2]
+    offenders = [
+        str(path)
+        for path in root.glob("*/src/**/*.py")
+        if path.name != "testing.py" and "audidash_core.testing" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []

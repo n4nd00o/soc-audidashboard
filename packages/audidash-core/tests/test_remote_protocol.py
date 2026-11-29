@@ -1,15 +1,19 @@
 import base64
+import functools
 import json
+import os
 import re
 import shlex
 import shutil
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
 import pytest
 from audidash_core.manifest import Runtime
 from audidash_core.remote import (
+    BAD_PAYLOAD_EXIT,
     PAYLOAD_VAR,
     PRELUDE,
     RemoteOutput,
@@ -69,8 +73,10 @@ def test_script_bytes_are_sent_unchanged() -> None:
     assert build_stdin(script, b"{}").partition(b"\n")[2] == script
 
 
-def test_empty_payload_and_script() -> None:
-    assert build_stdin(b"", b"") == b"\n"
+def test_empty_script_is_allowed_but_an_empty_payload_fails_clearly() -> None:
+    assert build_stdin(b"", b"{}").endswith(b"\n")
+    with pytest.raises(ValueError, match="payload must not be empty"):
+        build_stdin(b"echo\n", b"")
 
 
 def test_stdin_is_deterministic() -> None:
@@ -146,14 +152,29 @@ def test_fake_transport_can_raise() -> None:
         )
 
 
+def _candidate_bashes() -> list[str]:
+    found: list[str] = []
+    if sys.platform == "win32":  # prefer Git Bash: the PATH one is often WSL's launcher
+        for var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            base = os.environ.get(var)
+            if base:
+                found += [str(Path(base) / "Git" / sub / "bash.exe") for sub in ("usr/bin", "bin")]
+    on_path = shutil.which("bash")
+    return [c for c in [*found, on_path] if c and Path(c).is_file()]
+
+
+@functools.cache
 def _bash() -> str | None:
-    path = shutil.which("bash")
-    if path is None:
-        return None
-    probe = subprocess.run(  # noqa: S603
-        [path, "-c", "echo ok"], capture_output=True, check=False, timeout=20
-    )
-    return path if probe.stdout.strip() == b"ok" else None
+    """A real POSIX bash, or None (WSL's System32 launcher does not count)."""
+    for path in _candidate_bashes():
+        if sys.platform == "win32" and "system32" in path.lower().replace("/", "\\"):
+            continue
+        probe = subprocess.run(  # noqa: S603
+            [path, "-c", "echo ok"], capture_output=True, check=False, timeout=20
+        )
+        if probe.stdout.strip() == b"ok":
+            return path
+    return None
 
 
 @pytest.mark.skipif(_bash() is None, reason="a working bash is required")
@@ -179,17 +200,34 @@ def test_real_bash_round_trips_payload_without_executing_it(tmp_path: Path, valu
 
 
 @pytest.mark.skipif(_bash() is None, reason="a working bash is required")
-def test_real_bash_rejects_a_non_base64_payload_line(tmp_path: Path) -> None:
+@pytest.mark.parametrize("line", [b"$(touch X)", b"", b"abc def", b"YWJj\\", b"`touch X`"])
+def test_real_bash_rejects_a_non_base64_payload_line(tmp_path: Path, line: bytes) -> None:
     bash = _bash()
     assert bash is not None
     done = subprocess.run(  # noqa: S603
         [bash, "--noprofile", "--norc", "-c", PRELUDE],
-        input=b"$(touch X)\necho SCRIPT-RAN\n",
+        input=line + b"\ntouch SCRIPT-RAN; echo SCRIPT-RAN\n",
         capture_output=True,
         check=False,
         timeout=60,
         cwd=tmp_path,
     )
-    assert done.returncode != 0
-    assert b"SCRIPT-RAN" not in done.stdout
+    assert done.returncode == BAD_PAYLOAD_EXIT == 97
+    assert done.stdout == b""
     assert not (tmp_path / "X").exists()
+    assert not (tmp_path / "SCRIPT-RAN").exists()
+
+
+@pytest.mark.skipif(_bash() is None, reason="a working bash is required")
+def test_real_bash_exits_97_when_stdin_is_empty(tmp_path: Path) -> None:
+    bash = _bash()
+    assert bash is not None
+    done = subprocess.run(  # noqa: S603
+        [bash, "--noprofile", "--norc", "-c", PRELUDE],
+        input=b"",
+        capture_output=True,
+        check=False,
+        timeout=60,
+        cwd=tmp_path,
+    )
+    assert done.returncode == BAD_PAYLOAD_EXIT
