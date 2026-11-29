@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -40,11 +41,21 @@ from audidash_core.manifest import (
     Runtime,
     TargetType,
     manifest_sha256,
+    matches_hashes,
     parse_manifest,
     read_manifest_bytes,
     verify_integrity,
 )
 from audidash_core.proc import ProcessGroup
+from audidash_core.remote import (
+    RemoteAuthError,
+    RemoteConnectError,
+    RemoteCredentialsMissing,
+    RemoteOutput,
+    RemoteRequest,
+    RemoteTransport,
+)
+from audidash_core.remote.hostkeys import HostKeyMismatch, HostKeyUnknown
 from audidash_core.sanitizer import redact, redact_capped, sanitize_finding
 
 MAX_STDOUT_BYTES = 10 * 1024 * 1024
@@ -300,8 +311,12 @@ class _Scrubber:
 
 
 def _stderr_text(capture: _Capture, scrub: _Scrubber) -> str:
-    text = bytes(capture.stderr_tail).decode("utf-8", errors="replace")
-    if capture.stderr_truncated:
+    return _scrub_stderr(bytes(capture.stderr_tail), capture.stderr_truncated, scrub)
+
+
+def _scrub_stderr(raw: bytes, truncated: bool, scrub: _Scrubber) -> str:
+    text = raw.decode("utf-8", errors="replace")
+    if truncated:
         # Drop the leading partial token so a cut secret cannot leak its suffix.
         cut = min((i for i in (text.find(c) for c in " \t\r\n") if i >= 0), default=-1)
         text = text[cut + 1 :] if cut >= 0 else ""
@@ -531,13 +546,181 @@ def _run_local(
         if output is None:
             return run.result(RunStatus.error, "invalid_output", stderr_tail=stderr_tail)
 
+    return _ok_result(run, output, scrub, run_input.target, stderr_tail)
+
+
+def _ok_result(
+    run: _Run, output: PluginOutput, scrub: _Scrubber, target: str, stderr_tail: str
+) -> RunResult:
+    """Sanitized findings and warnings of a plugin's valid output."""
     warnings = [
         scrub(redact_capped(scrub(w), _MAX_WARNING_CHARS)) for w in output.warnings[:_MAX_WARNINGS]
     ]
     findings: list[Finding] = []
     for raw_finding in output.findings:
-        finding, key_redacted = scrub.finding(raw_finding, run_input.target)
+        finding, key_redacted = scrub.finding(raw_finding, target)
         findings.append(finding)
         if key_redacted:
             warnings.append(f"item_key redacted for {finding.id}")
     return run.result(RunStatus.ok, None, findings, warnings, stderr_tail)
+
+
+# --- remote execution -------------------------------------------------------------------
+
+RemoteTransportFactory = Callable[[RunInput], RemoteTransport]
+
+_MAX_REMOTE_STDERR_BYTES = _STDERR_TAIL_BYTES
+
+
+def run_plugin(
+    plugin_dir: Path,
+    run_input: RunInput,
+    timeout_s: int = DEFAULT_TIMEOUT_S,
+    *,
+    expected_manifest: PluginManifest | None = None,
+    expected_manifest_sha256: str | None = None,
+    cancel_event: threading.Event | None = None,
+    python: Path | None = None,
+    transport_factory: RemoteTransportFactory | None = None,
+) -> RunResult:
+    """Run a plugin according to its ``execution`` mode (``run_local`` or ``run_remote``)."""
+    pin = _Pin(expected_manifest, expected_manifest_sha256)
+    peek = _Run(plugin_dir, run_input)
+    try:
+        loaded = _load_pinned(peek, plugin_dir, pin)
+    except Exception as exc:  # safety net: never let a plugin failure escape
+        return peek.result(RunStatus.error, f"internal_error:{type(exc).__name__}")
+    if isinstance(loaded, PluginManifest) and loaded.execution is Execution.remote:
+        return run_remote(
+            plugin_dir,
+            run_input,
+            timeout_s,
+            expected_manifest=expected_manifest,
+            expected_manifest_sha256=expected_manifest_sha256,
+            cancel_event=cancel_event,
+            transport_factory=transport_factory,
+        )
+    return run_local(
+        plugin_dir,
+        run_input,
+        timeout_s,
+        expected_manifest=expected_manifest,
+        expected_manifest_sha256=expected_manifest_sha256,
+        cancel_event=cancel_event,
+        python=python,
+    )
+
+
+def run_remote(
+    plugin_dir: Path,
+    run_input: RunInput,
+    timeout_s: int = DEFAULT_TIMEOUT_S,
+    *,
+    expected_manifest: PluginManifest | None = None,
+    expected_manifest_sha256: str | None = None,
+    cancel_event: threading.Event | None = None,
+    transport_factory: RemoteTransportFactory | None = None,
+) -> RunResult:
+    """Run a remote plugin through an injected transport; failures are reported via status.
+
+    The pinned script bytes are read once, verified against the manifest hashes and sent as
+    they are: the disk is never consulted again. ``transport_factory`` builds the transport
+    for this run (it must not connect yet). Without one the result is ``blocked`` /
+    ``remote_not_supported``. Credentials in ``run_input`` reach only the payload and are
+    scrubbed from everything that comes back.
+    """
+    run = _Run(plugin_dir, run_input)
+    pin = _Pin(expected_manifest, expected_manifest_sha256)
+    try:
+        return _run_remote(
+            run, plugin_dir, run_input, timeout_s, pin, cancel_event, transport_factory
+        )
+    except Exception as exc:  # safety net: never let a transport failure escape
+        return run.result(RunStatus.error, f"internal_error:{type(exc).__name__}")
+
+
+def _read_pinned_script(plugin_dir: Path, manifest: PluginManifest) -> bytes:
+    """The entrypoint bytes, read once and checked against the hashed manifest files."""
+    files: dict[str, bytes] = {}
+    for relative in manifest.files:
+        try:
+            files[relative] = (plugin_dir / relative).read_bytes()
+        except (OSError, ValueError) as exc:
+            raise IntegrityError(f"{plugin_dir.name}: cannot read {relative!r}: {exc}") from exc
+    if not matches_hashes(manifest, files):
+        raise IntegrityError(f"{plugin_dir.name}: files differ from the manifest hashes")
+    return files[manifest.entrypoint]
+
+
+def _run_remote(
+    run: _Run,
+    plugin_dir: Path,
+    run_input: RunInput,
+    timeout_s: int,
+    pin: _Pin,
+    cancel_event: threading.Event | None,
+    transport_factory: RemoteTransportFactory | None,
+) -> RunResult:
+    loaded = _load_pinned(run, plugin_dir, pin)
+    if isinstance(loaded, RunResult):
+        return loaded
+    manifest = loaded
+    if manifest.execution is not Execution.remote or transport_factory is None:
+        return run.result(RunStatus.blocked, "remote_not_supported")
+    try:
+        script = _read_pinned_script(plugin_dir, manifest)
+    except IntegrityError as exc:
+        return run.result(RunStatus.blocked, f"integrity: {_short(str(exc))}")
+    try:
+        payload = _payload(run_input)
+    except (TypeError, ValueError):
+        return run.result(RunStatus.error, "invalid_input")
+    if cancel_event is not None and cancel_event.is_set():
+        return run.result(RunStatus.error, CANCELLED_REASON)
+    request = RemoteRequest(manifest.runtime, manifest.privilege, script, payload)
+    try:
+        output = transport_factory(run_input).run_script(
+            request,
+            timeout_s=timeout_s,
+            cancel_event=cancel_event,
+            max_stdout_bytes=MAX_STDOUT_BYTES,
+            max_stderr_bytes=_MAX_REMOTE_STDERR_BYTES,
+        )
+    except (HostKeyUnknown, HostKeyMismatch) as exc:
+        return _host_key_result(run, exc)
+    except RemoteAuthError:
+        return run.result(RunStatus.blocked, "auth_failed")
+    except RemoteCredentialsMissing:
+        return run.result(RunStatus.blocked, "credentials_missing")
+    except RemoteConnectError:
+        return run.result(RunStatus.error, "connect_failed")
+    return _remote_result(run, output, _Scrubber(run_input.credentials), run_input.target)
+
+
+def _host_key_result(run: _Run, exc: HostKeyUnknown | HostKeyMismatch) -> RunResult:
+    """Blocked result carrying the fingerprint(s) the user has to judge (not secrets)."""
+    warnings = [f"host_key_fingerprint:{exc.fingerprint}"]
+    if isinstance(exc, HostKeyMismatch):
+        warnings.append(f"host_key_expected:{exc.expected}")
+        return run.result(RunStatus.blocked, "host_key_changed", warnings=warnings)
+    return run.result(RunStatus.blocked, "host_key_unknown", warnings=warnings)
+
+
+def _remote_result(run: _Run, output: RemoteOutput, scrub: _Scrubber, target: str) -> RunResult:
+    """Turn what the transport returned into a RunResult (same rules as a local run)."""
+    stderr_raw = output.stderr[-_MAX_REMOTE_STDERR_BYTES:]
+    stderr_cut = output.stderr_truncated or len(output.stderr) > len(stderr_raw)
+    tail = _scrub_stderr(stderr_raw, stderr_cut, scrub)
+    if output.cancelled:
+        return run.result(RunStatus.error, CANCELLED_REASON, stderr_tail=tail)
+    if output.timed_out:
+        return run.result(RunStatus.timeout, "remote_timeout", stderr_tail=tail)
+    if output.stdout_truncated or len(output.stdout) > MAX_STDOUT_BYTES:
+        return run.result(RunStatus.error, "output_too_large", stderr_tail=tail)
+    if output.exit_status != 0:
+        code = "unknown" if output.exit_status is None else output.exit_status
+        return run.result(RunStatus.error, f"exit_code:{code}", stderr_tail=tail)
+    parsed = _parse(output.stdout)
+    if parsed is None:
+        return run.result(RunStatus.error, "invalid_output", stderr_tail=tail)
+    return _ok_result(run, parsed, scrub, target, tail)
