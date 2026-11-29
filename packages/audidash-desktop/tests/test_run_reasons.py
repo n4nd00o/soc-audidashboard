@@ -13,6 +13,9 @@ REMOTE_REASONS = [
     "remote_timeout",
     "credentials_missing",
     "remote_not_supported",
+    "invalid_payload",
+    "host_key_store_error",
+    "script_invalid_bytes",
 ]
 
 
