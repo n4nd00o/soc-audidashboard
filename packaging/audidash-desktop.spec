@@ -6,6 +6,7 @@
 # Output: dist/audidash-desktop/ (a plain onedir folder on every OS, no .app BUNDLE). The frozen executable is never a
 # Python for plugins: they run with a system Python >= 3.12 (see audidash_core.interpreter).
 # ruff: noqa
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_submodules
@@ -54,8 +55,8 @@ a = Analysis(  # noqa: F821
         *collect_submodules("spnego"),
         "bcrypt",
         "nacl",
-        "sspilib",
         "cryptography.hazmat.primitives.asymmetric.ed25519",
+        *(["sspilib"] if sys.platform == "win32" else []),  # SSPI is Windows-only
     ],
     excludes=["tkinter"],
     noarchive=False,
