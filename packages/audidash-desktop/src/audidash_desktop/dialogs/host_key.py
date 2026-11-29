@@ -51,7 +51,7 @@ class HostKeyDialog(QDialog):
         self.setModal(True)
         self.fingerprint_label = _facts_label(
             [
-                f"Alvo: {_endpoint(info)}",
+                f"Alvo (host fixado na conexão do ativo): {_endpoint(info)}",
                 f"Tipo da chave: {info.key_type or 'desconhecido'}",
                 f"SHA-256: {info.fingerprint}",
             ]
@@ -83,7 +83,7 @@ class HostKeyChangedDialog(QDialog):
         intro.setStyleSheet(ERROR_STYLE)
         self.fingerprint_label = _facts_label(
             [
-                f"Alvo: {_endpoint(info)}",
+                f"Alvo (host fixado na conexão do ativo): {_endpoint(info)}",
                 f"Tipo da chave: {info.key_type or 'desconhecido'}",
                 f"Esperada: {info.expected or 'desconhecida'}",
                 f"Recebida: {info.fingerprint}",

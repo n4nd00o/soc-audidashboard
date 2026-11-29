@@ -93,6 +93,8 @@ class FakeRemote:
         self.threads: list[int] = []
         self.trusted: list[HostKeyInfo] = []
         self.trust_error: Exception | None = None
+        self.gate: threading.Event | None = None  # when set, trust waits for it
+        self.entered = threading.Event()
 
     def run(self, *args: Any, **kwargs: Any) -> RunResult:
         self.calls.append({"args": args, **kwargs})
@@ -102,6 +104,9 @@ class FakeRemote:
     def trust(self, info: HostKeyInfo, *, confirmed: bool, **kwargs: Any) -> None:
         assert confirmed is True
         self.threads.append(threading.get_ident())
+        if self.gate is not None:
+            self.entered.set()
+            assert self.gate.wait(10)
         if self.trust_error is not None:
             raise self.trust_error
         self.trusted.append(info)
@@ -420,3 +425,163 @@ def test_a_service_error_is_shown_as_its_own_message(
 
     qtbot.waitUntil(lambda: "danificado" in page.status_label.text(), timeout=5000)
     qtbot.waitUntil(lambda: not page.running, timeout=5000)
+
+
+def _open_trust_dialog(qtbot: QtBot, page: RunPage) -> HostKeyDialog:
+    _start(qtbot, page)
+    qtbot.waitUntil(lambda: isinstance(page.host_keys.dialog, HostKeyDialog), timeout=5000)
+    dialog = page.host_keys.dialog
+    assert isinstance(dialog, HostKeyDialog)
+    qtbot.addWidget(dialog)
+    return dialog
+
+
+def test_cancel_with_the_dialog_open_reports_the_blocked_run_and_trusts_nothing(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    assets_spy: Any,  # noqa: F811
+) -> None:
+    fake = FakeRemote(_unknown())
+    _install(monkeypatch, fake)
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch)
+    page.show()
+    dialog = _open_trust_dialog(qtbot, page)
+    trust_button = dialog.trust_button
+
+    with qtbot.waitSignal(page.run_finished, timeout=5000) as blocker:
+        page.cancel_button.click()
+    trust_button.click()  # a late click on the (closed) dialog
+
+    assert blocker.args[0].reason == "host_key_unknown"
+    qtbot.wait(100)
+    assert fake.trusted == [] and len(fake.calls) == 1
+    assert not page.running
+
+
+def test_cancel_while_trusting_does_not_rerun(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    assets_spy: Any,  # noqa: F811
+) -> None:
+    fake = FakeRemote(_unknown())
+    fake.gate = threading.Event()
+    _install(monkeypatch, fake)
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch)
+    page.show()
+    dialog = _open_trust_dialog(qtbot, page)
+    dialog.trust_button.click()
+    qtbot.waitUntil(fake.entered.is_set, timeout=5000)
+    assert page.running
+
+    page.cancel_button.click()
+    with qtbot.waitSignal(page.run_finished, timeout=5000) as blocker:
+        fake.gate.set()
+
+    assert blocker.args[0].reason == "host_key_unknown"
+    assert len(fake.calls) == 1
+    assert not page.running
+
+
+def test_closing_the_page_while_trusting_never_starts_a_new_run(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    assets_spy: Any,  # noqa: F811
+) -> None:
+    fake = FakeRemote(_unknown(), _result())
+    fake.gate = threading.Event()
+    _install(monkeypatch, fake)
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch)
+    page.show()
+    finished: list[object] = []
+    page.run_finished.connect(lambda result, _asset: finished.append(result))
+    dialog = _open_trust_dialog(qtbot, page)
+    dialog.trust_button.click()
+    qtbot.waitUntil(fake.entered.is_set, timeout=5000)
+
+    page.close()
+    fake.gate.set()
+    qtbot.wait(300)
+
+    assert len(fake.calls) == 1
+    assert finished == []
+    assert page.worker is None
+
+
+def test_closing_the_page_with_the_dialog_open_reports_nothing(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    assets_spy: Any,  # noqa: F811
+) -> None:
+    fake = FakeRemote(_unknown(), _result())
+    _install(monkeypatch, fake)
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch)
+    page.show()
+    finished: list[object] = []
+    page.run_finished.connect(lambda result, _asset: finished.append(result))
+    dialog = _open_trust_dialog(qtbot, page)
+    trust_button = dialog.trust_button
+
+    page.close()
+    trust_button.click()
+    qtbot.wait(200)
+
+    assert page.host_keys.dialog is None
+    assert finished == [] and fake.trusted == [] and len(fake.calls) == 1
+
+
+def test_a_changed_key_on_the_retry_run_shows_the_warning(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    assets_spy: Any,  # noqa: F811
+) -> None:
+    fake = FakeRemote(_unknown(), _changed())
+    _install(monkeypatch, fake)
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch)
+    page.show()
+    dialog = _open_trust_dialog(qtbot, page)
+
+    dialog.trust_button.click()
+
+    qtbot.waitUntil(lambda: isinstance(page.host_keys.dialog, HostKeyChangedDialog), timeout=5000)
+    changed = page.host_keys.dialog
+    assert isinstance(changed, HostKeyChangedDialog)
+    with qtbot.waitSignal(page.run_finished, timeout=5000) as blocker:
+        _button(changed, "Fechar").click()
+    assert blocker.args[0].reason == "host_key_changed"
+    assert len(fake.calls) == 2 and len(fake.trusted) == 1
+
+
+def test_the_root_box_is_cleared_after_it_closes(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    assets_spy: Any,  # noqa: F811
+) -> None:
+    _install(monkeypatch, FakeRemote(_result(privilege="root")))
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch, privilege="root")
+    page.show()
+    page.start_run()
+    box = page.root_box
+    assert box is not None
+
+    [b for b in box.buttons() if b.text() == "Cancelar"][0].click()
+
+    assert page.root_box is None
+    assert page.confirm_dialog is None
