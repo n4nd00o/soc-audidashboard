@@ -10,7 +10,7 @@ It never installs anything and never refreshes the package index, so the result 
 |---|---|---|
 | `LNX-UPD-SECURITY` | medium | at least one pending update comes from a security repository |
 | `LNX-UPD-PENDING` | low | other (non-security) updates are pending |
-| `LNX-UPD-PARTIAL` | info | the run was unprivileged (index not refreshed) |
+| `LNX-UPD-PARTIAL` | info | the query failed (`apt-get -s` error, or `check-update` exit status other than 0/100; a warning is added and no count is reported), or the run was unprivileged (index not refreshed) |
 
 ## References
 
