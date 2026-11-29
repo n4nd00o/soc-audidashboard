@@ -25,6 +25,7 @@ from audidash_core.remote import (
     RemoteRequest,
     RemoteTransport,
     WinrmInsecureRefused,
+    WinrmKerberosUnavailable,
 )
 from audidash_core.remote.hostkeys import HostKeyMismatch, HostKeyStoreError, HostKeyUnknown
 from audidash_core.runner_common import (
@@ -103,6 +104,8 @@ def execute_remote(
         return run.result(RunStatus.blocked, f"integrity: {_short(str(exc))}")
     if manifest.runtime is Runtime.bash and any(byte in script for byte in _FORBIDDEN_SCRIPT_BYTES):
         return run.result(RunStatus.blocked, "script_invalid_bytes")
+    if manifest.runtime is Runtime.powershell and not _is_utf8(script):
+        return run.result(RunStatus.blocked, "script_invalid_encoding")
     try:
         payload = _payload(run_input, manifest.credentials)
     except (TypeError, ValueError):
@@ -125,6 +128,8 @@ def execute_remote(
         return _host_key_result(run, exc)
     except HostKeyStoreError:
         return run.result(RunStatus.blocked, "host_key_store_error")
+    except WinrmKerberosUnavailable:
+        return run.result(RunStatus.blocked, "winrm_kerberos_unavailable")
     except WinrmInsecureRefused:
         return run.result(RunStatus.blocked, "winrm_insecure_refused")
     except RemoteAuthError:
@@ -134,6 +139,14 @@ def execute_remote(
     except RemoteError:
         return run.result(RunStatus.error, "connect_failed")
     return _remote_result(run, output, scrub, run_input.target)
+
+
+def _is_utf8(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 def _read_pinned_script(plugin_dir: Path, manifest: PluginManifest) -> bytes:

@@ -22,6 +22,7 @@ from audidash_core.remote import (
     RemoteOutput,
     RemoteRequest,
     WinrmInsecureRefused,
+    WinrmKerberosUnavailable,
 )
 from audidash_core.remote.hostkeys import HostKeyMismatch, HostKeyStoreError, HostKeyUnknown
 from audidash_core.runner import (
@@ -140,6 +141,23 @@ def test_root_privilege_is_forwarded(tmp_path: Path) -> None:
     fake = FakeTransport(_out(_ok()))
     assert _run(plugin, fake).status is RunStatus.ok
     assert fake.calls[0].request.privilege == "root"
+
+
+def test_powershell_script_that_is_not_utf8_is_blocked_before_the_transport(
+    tmp_path: Path,
+) -> None:
+    plugin = make_remote_plugin(
+        tmp_path,
+        b"Write-Output " + bytes([0xFF, 0xFE]) + bytes([10]),
+        name="windows-latin",
+        runtime="powershell",
+        connection="winrm",
+        targets=["windows"],
+    )
+    fake = FakeTransport(_out(_ok()))
+    result = _run(plugin, fake, run_input=_input(target_type=TargetType.windows))
+    assert (result.status, result.reason) == (RunStatus.blocked, "script_invalid_encoding")
+    assert fake.calls == []
 
 
 def test_powershell_script_with_crlf_is_not_refused(tmp_path: Path) -> None:
@@ -293,6 +311,7 @@ def test_run_plugin_runs_local_plugins_locally(tmp_path: Path) -> None:
         (RemoteConnectError("refused"), RunStatus.error, "connect_failed"),
         (RemoteCredentialsMissing("none"), RunStatus.blocked, "credentials_missing"),
         (WinrmInsecureRefused("http"), RunStatus.blocked, "winrm_insecure_refused"),
+        (WinrmKerberosUnavailable("no gssapi"), RunStatus.blocked, "winrm_kerberos_unavailable"),
     ],
 )
 def test_transport_failures_map_to_reasons(
