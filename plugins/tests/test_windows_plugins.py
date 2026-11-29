@@ -89,7 +89,7 @@ def test_every_plugin_has_fixtures_for_a_clean_and_a_flagged_case() -> None:
 def test_plugin_output_follows_the_contract_on_recorded_data(plugin_id: str, case: Path) -> None:
     assert POWERSHELL is not None
     expect = json.loads(case.read_text(encoding="utf-8"))["expect"]
-    env = {**os.environ, "AUDIDASH_FIXTURE_DATA": str(case)}
+    env = {**os.environ, "AUDIDASH_FIXTURE_DATA": str(case), "AUDIDASH_FIXTURE_MODE": "1"}
     proc = subprocess.run(  # noqa: S603 - fixed argv, fixture data only
         [
             POWERSHELL,
@@ -112,6 +112,33 @@ def test_plugin_output_follows_the_contract_on_recorded_data(plugin_id: str, cas
         assert severity in {f.severity.value for f in output.findings if f.id == finding_id}
     assert len(output.warnings) == expect["warnings"]
     assert all(f.references for f in output.findings)
+
+
+@requires_powershell
+def test_fixture_data_hook_is_inert_without_fixture_mode(tmp_path: Path) -> None:
+    assert POWERSHELL is not None
+    sentinel = "FIXTURESENTINEL"
+    member = {"Name": sentinel, "Sid": "S-1-5-21-1-2-3-1001", "Class": "User", "Source": "Local"}
+    case = tmp_path / "case.json"
+    case.write_text(json.dumps({"data": {"Members": [member]}}), encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "AUDIDASH_FIXTURE_MODE"}
+    env["AUDIDASH_FIXTURE_DATA"] = str(case)
+    proc = subprocess.run(  # noqa: S603 - fixed argv
+        [
+            POWERSHELL,
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            str(DRIVER),
+            "-Script",
+            str(PLUGINS_DIR / "windows-local-admins" / "run.ps1"),
+        ],
+        capture_output=True,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+    assert sentinel not in proc.stdout.decode("utf-8", "replace")
 
 
 @requires_powershell

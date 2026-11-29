@@ -8,7 +8,7 @@ runtime: powershell
 execution: remote
 entrypoint: run.ps1
 files:
-  run.ps1: "11b521d80387a59e00fe1ca83420ae584aadcd941ce5fd8399423b7a294782a4"
+  run.ps1: "80c9d8576642e18dce46a673adf56292408d6c88f0b56074f8c7a5aaa3f90f6d"
 targets: [windows]
 connection: winrm
 privilege: user
