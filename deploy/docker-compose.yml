@@ -18,6 +18,11 @@ x-ssh-lab: &ssh-lab
   cap_drop: [ALL]
   cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, SYS_CHROOT, KILL, AUDIT_WRITE, NET_BIND_SERVICE]
   restart: "no"
+  healthcheck:
+    test: ["CMD-SHELL", "ss -ltn | grep -q ':22 '"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
   networks: [lab]
 
 services:
