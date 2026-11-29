@@ -22,8 +22,9 @@ from audidash_core.manifest import (
     TargetType,
     read_manifest,
 )
+from audidash_core.messages import REASON_LABELS as CORE_REASON_LABELS
 from audidash_core.params import ParameterError
-from audidash_core.runner import CANCELLED_REASON, RunInput, RunResult, RunStatus
+from audidash_core.runner import RunInput, RunResult, RunStatus
 from audidash_core.scoring import Band, Criticality, ScoredFinding, asset_score, band
 from PySide6.QtCore import QSettings, Signal
 from PySide6.QtGui import QCloseEvent, QShowEvent
@@ -66,24 +67,7 @@ STATUS_LABELS: dict[RunStatus, str] = {
     RunStatus.blocked: "bloqueado",
 }
 PYTHON_NOT_FOUND = "Python 3.12+ não encontrado — configure em Conta › Configurações"
-REASON_LABELS = {
-    CANCELLED_REASON: "cancelado pelo usuário",
-    "timeout": "tempo limite atingido",
-    "python_not_found": PYTHON_NOT_FOUND,
-    "remote_not_supported": "execução remota indisponível neste contexto",
-    "host_key_unknown": "chave do host desconhecida — confirme a impressão digital",
-    "host_key_changed": "a chave do host mudou — possível interceptação, nada foi enviado",
-    "auth_failed": "autenticação recusada pelo alvo",
-    "connect_failed": "não foi possível conectar ao alvo",
-    "remote_timeout": "tempo limite da execução remota atingido",
-    "invalid_payload": "o alvo recusou os dados enviados (payload inválido)",
-    "host_key_store_error": "arquivo de chaves de host danificado — redefina-o nas configurações",
-    "script_invalid_bytes": "script do plugin contém bytes inválidos (CR ou NUL)",
-    "winrm_kerberos_unavailable": "Kerberos indisponível: instale o pacote gssapi neste sistema",
-    "script_invalid_encoding": "script do plugin não está em UTF-8",
-    "winrm_insecure_refused": "WinRM recusado: só HTTPS, certificado válido, Negotiate/Kerberos",
-    "credentials_missing": "credencial do ativo não cadastrada no chaveiro do sistema",
-}
+REASON_LABELS = {**CORE_REASON_LABELS, "python_not_found": PYTHON_NOT_FOUND}
 BAND_LABELS: dict[Band, str] = {
     Band.low: "Baixo",
     Band.moderate: "Moderado",
