@@ -66,20 +66,48 @@ MANAGER=""
 TOTAL_LIST=""
 SECURITY_LIST=""
 
+FAILURE=""
+# dnf/yum check-update: exit 0 = nothing pending, 100 = updates available, anything else = error.
+ad_check_update_names() { # stdin: check-update output -> package names
+  awk '/^Obsoleting Packages/ { exit } NF == 3 && $1 ~ /\./ { print $1 }'
+}
+
 if ad_has apt-get; then
   MANAGER="apt"
-  SIM=$(apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null | grep '^Inst ')
+  SIM=$(apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null)
+  APT_RC=$?
+  if [ "$APT_RC" != 0 ]; then FAILURE="apt-get -s upgrade exited with status $APT_RC"; fi
+  SIM=$(printf '%s\n' "$SIM" | grep '^Inst ')
   TOTAL_LIST=$(printf '%s\n' "$SIM" | awk 'NF { print $2 }')
-  SECURITY_LIST=$(printf '%s\n' "$SIM" | grep -i 'security' | awk 'NF { print $2 }')
+  # Security = the origin segment (the last parenthesis of the Inst line), never the package name.
+  SECURITY_LIST=$(printf '%s\n' "$SIM" | awk '
+    NF {
+      n = split($0, parts, "(")
+      if (tolower(parts[n]) ~ /-security|debian-security/) print $2
+    }')
 elif ad_has dnf || ad_has yum; then
   if ad_has dnf; then MANAGER="dnf"; else MANAGER="yum"; fi
-  # check-update exits 100 when updates exist; -C keeps it on the local metadata cache.
-  TOTAL_LIST=$("$MANAGER" -q -C check-update 2>/dev/null |
-    awk '/^Obsoleting Packages/ { exit } NF == 3 && $1 ~ /\./ { print $1 }')
-  SECURITY_LIST=$("$MANAGER" -q -C check-update --security 2>/dev/null |
-    awk '/^Obsoleting Packages/ { exit } NF == 3 && $1 ~ /\./ { print $1 }')
+  # -C keeps it on the local metadata cache.
+  TOTAL_RAW=$("$MANAGER" -q -C check-update 2>/dev/null)
+  TOTAL_RC=$?
+  SECURITY_RAW=$("$MANAGER" -q -C check-update --security 2>/dev/null)
+  SECURITY_RC=$?
+  TOTAL_LIST=$(printf '%s\n' "$TOTAL_RAW" | ad_check_update_names)
+  SECURITY_LIST=$(printf '%s\n' "$SECURITY_RAW" | ad_check_update_names)
+  for rc in "$TOTAL_RC" "$SECURITY_RC"; do
+    case $rc in 0 | 100) ;; *) FAILURE="$MANAGER check-update exited with status $rc" ;; esac
+  done
 else
   ad_warn "No supported package manager (apt, dnf or yum) was found."
+  ad_done
+fi
+
+if [ -n "$FAILURE" ]; then
+  # Never report "0 updates" when the query itself failed.
+  ad_warn "$FAILURE; the pending-update count is unknown."
+  ad_finding LNX-UPD-PARTIAL info compliance "Verificação parcial: a consulta de atualizações pendentes falhou ($MANAGER)" \
+    "$FAILURE; no update count could be determined." \
+    "Verifique o gerenciador de pacotes (cache de metadados, rede, repositórios) e execute o plugin novamente." "$REFS"
   ad_done
 fi
 
