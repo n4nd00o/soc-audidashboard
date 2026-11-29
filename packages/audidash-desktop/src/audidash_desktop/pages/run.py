@@ -76,6 +76,9 @@ REASON_LABELS = {
     "auth_failed": "autenticação recusada pelo alvo",
     "connect_failed": "não foi possível conectar ao alvo",
     "remote_timeout": "tempo limite da execução remota atingido",
+    "invalid_payload": "o alvo recusou os dados enviados (payload inválido)",
+    "host_key_store_error": "arquivo de chaves de host danificado — redefina-o nas configurações",
+    "script_invalid_bytes": "script do plugin contém bytes inválidos (CR ou NUL)",
     "credentials_missing": "credencial do ativo não cadastrada no chaveiro do sistema",
 }
 BAND_LABELS: dict[Band, str] = {
