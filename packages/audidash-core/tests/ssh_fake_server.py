@@ -1,6 +1,7 @@
 """An in-process paramiko SSH server on 127.0.0.1 that emulates the remote side of a run."""
 
 import socket
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -8,29 +9,45 @@ from pathlib import Path
 
 import paramiko
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from paramiko import common
 
 # (command, stdin) -> (stdout, stderr, exit status). May block on ``release`` to simulate a hang.
-ExecHandler = Callable[[str, bytes], tuple[bytes, bytes, int]]
+ExecHandler = Callable[[str, bytes], tuple[bytes, bytes, int | None]]
 USER = "audit"
 PASSWORD = "S3cret-pass-w0rd"  # noqa: S105 - test fixture
 
 
-def write_ed25519_key(path: Path, passphrase: bytes | None = None) -> paramiko.PKey:
-    """Generate an ed25519 OpenSSH private key file; returns the matching public PKey."""
-    private = ed25519.Ed25519PrivateKey.generate()
+KEY_KINDS = ["ed25519", "ecdsa-openssh", "rsa-openssh", "rsa-pem"]
+
+
+def write_private_key(path: Path, kind: str, passphrase: bytes | None = None) -> paramiko.PKey:
+    """Write a private key file of ``kind`` and return the matching public PKey."""
+    private: ed25519.Ed25519PrivateKey | ec.EllipticCurvePrivateKey | rsa.RSAPrivateKey
+    if kind == "ed25519":
+        private = ed25519.Ed25519PrivateKey.generate()
+    elif kind.startswith("ecdsa"):
+        private = ec.generate_private_key(ec.SECP256R1())
+    else:
+        private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    fmt = (
+        serialization.PrivateFormat.TraditionalOpenSSL
+        if kind.endswith("pem")
+        else serialization.PrivateFormat.OpenSSH
+    )
     encryption: serialization.KeySerializationEncryption = (
         serialization.BestAvailableEncryption(passphrase)
         if passphrase
         else serialization.NoEncryption()
     )
-    pem = private.private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, encryption
-    )
-    path.write_bytes(pem)
-    secret = passphrase.decode() if passphrase else None
-    return paramiko.Ed25519Key.from_private_key_file(str(path), secret)
+    path.write_bytes(private.private_bytes(serialization.Encoding.PEM, fmt, encryption))
+    classes: dict[str, type[paramiko.PKey]] = {"ed": paramiko.Ed25519Key, "ec": paramiko.ECDSAKey}
+    key_class = classes.get(kind[:2], paramiko.RSAKey)
+    return key_class.from_private_key_file(str(path), passphrase.decode() if passphrase else None)
+
+
+def write_ed25519_key(path: Path, passphrase: bytes | None = None) -> paramiko.PKey:
+    return write_private_key(path, "ed25519", passphrase)
 
 
 @dataclass
@@ -80,7 +97,7 @@ class _Interface(paramiko.ServerInterface):
 def _serve_exec(channel: paramiko.Channel, iface: _Interface) -> None:
     """Read stdin to EOF, run the handler, answer like sshd (data, exit-status, close)."""
     try:
-        iface.exec_requested.wait(10)
+        assert iface.exec_requested.wait(10), "no exec request arrived"
         stdin = bytearray()
         while True:
             chunk = channel.recv(65536)
@@ -90,7 +107,8 @@ def _serve_exec(channel: paramiko.Channel, iface: _Interface) -> None:
         out, err, status = iface.state.handler(iface.command, bytes(stdin))
         channel.sendall(out)
         channel.sendall_stderr(err)
-        channel.send_exit_status(status)
+        if status is not None:  # None simulates a session that drops without an exit status
+            channel.send_exit_status(status)
     except (OSError, EOFError, paramiko.SSHException):
         pass
     finally:
@@ -124,7 +142,10 @@ class FakeSshServer:
         self.host_keys = host_keys
         self.state = state
         self._listener = socket.socket()
-        self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if sys.platform != "win32":  # on Windows SO_REUSEADDR lets other sockets steal the port
+            self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._listener.settimeout(0.2)  # lets the accept loop notice ``close``
+        self._closed = threading.Event()
         self._listener.bind(("127.0.0.1", 0))
         self._listener.listen(5)
         self.port: int = self._listener.getsockname()[1]
@@ -132,15 +153,19 @@ class FakeSshServer:
         self._thread.start()
 
     def _accept_loop(self) -> None:
-        while True:
+        while not self._closed.is_set():
             try:
                 sock, _ = self._listener.accept()
+            except TimeoutError:
+                continue
             except OSError:
                 return
+            sock.settimeout(None)
             threading.Thread(
                 target=_serve_connection, args=(sock, self.host_keys, self.state), daemon=True
             ).start()
 
     def close(self) -> None:
+        self._closed.set()
         self.state.release.set()
         self._listener.close()
