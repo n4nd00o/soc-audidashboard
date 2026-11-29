@@ -65,7 +65,7 @@ def test_version_flag(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.Mo
 
     monkeypatch.setattr("audidash_desktop.app.QApplication", forbidden)
     assert main(["--version"]) == 0
-    assert capsys.readouterr().out.strip() == "audidash-desktop 0.3.0a1"
+    assert capsys.readouterr().out.strip() == "audidash-desktop 0.4.0a1"
 
 
 def test_main_runs_event_loop(
