@@ -122,6 +122,7 @@ def run_remote_plugin(
             manifest=entry.manifest,
             manifest_sha256=entry.manifest_sha256,
             store=known_hosts,
+            root_confirmed=True,  # confirm_root already ran in the CLI
         )
 
     try:

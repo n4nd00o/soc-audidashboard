@@ -15,6 +15,7 @@ import httpx
 from audidash_core.cli_format import clean_line, table
 from audidash_core.client import config as client_config
 from audidash_core.client import identity, service
+from audidash_core.client import remote as remote_service
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientConfig, ClientError
 from audidash_core.client.service import AssetOutcome, AssetSpec, EnrollRequest
@@ -267,10 +268,10 @@ def prepare_upload(args: argparse.Namespace, *, remote: bool = False) -> UploadP
         raise ServerCliError("--upload needs --asset NAME", usage=True)
     directory = _directory()
     assets = _list_assets(directory)
-    asset = next((a for a in assets if a.name == args.asset), None)
-    if asset is None:
-        known = ", ".join(sorted(a.name for a in assets)) or "(none)"
-        raise ServerCliError(f"unknown asset {args.asset!r}; known assets: {known}", usage=True)
+    try:
+        asset = remote_service.resolve_asset(assets, args.asset)
+    except ClientError as exc:
+        raise ServerCliError(str(exc), usage=True) from None
     accepted = {asset.name, asset.address} - {None}
     if args.target is not None and args.target not in accepted:
         raise ServerCliError(

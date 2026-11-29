@@ -58,3 +58,24 @@ def test_fetch_maps_a_non_ssh_peer_to_a_connect_error() -> None:
             fetch_host_key("127.0.0.1", port, timeout_s=1)
     finally:
         listener.close()
+
+
+def test_the_socket_is_closed_when_the_transport_cannot_be_created(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[bool] = []
+
+    class FakeSocket:
+        def close(self) -> None:
+            closed.append(True)
+
+    def boom(sock: object) -> None:
+        raise OSError("no transport")
+
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **k: FakeSocket())
+    monkeypatch.setattr(paramiko, "Transport", boom)
+
+    with pytest.raises(RemoteConnectError):
+        fetch_host_key("127.0.0.1", 22, timeout_s=1)
+
+    assert closed == [True]

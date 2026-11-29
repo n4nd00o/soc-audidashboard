@@ -87,7 +87,7 @@ def test_save_writes_the_settings_without_secrets(qtbot: QtBot, tmp_path: Path) 
         dialog.save_button.click()
 
     assert get_settings(tmp_path, ASSET_ID) == RemoteSettings(
-        connection="ssh", user="audit", port=2222, ssh_agent=True
+        connection="ssh", host="srv-01.example.com", user="audit", port=2222, ssh_agent=True
     )
 
 
@@ -102,7 +102,11 @@ def test_an_invalid_form_shows_a_message_and_saves_nothing(qtbot: QtBot, tmp_pat
 
 
 def test_existing_settings_are_loaded_and_can_be_removed(qtbot: QtBot, tmp_path: Path) -> None:
-    save_settings(tmp_path, ASSET_ID, RemoteSettings(connection="ssh", user="old", port=2200))
+    save_settings(
+        tmp_path,
+        ASSET_ID,
+        RemoteSettings(connection="ssh", host="srv-01.example.com", user="old", port=2200),
+    )
     dialog = RemoteTargetDialog(_asset(), tmp_path)
     qtbot.addWidget(dialog)
 

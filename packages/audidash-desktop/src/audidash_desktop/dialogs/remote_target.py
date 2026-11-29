@@ -66,6 +66,8 @@ class RemoteTargetDialog(QDialog):
         self.connection_combo = QComboBox()
         self.connection_combo.addItem("SSH (Linux)", "ssh")
         self.connection_combo.addItem("WinRM (Windows)", "winrm")
+        self.host_edit = QLineEdit(self._asset.address or "")
+        self.host_edit.setAccessibleName("Host fixado")
         self.user_edit = QLineEdit()
         self.user_edit.setAccessibleName("Usuário")
         self.port_spin = QSpinBox()
@@ -93,7 +95,7 @@ class RemoteTargetDialog(QDialog):
         ca_row.addWidget(self.clear_ca_button)
         form = QFormLayout()
         form.addRow(plain_label("Ativo"), plain_label(clean_line(f"{asset.name}")))
-        form.addRow(plain_label("Endereço"), plain_label(clean_line(asset.address or "-")))
+        form.addRow(plain_label("Host (fixado)"), self.host_edit)
         form.addRow(plain_label("Conexão"), self.connection_combo)
         form.addRow(plain_label("Usuário"), self.user_edit)
         form.addRow(plain_label("Porta"), self.port_spin)
@@ -125,6 +127,7 @@ class RemoteTargetDialog(QDialog):
             self.connection_combo.setCurrentIndex(max(0, self.connection_combo.findData(guess)))
             return
         self.connection_combo.setCurrentIndex(self.connection_combo.findData(current.connection))
+        self.host_edit.setText(current.host)
         self.user_edit.setText(current.user)
         self.port_spin.setValue(current.port or 0)
         self.agent_check.setChecked(current.ssh_agent)
@@ -171,6 +174,7 @@ class RemoteTargetDialog(QDialog):
     def _settings(self) -> RemoteSettings:
         return RemoteSettings(
             connection=self._connection(),
+            host=self.host_edit.text().strip(),
             user=self.user_edit.text(),
             port=self.port_spin.value() or None,
             ssh_agent=self.agent_check.isChecked(),

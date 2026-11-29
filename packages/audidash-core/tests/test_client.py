@@ -520,7 +520,7 @@ def test_run_upload_unknown_asset(
     ready: Env, plugins: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert _run(plugins, "--upload", "--asset", "ghost") == 2
-    assert "unknown asset" in capsys.readouterr().err
+    assert "desconhecido" in capsys.readouterr().err
 
 
 def test_run_upload_requires_asset_and_asset_requires_upload(ready: Env, plugins: Path) -> None:

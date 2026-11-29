@@ -7,6 +7,10 @@ REASON_LABELS: dict[str, str] = {
     CANCELLED_REASON: "cancelado pelo usuário",
     "timeout": "tempo limite atingido",
     "remote_not_supported": "execução remota indisponível neste contexto",
+    "remote_address_changed": (
+        "o endereço do ativo mudou no servidor; confira e salve a conexão de novo"
+    ),
+    "root_not_confirmed": "plugin root sem confirmação do usuário — nada foi executado",
     "remote_not_configured": "conexão remota do ativo não configurada — configure o alvo remoto",
     "host_key_unknown": "chave do host desconhecida — confirme a impressão digital",
     "host_key_changed": "a chave do host mudou — possível interceptação, nada foi enviado",

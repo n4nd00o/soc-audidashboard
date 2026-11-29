@@ -2,11 +2,13 @@ import json
 import os
 import stat
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 from audidash_core.client.config import ClientError
 from audidash_core.client.remote_targets import (
+    AddressChanged,
     RemoteSettings,
     default_connection,
     get_settings,
@@ -22,7 +24,7 @@ ASSET = "0b9f3c1e-1111-4222-8333-444455556666"
 
 
 def _ssh(**extra: object) -> RemoteSettings:
-    return RemoteSettings(connection="ssh", user="auditor", **extra)
+    return RemoteSettings(connection="ssh", host="srv-01.example.com", user="auditor", **extra)
 
 
 def test_nothing_is_configured_in_an_empty_directory(tmp_path: Path) -> None:
@@ -40,7 +42,9 @@ def test_settings_round_trip(tmp_path: Path) -> None:
 
 def test_saving_keeps_the_other_assets(tmp_path: Path) -> None:
     save_settings(tmp_path, ASSET, _ssh())
-    save_settings(tmp_path, "other-asset", RemoteSettings(connection="winrm", user="Admin"))
+    save_settings(
+        tmp_path, "other-asset", RemoteSettings(connection="winrm", host="10.0.0.5", user="Admin")
+    )
 
     assert set(load_settings(tmp_path)) == {ASSET, "other-asset"}
 
@@ -75,7 +79,10 @@ def test_the_file_is_private(tmp_path: Path) -> None:
 def test_no_temporary_file_is_left_behind(tmp_path: Path) -> None:
     save_settings(tmp_path, ASSET, _ssh())
 
-    assert [p.name for p in tmp_path.iterdir()] == ["remote_targets.json"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "remote_targets.json",
+        "remote_targets.lock",
+    ]
 
 
 @pytest.mark.parametrize("content", ["not json", "[]", '{"targets": []}', '{"targets": {"a": 1}}'])
@@ -99,12 +106,12 @@ def test_an_invalid_asset_id_is_refused(tmp_path: Path, asset_id: str) -> None:
 
 def test_settings_reject_ssh_agent_on_winrm() -> None:
     with pytest.raises(ValidationError):
-        RemoteSettings(connection="winrm", user="Admin", ssh_agent=True)
+        RemoteSettings(connection="winrm", host="10.0.0.5", user="Admin", ssh_agent=True)
 
 
 def test_settings_reject_an_empty_user() -> None:
     with pytest.raises(ValidationError):
-        RemoteSettings(connection="ssh", user="")
+        RemoteSettings(connection="ssh", host="h.example", user="")
 
 
 def test_settings_reject_a_secret_field() -> None:
@@ -125,16 +132,50 @@ def test_target_takes_the_host_from_the_asset_address_and_default_port() -> None
 
 
 def test_winrm_target_defaults_to_the_https_port() -> None:
-    target = to_target(RemoteSettings(connection="winrm", user="Admin"), "10.0.0.5")
+    target = to_target(
+        RemoteSettings(connection="winrm", host="10.0.0.5", user="Admin"), "10.0.0.5"
+    )
 
     assert target.port == 5986
 
 
 def test_an_explicit_port_wins() -> None:
-    assert to_target(_ssh(port=2200), "10.0.0.5").port == 2200
+    assert to_target(_ssh(port=2200), "srv-01.example.com").port == 2200
 
 
 @pytest.mark.parametrize("address", [None, "", "bad host!"])
 def test_an_unusable_address_is_refused(address: str | None) -> None:
     with pytest.raises(ValueError, match="address"):
         to_target(_ssh(), address)
+
+
+def test_the_host_and_default_port_are_pinned_when_saved(tmp_path: Path) -> None:
+    save_settings(tmp_path, ASSET, _ssh())
+
+    saved = get_settings(tmp_path, ASSET)
+
+    assert saved is not None and (saved.host, saved.port) == ("srv-01.example.com", 22)
+    assert (
+        json.loads((tmp_path / "remote_targets.json").read_text())["targets"][ASSET]["port"] == 22
+    )
+
+
+def test_another_address_is_refused() -> None:
+    with pytest.raises(AddressChanged):
+        to_target(_ssh(), "evil.example.net")
+
+
+def test_the_same_address_in_another_spelling_is_accepted() -> None:
+    assert to_target(_ssh(), "SRV-01.Example.com").host == "srv-01.example.com"
+
+
+def test_concurrent_saves_do_not_lose_entries(tmp_path: Path) -> None:
+    names = [f"asset-{i}" for i in range(20)]
+    threads = [threading.Thread(target=save_settings, args=(tmp_path, n, _ssh())) for n in names]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert set(load_settings(tmp_path)) == set(names)
+    assert (tmp_path / "remote_targets.lock").exists()

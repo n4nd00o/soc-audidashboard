@@ -180,6 +180,7 @@ class RunPage(QWidget):
         self._last_run: tuple[CatalogEntry, RunInput] | None = None
         self.host_keys = HostKeyFlow(self)
         self.root_box: QMessageBox | None = None
+        self._root_ok = False
         self._entries: list[CatalogEntry] = []
         self._asset_list: list[AssetInfo] = []
         self._build_ui()
@@ -402,6 +403,7 @@ class RunPage(QWidget):
         if self.confirm_dialog is not None:
             self.confirm_dialog.close()
         self.confirm_dialog = None
+        self._root_ok = False
         self.error_label.setText("")
         entry = self.current_entry()
         if entry is None or self.running:
@@ -449,10 +451,14 @@ class RunPage(QWidget):
         else:
             dialog.open()
 
+    def _root_accepted(self, dialog: RunConfirmDialog) -> None:
+        self._root_ok = True
+        dialog.open()
+
     def _confirm_root_first(self, entry: CatalogEntry, dialog: RunConfirmDialog) -> None:
         """A root plugin needs its own confirmation before the usual review dialog."""
         box = root_confirm_box(entry, self)
-        box.accepted.connect(dialog.open)
+        box.accepted.connect(lambda: self._root_accepted(dialog))
         box.rejected.connect(lambda: self._forget_dialog(dialog))
         self.root_box = box
         box.open()
@@ -511,6 +517,7 @@ class RunPage(QWidget):
             configured_python=self._configured_python(),
             asset=asset,
             config_dir=self._dir,
+            root_confirmed=self._root_ok,
         )
         # Bound methods of this GUI-thread widget: the signals are delivered queued.
         worker.result_ready.connect(self._on_result)

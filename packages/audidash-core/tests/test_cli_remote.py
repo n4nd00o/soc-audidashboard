@@ -83,7 +83,9 @@ def test_remote_set_saves_the_settings_with_the_default_connection(
     code, out, _ = _run(["remote", "set", "srv-01", "--user", "audit"], capsys)
 
     assert code == 0
-    assert get_settings(cfg, LINUX_ID) == RemoteSettings(connection="ssh", user="audit")
+    assert get_settings(cfg, LINUX_ID) == RemoteSettings(
+        connection="ssh", host="srv-01.example.com", user="audit"
+    )
     assert "srv-01.example.com:22" in out
 
 
@@ -92,7 +94,9 @@ def test_remote_set_defaults_windows_to_winrm(
 ) -> None:
     assert _run(["remote", "set", "win-01", "--user", "Admin"], capsys)[0] == 0
 
-    assert get_settings(cfg, WIN_ID) == RemoteSettings(connection="winrm", user="Admin")
+    assert get_settings(cfg, WIN_ID) == RemoteSettings(
+        connection="winrm", host="win-01.example.com", user="Admin"
+    )
 
 
 def test_remote_set_reads_the_ca_file_and_options(
@@ -118,7 +122,7 @@ def test_remote_set_with_the_ssh_agent(cfg: Path, capsys: pytest.CaptureFixture[
     assert _run(argv, capsys)[0] == 0
 
     assert get_settings(cfg, LINUX_ID) == RemoteSettings(
-        connection="ssh", user="audit", ssh_agent=True, port=2222
+        connection="ssh", host="srv-01.example.com", user="audit", ssh_agent=True, port=2222
     )
 
 
@@ -149,7 +153,11 @@ def test_remote_set_for_an_unknown_asset(cfg: Path, capsys: pytest.CaptureFixtur
 
 
 def test_remote_show_and_rm(cfg: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    save_settings(cfg, LINUX_ID, RemoteSettings(connection="ssh", user="audit", port=2222))
+    save_settings(
+        cfg,
+        LINUX_ID,
+        RemoteSettings(connection="ssh", host="srv-01.example.com", user="audit", port=2222),
+    )
 
     code, out, _ = _run(["remote", "show", "srv-01"], capsys)
     assert code == 0 and "audit" in out and "2222" in out and "ssh" in out
@@ -164,7 +172,9 @@ def test_remote_show_and_rm(cfg: Path, capsys: pytest.CaptureFixture[str]) -> No
 def test_the_id_of_an_asset_works_even_when_the_server_is_unreachable(
     cfg: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    save_settings(cfg, LINUX_ID, RemoteSettings(connection="ssh", user="audit"))
+    save_settings(
+        cfg, LINUX_ID, RemoteSettings(connection="ssh", host="srv-01.example.com", user="audit")
+    )
 
     def down() -> list[AssetInfo]:
         raise cli_server.ServerCliError("cannot reach the server")

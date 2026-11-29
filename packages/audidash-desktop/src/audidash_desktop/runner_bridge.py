@@ -40,6 +40,7 @@ class RunWorker(QThread):
         configured_python: Path | None = None,
         asset: AssetInfo | None = None,
         config_dir: Path | None = None,
+        root_confirmed: bool = False,
     ) -> None:
         super().__init__(parent)
         self._entry = entry
@@ -47,6 +48,7 @@ class RunWorker(QThread):
         self._timeout_s = timeout_s
         self._configured_python = configured_python
         self._asset = asset
+        self._root_confirmed = root_confirmed
         self._config_dir = config_dir if config_dir is not None else default_config_dir()
         self._cancel = threading.Event()
 
@@ -65,6 +67,7 @@ class RunWorker(QThread):
             manifest_sha256=entry.manifest_sha256,
             cancel_event=self._cancel,
             timeout_s=self._timeout_s,
+            root_confirmed=self._root_confirmed,
         )
 
     def _run_local(self) -> RunResult:
