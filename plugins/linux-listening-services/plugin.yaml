@@ -1,0 +1,21 @@
+id: linux-listening-services
+name: Linux listening services
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Lists TCP/UDP services listening beyond loopback and flags risky ones (telnet, FTP, databases...).
+runtime: bash
+execution: remote
+entrypoint: run.sh
+files:
+  run.sh: "c53a3ddae22262524d6d2cfca08767d3d64b56f1743cb9ae6fecb28d505bcfb3"
+targets: [linux]
+connection: ssh
+privilege: user
+permissions:
+  - "Runs ss -tulnp (or netstat -tuln) on the target"
+  - "Read-only: process names of other users appear only with root"
+references:
+  - "CIS Distribution Independent Linux Benchmark 2.2"
+  - "ISO27002:2022 8.20"
+  - "ISO27002:2022 8.9"

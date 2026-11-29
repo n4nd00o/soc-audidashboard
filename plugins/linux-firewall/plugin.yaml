@@ -1,0 +1,21 @@
+id: linux-firewall
+name: Linux host firewall
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Checks that a host firewall (ufw, firewalld, nftables or iptables) filters incoming traffic.
+runtime: bash
+execution: remote
+entrypoint: run.sh
+files:
+  run.sh: "1dab5b21699958571a0ef5233098823ae6264863925cca92e3fedc347e694d6d"
+targets: [linux]
+connection: ssh
+privilege: root
+permissions:
+  - "Runs through sudo -n (passwordless sudo is required) to list ufw, nft and iptables rules"
+  - "Read-only: only lists rule sets, never changes them"
+references:
+  - "CIS Distribution Independent Linux Benchmark 3.5"
+  - "ISO27002:2022 8.20"
+  - "ISO27002:2022 8.22"
