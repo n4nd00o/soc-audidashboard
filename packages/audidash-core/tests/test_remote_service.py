@@ -164,7 +164,7 @@ def test_a_changed_key_can_never_be_trusted_inline(tmp_path: Path) -> None:
         expected="SHA256:old",
     )
 
-    with pytest.raises(RemoteServiceError, match="changed"):
+    with pytest.raises(RemoteServiceError, match="mudou"):
         remote.trust_host_key(info, confirmed=True, store=store, fetcher=_never)
 
 
@@ -173,7 +173,7 @@ def test_a_key_that_differs_from_the_confirmed_fingerprint_is_not_stored(tmp_pat
     presented = HostKey("ssh-ed25519", b"\x00" * 32 + b"other")
     info = HostKeyInfo(host="h.example", port=22, key_type="ssh-ed25519", fingerprint="SHA256:seen")
 
-    with pytest.raises(RemoteServiceError, match="differs"):
+    with pytest.raises(RemoteServiceError, match="difere"):
         remote.trust_host_key(info, confirmed=True, store=store, fetcher=lambda h, p: presented)
 
     assert store.list() == []
@@ -186,7 +186,7 @@ def test_an_unreachable_target_is_reported_when_trusting(tmp_path: Path) -> None
     def fetcher(host: str, port: int) -> HostKey:
         raise RemoteConnectError("down")
 
-    with pytest.raises(RemoteServiceError, match="reach"):
+    with pytest.raises(RemoteServiceError, match="alcançar"):
         remote.trust_host_key(info, confirmed=True, store=store, fetcher=fetcher)
 
 
@@ -239,12 +239,12 @@ def test_credentials_are_listed_by_name_only(backend: InMemoryKeyring) -> None:
 
 
 def test_only_transport_secret_names_can_be_stored(backend: InMemoryKeyring) -> None:
-    with pytest.raises(RemoteServiceError, match="name"):
+    with pytest.raises(RemoteServiceError, match="nome"):
         remote.set_credential(ASSET_ID, "token", SecretStr("hunter2-secret"))
 
 
 def test_a_short_secret_is_refused(backend: InMemoryKeyring) -> None:
-    with pytest.raises(RemoteServiceError, match="short"):
+    with pytest.raises(RemoteServiceError, match="curto"):
         remote.set_credential(ASSET_ID, "ssh_password", SecretStr("abc"))
 
 
@@ -261,7 +261,7 @@ def test_ssh_key_stores_the_path_of_an_existing_file(
 
 
 def test_ssh_key_must_point_to_a_file(backend: InMemoryKeyring, tmp_path: Path) -> None:
-    with pytest.raises(RemoteServiceError, match="file"):
+    with pytest.raises(RemoteServiceError, match="arquivo"):
         remote.set_credential(ASSET_ID, "ssh_key", SecretStr(str(tmp_path / "missing")))
 
 

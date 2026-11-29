@@ -248,11 +248,18 @@ class UploadPlan:
     directory: Path
     asset: AssetInfo
     target: str
+    upload: bool = True  # False: the asset is only the run's subject (remote plugins)
 
 
-def prepare_upload(args: argparse.Namespace) -> UploadPlan | None:
-    """Validate --upload/--asset BEFORE running the plugin; None when not uploading."""
-    if not args.upload:
+def prepare_upload(args: argparse.Namespace, *, remote: bool = False) -> UploadPlan | None:
+    """Validate --upload/--asset BEFORE running the plugin; None when there is no asset to use.
+
+    A remote plugin always needs its asset (its address is the target); then --upload only
+    decides whether the result is sent afterwards.
+    """
+    if remote and not args.asset:
+        raise ServerCliError("a remote plugin needs --asset NAME", usage=True)
+    if not args.upload and not remote:
         if args.asset:
             raise ServerCliError("--asset needs --upload", usage=True)
         return None
@@ -265,13 +272,14 @@ def prepare_upload(args: argparse.Namespace) -> UploadPlan | None:
         known = ", ".join(sorted(a.name for a in assets)) or "(none)"
         raise ServerCliError(f"unknown asset {args.asset!r}; known assets: {known}", usage=True)
     accepted = {asset.name, asset.address} - {None}
-    if args.target not in accepted:
+    if args.target is not None and args.target not in accepted:
         raise ServerCliError(
             f"--target {args.target!r} does not match asset {asset.name!r} "
             f"(name or address {asset.address!r})",
             usage=True,
         )
-    return UploadPlan(directory, asset, asset.address or args.target)
+    target = asset.address or args.target or asset.name
+    return UploadPlan(directory, asset, target, upload=bool(args.upload))
 
 
 def upload_result(plan: UploadPlan, result: RunResult, *, json_mode: bool) -> int:

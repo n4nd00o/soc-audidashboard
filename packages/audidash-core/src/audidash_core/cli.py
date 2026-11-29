@@ -8,7 +8,7 @@ from typing import TextIO
 import yaml
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from audidash_core import cli_server, demo
+from audidash_core import cli_remote, cli_remote_run, cli_server, demo
 from audidash_core.catalog import (
     CatalogEntry,
     Trust,
@@ -30,6 +30,7 @@ from audidash_core.cli_format import (
 from audidash_core.findings import FindingStatus
 from audidash_core.interpreter import python_for_plugins
 from audidash_core.manifest import (
+    Execution,
     IntegrityError,
     ManifestError,
     PluginManifest,
@@ -39,6 +40,7 @@ from audidash_core.manifest import (
     matches_hashes,
     verify_integrity,
 )
+from audidash_core.messages import reason_label
 from audidash_core.params import ParameterError, convert_params
 from audidash_core.runner import RunInput, RunResult, RunStatus, run_local
 from audidash_core.scoring import Criticality, ScoredFinding, asset_score, band
@@ -267,7 +269,10 @@ def _confirm(entry: CatalogEntry, files: dict[str, bytes], assume_yes: bool, inf
 
 def _report(result: RunResult, criticality: Criticality) -> None:
     _out(f"Plugin: {result.plugin_id} {result.plugin_version}  Target: {result.target}")
-    _out(f"Status: {result.status.value}" + (f" ({result.reason})" if result.reason else ""))
+    _out(
+        f"Status: {result.status.value}"
+        + (f" ({reason_label(result.reason)})" if result.reason else "")
+    )
     for warning in result.warnings:
         _out(f"Warning: {warning}")
     if result.findings:
@@ -291,7 +296,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
         allowed = ", ".join(t.value for t in manifest.targets)
         raise UsageError(f"plugin {manifest.id} supports target types: {allowed}")
     params = _parse_params(manifest, args.param)
-    plan = cli_server.prepare_upload(args)  # validates --upload/--asset before anything runs
+    is_remote = manifest.execution is Execution.remote
+    if not is_remote and not args.target:
+        raise UsageError("--target is required for a local plugin")
+    # Validates --upload/--asset before anything runs (a remote plugin always needs its asset).
+    plan = cli_server.prepare_upload(args, remote=is_remote)
     info = sys.stderr if args.json else sys.stdout
     _err(ETHICAL_NOTICE)
     files: dict[str, bytes] = {}
@@ -308,6 +317,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if not _confirm(entry, files, args.yes, info):
         _err("aborted: plugin was not run")
         return EXIT_USAGE
+    if not cli_remote_run.confirm_root(manifest, args.yes):
+        _err("aborted: plugin was not run")
+        return EXIT_USAGE
     run_input = RunInput(
         target=plan.target if plan else args.target,
         target_type=target_type,
@@ -315,22 +327,26 @@ def _cmd_run(args: argparse.Namespace) -> int:
         credentials={},
     )
     # Pin what was reviewed: the runner blocks if plugin.yaml or any hashed file changed since.
-    result = run_local(
-        entry.path,
-        run_input,
-        expected_manifest=manifest,
-        expected_manifest_sha256=entry.manifest_sha256,
-        python=python_for_plugins(),
-    ).model_copy(update={"trust": entry.trust.value})
+    if plan and is_remote:
+        result = cli_remote_run.run_remote_plugin(entry, run_input, plan, assume_yes=args.yes)
+    else:
+        result = run_local(
+            entry.path,
+            run_input,
+            expected_manifest=manifest,
+            expected_manifest_sha256=entry.manifest_sha256,
+            python=python_for_plugins(),
+        )
+    result = result.model_copy(update={"trust": entry.trust.value})
     if args.json:
         print(result.model_dump_json())
     else:
         _report(result, Criticality(args.criticality))
     if result.status is not RunStatus.ok:
-        if plan:
+        if plan and plan.upload:
             _err("not uploaded: the run did not finish ok")
         return EXIT_FAILED
-    if plan and cli_server.upload_result(plan, result, json_mode=args.json):
+    if plan and plan.upload and cli_server.upload_result(plan, result, json_mode=args.json):
         return EXIT_FAILED
     return EXIT_OK
 
@@ -389,10 +405,10 @@ def _build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser(
         "run",
         parents=[common],
-        help="run a plugin locally (credentials arrive with the desktop app, not the CLI)",
+        help="run a plugin: local with --target, or remote on a server asset with --asset",
     )
     run.add_argument("id")
-    run.add_argument("--target", required=True)
+    run.add_argument("--target", help="required for local plugins; remote ones use --asset")
     run.add_argument(
         "--target-type",
         choices=[t.value for t in TargetType],
@@ -401,10 +417,16 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--param", action="append", default=[], metavar="K=V")
     run.add_argument("--criticality", choices=[c.value for c in Criticality], default="medium")
     run.add_argument("--json", action="store_true", help="print the RunResult JSON only")
-    run.add_argument("--yes", action="store_true", help="skip the community-plugin confirmation")
+    run.add_argument(
+        "--yes",
+        action="store_true",
+        help="consent without prompting: community-plugin review and running as root (sudo -n) "
+        "on a remote target; it never trusts an unknown SSH host key",
+    )
     cli_server.add_upload_args(run)
     run.set_defaults(func=_cmd_run)
     cli_server.register(sub)
+    cli_remote.register(sub)
     demo_cmd = sub.add_parser(
         "demo",
         parents=[common],

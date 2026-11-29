@@ -50,7 +50,14 @@ HostKeyFetcher = Callable[[str, int], HostKey]
 
 
 class RemoteServiceError(ClientError):
-    """A remote-path refusal with a one-line, secret-free message."""
+    """A remote-path refusal with a one-line, secret-free PT-BR message.
+
+    ``invalid_input`` marks a refusal caused by what the user supplied (CLI usage error).
+    """
+
+    def __init__(self, message: str, *, invalid_input: bool = False) -> None:
+        super().__init__(message)
+        self.invalid_input = invalid_input
 
 
 @dataclass(frozen=True)
@@ -135,31 +142,35 @@ def trust_host_key(
     stored only when its fingerprint equals the confirmed one.
     """
     if not confirmed:
-        raise RemoteServiceError("host key not confirmed by the user; nothing was trusted")
+        raise RemoteServiceError("chave de host não confirmada pelo usuário; nada foi confiado")
     if info.expected is not None:
         raise RemoteServiceError(
-            "the host key changed: remove the old key first (hostkeys forget), then connect again"
+            "a chave do host mudou: remova a chave antiga (hostkeys forget) e conecte novamente"
         )
     try:
         key = fetcher(info.host, info.port)
     except RemoteError:
-        raise RemoteServiceError("cannot reach the target to read its host key") from None
+        raise RemoteServiceError(
+            "não foi possível alcançar o alvo para ler a chave de host"
+        ) from None
     same_type = info.key_type is None or info.key_type == key.key_type
     if not (same_type and hmac.compare_digest(key.fingerprint, info.fingerprint)):
         raise RemoteServiceError(
-            "the key the target presents now differs from the confirmed one; nothing was trusted"
+            "a chave apresentada agora difere da confirmada; nada foi confiado"
         )
     try:
         (store or HostKeyStore()).add(info.host, info.port, key)
     except (HostKeyStoreError, ValueError):
-        raise RemoteServiceError("the host key could not be saved") from None
+        raise RemoteServiceError("não foi possível salvar a chave de host") from None
 
 
 def list_host_keys(store: HostKeyStore | None = None) -> list[HostKeyView]:
     try:
         entries = (store or HostKeyStore()).list()
     except HostKeyStoreError:
-        raise RemoteServiceError("the known host keys file is unreadable or damaged") from None
+        raise RemoteServiceError(
+            "o arquivo de chaves de host está ilegível ou danificado"
+        ) from None
     return [HostKeyView(e.host, e.port, e.key.key_type, e.key.fingerprint) for e in entries]
 
 
@@ -168,9 +179,11 @@ def forget_host_key(host: str, port: int, *, store: HostKeyStore | None = None) 
     try:
         return (store or HostKeyStore()).forget(host, port)
     except HostKeyStoreError:
-        raise RemoteServiceError("the known host keys file is unreadable or damaged") from None
+        raise RemoteServiceError(
+            "o arquivo de chaves de host está ilegível ou danificado"
+        ) from None
     except ValueError:
-        raise RemoteServiceError("invalid host name or port") from None
+        raise RemoteServiceError("nome de host ou porta inválidos", invalid_input=True) from None
 
 
 def reset_host_keys(*, store: HostKeyStore | None = None) -> None:
@@ -178,7 +191,7 @@ def reset_host_keys(*, store: HostKeyStore | None = None) -> None:
     try:
         (store or HostKeyStore()).reset()
     except HostKeyStoreError:
-        raise RemoteServiceError("the known host keys file cannot be removed") from None
+        raise RemoteServiceError("não foi possível remover o arquivo de chaves de host") from None
 
 
 # ---------------------------------------------------------------- credentials
@@ -187,9 +200,13 @@ def reset_host_keys(*, store: HostKeyStore | None = None) -> None:
 def _check_secret(name: str, value: SecretStr) -> None:
     if name not in TRANSPORT_SECRET_NAMES:
         allowed = ", ".join(sorted(TRANSPORT_SECRET_NAMES))
-        raise RemoteServiceError(f"unknown credential name; use one of: {allowed}")
+        raise RemoteServiceError(
+            f"nome de credencial desconhecido; use um de: {allowed}", invalid_input=True
+        )
     if name == "ssh_key" and not Path(value.get_secret_value()).expanduser().is_file():
-        raise RemoteServiceError("ssh_key must be the path of an existing key file")
+        raise RemoteServiceError(
+            "ssh_key deve ser o caminho de um arquivo de chave existente", invalid_input=True
+        )
 
 
 def set_credential(asset_id: str, name: str, value: SecretStr) -> None:
@@ -213,9 +230,11 @@ def _keyring[T](action: Callable[[], T]) -> T:
     try:
         return action()
     except credentials.CredentialsBackendUnavailable:
-        raise RemoteServiceError("the system keyring is unavailable or locked") from None
+        raise RemoteServiceError("chaveiro do sistema indisponível ou bloqueado") from None
     except ValueError as exc:
-        text = str(exc)
-        raise RemoteServiceError(
-            text if "too short" in text else "invalid asset id or credential name"
-        ) from None
+        message = (
+            f"valor curto demais (mínimo {credentials.MIN_SECRET_CHARS} caracteres)"
+            if "too short" in str(exc)
+            else "ativo ou nome de credencial inválido"
+        )
+        raise RemoteServiceError(message, invalid_input=True) from None
