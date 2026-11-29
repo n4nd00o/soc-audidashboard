@@ -25,6 +25,9 @@ ENV_EXAMPLE = DEPLOY / ".env.example"
 
 LAB_SERVICES = {"web-noheaders", "tls-expired", "redis-open"}
 LAB_HOST_PORTS = {"web-noheaders": "18080", "tls-expired": "18443", "redis-open": "16379"}
+# Opt-in SSH lab for the remote plugins (profile "lab"): sshd needs root and sudo needs setuid.
+SSH_LAB_PORTS = {"ssh-target": "2222", "ssh-target-hardened": "2223"}
+SSH_LAB_SERVICES = set(SSH_LAB_PORTS)
 SECRET_VARS = (
     "AUDIDASH_SECRET_KEY",
     "AUDIDASH_PROXY_SECRET",
@@ -67,7 +70,7 @@ def test_expected_services(services: dict[str, dict[str, Any]]) -> None:
 
 def test_only_proxy_and_lab_publish_ports(services: dict[str, dict[str, Any]]) -> None:
     publishers = {name for name, svc in services.items() if svc.get("ports")}
-    assert publishers == {"proxy"} | LAB_SERVICES
+    assert publishers == {"proxy"} | LAB_SERVICES | SSH_LAB_SERVICES
     for name in ("db", "server"):
         assert "ports" not in services[name]
         assert "network_mode" not in services[name]
@@ -79,14 +82,14 @@ def test_proxy_publishes_only_8443_and_9443(services: dict[str, dict[str, Any]])
 
 
 def test_lab_ports_bound_to_loopback(services: dict[str, dict[str, Any]]) -> None:
-    for name, host_port in LAB_HOST_PORTS.items():
+    for name, host_port in {**LAB_HOST_PORTS, **SSH_LAB_PORTS}.items():
         ports = _ports(services[name])
         assert len(ports) == 1, name
         assert ports[0].startswith(f"127.0.0.1:{host_port}:"), ports
 
 
 def test_lab_services_only_on_lab_network(services: dict[str, dict[str, Any]]) -> None:
-    for name in LAB_SERVICES:
+    for name in LAB_SERVICES | SSH_LAB_SERVICES:
         assert list(services[name]["networks"]) == ["lab"], name
     for name in ("db", "server", "proxy"):
         assert "lab" not in services[name]["networks"], name
@@ -117,6 +120,8 @@ def test_server_waits_for_healthy_db(services: dict[str, dict[str, Any]]) -> Non
 def test_containers_hardened(services: dict[str, dict[str, Any]]) -> None:
     for name, svc in services.items():
         assert svc.get("cap_drop") == ["ALL"], name
+        if name in SSH_LAB_SERVICES:
+            continue  # checked by test_ssh_lab_is_opt_in_and_keeps_a_small_capability_set
         assert "no-new-privileges:true" in svc.get("security_opt", []), name
         assert svc.get("read_only") is True, name
 
@@ -132,6 +137,39 @@ def test_non_root_users(services: dict[str, dict[str, Any]]) -> None:
             r"^USER\s+(\S+)", (REPO / "lab" / lab / "Dockerfile").read_text("utf-8"), re.M
         )
         assert lab_users and lab_users[-1] not in {"root", "0", "0:0"}, lab
+
+
+def test_ssh_lab_is_opt_in_and_keeps_a_small_capability_set(
+    services: dict[str, dict[str, Any]],
+) -> None:
+    allowed = {
+        "CHOWN",
+        "DAC_OVERRIDE",
+        "FOWNER",
+        "SETUID",
+        "SETGID",
+        "SYS_CHROOT",
+        "KILL",
+        "AUDIT_WRITE",
+        "NET_BIND_SERVICE",
+    }
+    for name in SSH_LAB_SERVICES:
+        svc = services[name]
+        assert svc["profiles"] == ["lab"], name  # never started by a plain `docker compose up`
+        assert set(svc["cap_add"]) <= allowed, name
+        assert not svc.get("privileged"), name
+        assert svc["build"]["args"]["VARIANT"] == ("weak" if name == "ssh-target" else "hardened")
+        assert "AUDIDASH_LAB_SSH_PUBKEY" in str(svc["build"]["args"]["AUDIT_PUBKEY"]), name
+
+
+def test_ssh_lab_image_holds_no_private_key() -> None:
+    lab = REPO / "lab" / "ssh-target"
+    for path in lab.iterdir():
+        text = path.read_text(encoding="utf-8")
+        assert "BEGIN OPENSSH PRIVATE KEY" not in text and "BEGIN RSA PRIVATE KEY" not in text
+    configure = (lab / "configure.sh").read_text(encoding="utf-8")
+    assert "AUDIT_PUBKEY must be an OpenSSH PUBLIC key" in configure  # fails the build otherwise
+    assert "refusing a private key" in configure
 
 
 def test_secrets_come_from_env(services: dict[str, dict[str, Any]]) -> None:
