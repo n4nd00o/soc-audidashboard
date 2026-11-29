@@ -1,0 +1,18 @@
+{
+  "data": {
+    "Smb1Enabled": false,
+    "SmbSigningRequired": true,
+    "SmbError": "",
+    "RdpDenyLocal": 0,
+    "RdpDenyPolicy": 1,
+    "NlaLocal": 0,
+    "NlaPolicy": null,
+    "LayerLocal": 2,
+    "LayerPolicy": null
+  },
+  "expect": {
+    "ids": [],
+    "severities": {},
+    "warnings": 0
+  }
+}

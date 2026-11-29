@@ -3,9 +3,12 @@
     "Smb1Enabled": null,
     "SmbSigningRequired": null,
     "SmbError": "Get-SmbServerConfiguration is not available",
-    "RdpEnabled": true,
-    "NlaRequired": true,
-    "SecurityLayer": 2
+    "RdpDenyLocal": 0,
+    "RdpDenyPolicy": null,
+    "NlaLocal": 1,
+    "NlaPolicy": null,
+    "LayerLocal": 2,
+    "LayerPolicy": null
   },
   "expect": {
     "ids": [
