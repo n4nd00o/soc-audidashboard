@@ -4,8 +4,8 @@ One line per host and key type, OpenSSH style:
 ``<hostspec> <key-type> <base64-key> SHA256:<fingerprint>`` where the hostspec is ``host`` for
 port 22 and ``[host]:port`` otherwise. Hosts are canonical: lowercase, no trailing dot, IPv6 in
 compressed form. Fields are whitespace separated (tabs, CRLF and trailing blanks are fine).
-The trailing fingerprint (base64 SHA-256, no padding, as ``ssh-keygen -l`` prints it) is a comment to
-OpenSSH and a tamper check for us. Keys are handled as ``(key_type, key_bytes)``: no SSH
+The trailing fingerprint (base64 SHA-256, no padding, as ``ssh-keygen -l`` prints it) is a
+comment to OpenSSH and a tamper check for us. Keys are handled as ``(key_type, key_bytes)``: no SSH
 library is needed here. The file is rewritten atomically and owner-only.
 """
 
