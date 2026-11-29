@@ -19,4 +19,6 @@ docker compose -f deploy/docker-compose.yml --profile lab up -d --build ssh-targ
 AUDIDASH_SSH_LAB=1 AUDIDASH_SSH_LAB_KEY="$KEYDIR/audit_key" uv run pytest -m ssh_lab -p no:pytest-qt
 ```
 
+**Sudo caveat.** The hardened variant lets `audit` run `/usr/bin/bash --noprofile --norc -c *` as root without a password. That rule is **root-equivalent** (`bash -c` runs any command), not least privilege: it only restricts the command line to the one the remote protocol uses, which is what `privilege: root` plugins need. The `hardened` variant is therefore hardened against *findings of the plugins*, not against a malicious `audit` user.
+
 The two services use the `lab` compose profile, so a plain `docker compose up` does not start them.
