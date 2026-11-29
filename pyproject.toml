@@ -67,6 +67,8 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 "**/tests/**" = ["S101"]
 # test_demo reuses the in-process server fixtures of test_client (imported, then used by name)
 "packages/audidash-core/tests/test_demo.py" = ["S101", "F811"]
+# the SDK tests import the TLS fixtures (tls_fixture.py) by name and then use them as arguments
+"packages/audidash-sdk/tests/test_sdk_*.py" = ["S101", "F811"]
 
 [tool.mypy]
 strict = true
