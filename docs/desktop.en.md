@@ -130,8 +130,8 @@ Under **Configurações › Chaves de host conhecidas** (Settings › Known host
 trusted (host, port, fingerprint). You can remove them one at a time or "Limpar todas" (Clear all),
 which asks for confirmation.
 
-The remote plugins are wave 1 (6 Linux, 5 Windows). They are not in the signed catalog yet, so they
-show as `community` and need review and consent.
+The remote plugins are wave 1 (6 Linux, 5 Windows). They are in the signed
+catalog and show as `official`.
 
 ## Results, history and export
 

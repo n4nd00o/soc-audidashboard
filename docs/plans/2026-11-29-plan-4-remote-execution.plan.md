@@ -229,7 +229,7 @@ pwsh -File plugins/tests/windows/run-fixtures.ps1
 ## Acceptance
 
 - [x] `execution: remote` funciona por SSH (testado contra o lab) e por WinRM (testes unitários com simulação), com credenciais só no keyring e chave de host verificada.
-- [ ] 11 plugins novos (6 Linux, 5 Windows) assinados no catálogo, com referências CIS/ISO.
+- [x] 11 plugins novos (6 Linux, 5 Windows) assinados no catálogo, com referências CIS/ISO.
 - [x] CLI e desktop executam alvos remotos, com confirmação TOFU e cancelamento.
 - [x] A validação passa, a cobertura é de pelo menos 85% e as revisões ECC não deixam CRITICAL nem HIGH. (Revisões security, python e code reviewer em cada fase, A a D; nenhum CRITICAL; os HIGH e MEDIUM foram corrigidos em ondas com TDD.)
 - [x] Docs PT+EN, SECURITY e CHANGELOG `0.4.0-alpha.1` atualizados.
@@ -257,7 +257,7 @@ Desvios do plano, registrados na Fase E:
   o Docker não publica portas de redes `internal`. As portas são presas a `127.0.0.1:2222` e
   `127.0.0.1:2223`, e por isso o laboratório tem saída para a rede (comentário em
   `deploy/docker-compose.yml`).
-- **Catálogo:** os 11 plugins ainda não estão no `plugins/index.json` assinado. A reassinatura
-  (Task 12) depende da chave offline do mantenedor e está pendente.
+- **Catálogo:** o mantenedor reassinou o catálogo offline (commit 01191c0); os 14 plugins estão
+  no `plugins/index.json` assinado.
 - **Validação e revisões:** o item de validação e cobertura continua aberto até o gate completo
   passar e as revisões ECC da Task 13 serem registradas sem CRITICAL nem HIGH em aberto.

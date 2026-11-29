@@ -128,8 +128,8 @@ conexão configurada uma vez, em **Alvos**:
 Em **Configurações › Chaves de host conhecidas** você vê as chaves que confiou (host, porta,
 impressão digital), pode remover uma por vez ou "Limpar todas" (pede confirmação).
 
-Os plugins de execução remota são os da onda 1 (6 Linux, 5 Windows). Eles ainda não estão no
-catálogo assinado, então aparecem como `community` e pedem revisão e consentimento.
+Os plugins de execução remota são os da onda 1 (6 Linux, 5 Windows). Eles estão no catálogo
+assinado e aparecem como `official`.
 
 ## Resultados, histórico e exportação
 

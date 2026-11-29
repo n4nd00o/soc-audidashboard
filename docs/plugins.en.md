@@ -264,8 +264,7 @@ Never set them for real use.
 | `windows-pending-updates` | Windows | winrm, user | CIS 18.10.92; 8.8 |
 | `windows-smbv1-rdp-nla` | Windows | winrm, user | CIS 18.3, 18.10.57; 8.9, 8.20 |
 
-The 11 plugins are not in the signed catalog (`plugins/index.json`) yet: they show as `community`
-until the maintainer re-signs the catalog.
+The 11 plugins are in the signed catalog (`plugins/index.json`) and show as `official`.
 
 ## Trust tiers
 

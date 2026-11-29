@@ -55,8 +55,8 @@ Server (see *Known limitations*).
 - Interactive questions need a terminal. With piped stdin nothing is trusted or confirmed.
 - `remote_targets.json` entries saved by earlier development builds must be saved again
   (`audidash remote set`). Those builds were never released.
-- The 11 new plugins are not yet in the signed catalog (`plugins/index.json`). Until the
-  maintainer re-signs it they show as `community` and need review and consent.
+- The signed catalog (`plugins/index.json`, `plugins/index.sig`) now lists all 14 plugins,
+  re-signed offline by the maintainer, so the 11 new plugins are `official`.
 
 ### Security
 - SSH host keys are never taken from `~/.ssh`. A new key needs an explicit confirmation of its
@@ -80,8 +80,6 @@ Server (see *Known limitations*).
 ### Known limitations
 - The WinRM transport was tested only with mocks and recorded fixtures. It has not been run
   against a real Windows Server over WinRM.
-- The signed catalog (`plugins/index.json`, `plugins/index.sig`) has not been re-signed with the
-  11 new plugins yet; the maintainer does this offline.
 - Kerberos on Linux and macOS needs the optional `gssapi` package, which is not bundled.
 - An SSH connection cannot be cancelled in the middle of the handshake. It is bounded by the
   run's timeout (connecting is capped at 30 s).
