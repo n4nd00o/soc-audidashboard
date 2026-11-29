@@ -6,12 +6,16 @@ There is never a plaintext fallback: with no usable keyring every call raises
 ``CredentialsBackendUnavailable``.
 
 The keyring API cannot enumerate entries, so the names are kept in a reserved index entry
-(a JSON list of names, never of values) next to the secrets.
+(a JSON list of names, never of values) next to the secrets. Every operation holds a
+module-level lock, so threads of one process cannot lose index updates; two processes writing
+the same asset at once still can (a keyring offers no atomic compare-and-set). An index that
+does not parse is never overwritten: the call fails with ``CredentialsIndexCorrupt``.
 """
 
 import contextlib
 import json
 import re
+import threading
 from collections.abc import Callable
 
 import keyring
@@ -22,10 +26,17 @@ from pydantic import SecretStr
 _ASSET_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SECRET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _INDEX_ENTRY = "__index__"
+# Shorter values cannot be reliably scrubbed from output (see runner scrubbing).
+MIN_SECRET_CHARS = 4
+_LOCK = threading.RLock()
 
 
 class CredentialsBackendUnavailable(Exception):
     """No usable OS keyring (missing, locked or failing). Carries no secret."""
+
+
+class CredentialsIndexCorrupt(CredentialsBackendUnavailable):
+    """The name index of an asset is unreadable; it is left untouched for manual repair."""
 
 
 def _check_asset(asset_id: str) -> str:
@@ -50,7 +61,10 @@ def _guarded[T](action: Callable[[], T]) -> T:
     if isinstance(keyring.get_keyring(), fail.Keyring | null.Keyring):
         raise CredentialsBackendUnavailable("no usable OS keyring is available")
     try:
-        return action()
+        with _LOCK:
+            return action()
+    except CredentialsBackendUnavailable:
+        raise
     except Exception as exc:  # backends (D-Bus, Windows, macOS) raise assorted exception types
         # The class name only: backend messages are not trusted to be free of secrets.
         raise CredentialsBackendUnavailable(f"OS keyring error: {type(exc).__name__}") from None
@@ -60,13 +74,16 @@ def _read_index(service: str) -> list[str]:
     raw = keyring.get_password(service, _INDEX_ENTRY)
     if raw is None:
         return []
+    corrupt = CredentialsIndexCorrupt("the credential index is corrupt; refusing to touch it")
     try:
         names = json.loads(raw)
     except ValueError:
-        return []
-    if not isinstance(names, list):
-        return []
-    return sorted({n for n in names if isinstance(n, str)})
+        raise corrupt from None
+    if not isinstance(names, list) or not all(
+        isinstance(n, str) and _SECRET_NAME.fullmatch(n) for n in names
+    ):
+        raise corrupt
+    return sorted(set(names))
 
 
 def _write_index(service: str, names: list[str]) -> None:
@@ -81,12 +98,13 @@ def set_credential(asset_id: str, name: str, value: SecretStr) -> None:
     """Store (or replace) secret ``name`` of ``asset_id``."""
     service, entry = service_name(asset_id), _check_name(name)
     secret = value.get_secret_value()
-    if not secret:
-        raise ValueError("credential value must not be empty")
+    if len(secret) < MIN_SECRET_CHARS:
+        raise ValueError(f"credential value too short (minimum {MIN_SECRET_CHARS} characters)")
 
     def action() -> None:
+        names = _read_index(service)  # fails first on a corrupt index: nothing is written
         keyring.set_password(service, entry, secret)
-        _write_index(service, [*_read_index(service), entry])
+        _write_index(service, [*names, entry])
 
     _guarded(action)
 
@@ -103,12 +121,13 @@ def delete_credential(asset_id: str, name: str) -> bool:
     service, entry = service_name(asset_id), _check_name(name)
 
     def action() -> bool:
+        names = _read_index(service)  # fails first on a corrupt index: nothing is removed
         try:
             keyring.delete_password(service, entry)
             existed = True
         except keyring.errors.PasswordDeleteError:
             existed = False
-        _write_index(service, [n for n in _read_index(service) if n != entry])
+        _write_index(service, [n for n in names if n != entry])
         return existed
 
     return _guarded(action)

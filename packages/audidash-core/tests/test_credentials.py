@@ -1,10 +1,13 @@
+import threading
 from collections.abc import Iterator
 
 import keyring
 import keyring.errors
 import pytest
 from audidash_core.credentials import (
+    MIN_SECRET_CHARS,
     CredentialsBackendUnavailable,
+    CredentialsIndexCorrupt,
     delete_credential,
     get_credential,
     get_credentials,
@@ -44,16 +47,16 @@ def test_get_missing_returns_none(backend: InMemoryKeyring) -> None:
 
 
 def test_set_overwrites(backend: InMemoryKeyring) -> None:
-    set_credential("srv-01", "password", SecretStr("one"))
-    set_credential("srv-01", "password", SecretStr("two"))
-    assert get_credential("srv-01", "password") == SecretStr("two")
+    set_credential("srv-01", "password", SecretStr("one1"))
+    set_credential("srv-01", "password", SecretStr("two2"))
+    assert get_credential("srv-01", "password") == SecretStr("two2")
     assert list_credentials("srv-01") == ["password"]
 
 
 def test_list_returns_sorted_names_only(backend: InMemoryKeyring) -> None:
-    set_credential("srv-01", "passphrase", SecretStr("p"))
-    set_credential("srv-01", "password", SecretStr("q"))
-    set_credential("srv-02", "other", SecretStr("r"))
+    set_credential("srv-01", "passphrase", SecretStr("pppp"))
+    set_credential("srv-01", "password", SecretStr("qqqq"))
+    set_credential("srv-02", "other", SecretStr("rrrr"))
     assert list_credentials("srv-01") == ["passphrase", "password"]
 
 
@@ -62,7 +65,7 @@ def test_list_empty_asset(backend: InMemoryKeyring) -> None:
 
 
 def test_delete_removes_value_and_name(backend: InMemoryKeyring) -> None:
-    set_credential("srv-01", "password", SecretStr("x"))
+    set_credential("srv-01", "password", SecretStr("xxxx"))
     assert delete_credential("srv-01", "password") is True
     assert get_credential("srv-01", "password") is None
     assert list_credentials("srv-01") == []
@@ -73,17 +76,17 @@ def test_delete_missing_returns_false(backend: InMemoryKeyring) -> None:
 
 
 def test_assets_are_isolated(backend: InMemoryKeyring) -> None:
-    set_credential("srv-01", "password", SecretStr("a"))
+    set_credential("srv-01", "password", SecretStr("aaaa"))
     assert get_credential("srv-02", "password") is None
 
 
 def test_get_credentials_returns_all_secrets(backend: InMemoryKeyring) -> None:
-    set_credential("srv-01", "password", SecretStr("a"))
-    set_credential("srv-01", "passphrase", SecretStr("b"))
+    set_credential("srv-01", "password", SecretStr("aaaa"))
+    set_credential("srv-01", "passphrase", SecretStr("bbbb"))
     got = get_credentials("srv-01")
     assert {k: v.get_secret_value() for k, v in got.items()} == {
-        "password": "a",
-        "passphrase": "b",
+        "password": "aaaa",
+        "passphrase": "bbbb",
     }
 
 
@@ -95,18 +98,25 @@ def test_secret_never_appears_in_repr(backend: InMemoryKeyring) -> None:
 @pytest.mark.parametrize("asset", ["", "a b", "a\nb", "a" * 200, "x\x00y"])
 def test_rejects_invalid_asset_id(backend: InMemoryKeyring, asset: str) -> None:
     with pytest.raises(ValueError, match="asset"):
-        set_credential(asset, "password", SecretStr("x"))
+        set_credential(asset, "password", SecretStr("xxxx"))
 
 
 @pytest.mark.parametrize("name", ["", "__index__", "a b", "n\nl", "a" * 100])
 def test_rejects_invalid_secret_name(backend: InMemoryKeyring, name: str) -> None:
     with pytest.raises(ValueError, match="name"):
-        set_credential("srv-01", name, SecretStr("x"))
+        set_credential("srv-01", name, SecretStr("xxxx"))
 
 
-def test_rejects_empty_secret(backend: InMemoryKeyring) -> None:
-    with pytest.raises(ValueError, match="empty"):
-        set_credential("srv-01", "password", SecretStr(""))
+@pytest.mark.parametrize("value", ["", "a", "abc"])
+def test_rejects_secrets_too_short_to_scrub(backend: InMemoryKeyring, value: str) -> None:
+    with pytest.raises(ValueError, match="short"):
+        set_credential("srv-01", "password", SecretStr(value))
+    assert backend.store == {}
+
+
+def test_accepts_secret_of_minimum_length(backend: InMemoryKeyring) -> None:
+    set_credential("srv-01", "password", SecretStr("a" * MIN_SECRET_CHARS))
+    assert get_credential("srv-01", "password") is not None
 
 
 @pytest.mark.parametrize("unusable", [fail.Keyring, null.Keyring])
@@ -115,7 +125,7 @@ def test_unusable_backend_raises_and_never_falls_back(unusable: type[KeyringBack
     keyring.set_keyring(unusable())
     try:
         with pytest.raises(CredentialsBackendUnavailable):
-            set_credential("srv-01", "password", SecretStr("x"))
+            set_credential("srv-01", "password", SecretStr("xxxx"))
         with pytest.raises(CredentialsBackendUnavailable):
             get_credential("srv-01", "password")
         with pytest.raises(CredentialsBackendUnavailable):
@@ -137,3 +147,64 @@ def test_error_message_does_not_contain_the_secret(backend: InMemoryKeyring) -> 
     with pytest.raises(CredentialsBackendUnavailable) as info:
         set_credential("srv-01", "password", SecretStr("topsecret-value"))
     assert "topsecret-value" not in str(info.value)
+
+
+INDEX_KEY = ("audidash:srv-01", "__index__")
+
+
+def test_concurrent_sets_do_not_lose_index_entries(backend: InMemoryKeyring) -> None:
+    backend.delay_s = 0.002  # widen the read-modify-write window
+    names = [f"secret{i}" for i in range(12)]
+    errors: list[BaseException] = []
+
+    def work(name: str) -> None:
+        try:
+            set_credential("srv-01", name, SecretStr("value-" + name))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=work, args=(n,)) for n in names]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert list_credentials("srv-01") == sorted(names)
+
+
+def test_concurrent_set_and_delete_keep_the_index_consistent(backend: InMemoryKeyring) -> None:
+    backend.delay_s = 0.001
+    for i in range(6):
+        set_credential("srv-01", f"old{i}", SecretStr("value-old"))
+    threads = [
+        threading.Thread(target=delete_credential, args=("srv-01", f"old{i}")) for i in range(6)
+    ] + [
+        threading.Thread(target=set_credential, args=("srv-01", f"new{i}", SecretStr("value-new")))
+        for i in range(6)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert list_credentials("srv-01") == [f"new{i}" for i in range(6)]
+
+
+@pytest.mark.parametrize(
+    "raw", ["not json", "{}", '"x"', "[1]", '["ok", 5]', '["bad name"]', '["__index__"]', "[null]"]
+)
+def test_corrupt_index_is_refused_and_never_overwritten(backend: InMemoryKeyring, raw: str) -> None:
+    backend.store[INDEX_KEY] = raw
+    with pytest.raises(CredentialsIndexCorrupt):
+        set_credential("srv-01", "password", SecretStr("secret-value"))
+    with pytest.raises(CredentialsIndexCorrupt):
+        delete_credential("srv-01", "password")
+    with pytest.raises(CredentialsIndexCorrupt):
+        list_credentials("srv-01")
+    with pytest.raises(CredentialsIndexCorrupt):
+        get_credentials("srv-01")
+    assert backend.store[INDEX_KEY] == raw
+    assert ("audidash:srv-01", "password") not in backend.store
+
+
+def test_corrupt_index_error_is_a_backend_unavailable_error() -> None:
+    assert issubclass(CredentialsIndexCorrupt, CredentialsBackendUnavailable)
