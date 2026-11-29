@@ -88,16 +88,18 @@ fi
 EXPOSED=$(printf '%s\n' "$LISTEN" | awk 'NF == 4 && $2 !~ /^127\./ && $2 != "[::1]" && $2 != "::1"' | sort -u)
 
 risk() { # proto port -> "severity|label" for services that should not be exposed
-  case "$2" in
-    23) echo "high|telnet (cleartext remote login)" ;;
-    512 | 513 | 514) echo "high|r-services (rexec/rlogin/rsh)" ;;
-    2375) echo "high|Docker API without TLS" ;;
-    21) echo "medium|FTP (cleartext)" ;;
-    69) echo "medium|TFTP" ;;
-    5900) echo "medium|VNC" ;;
-    11211) echo "medium|memcached" ;;
-    3306 | 5432 | 6379 | 27017 | 9200) echo "medium|database/cache service exposed" ;;
-    111 | 2049 | 139 | 445 | 161 | 873) echo "low|network service exposed (rpcbind/NFS/SMB/SNMP/rsync)" ;;
+  case "$1/$2" in
+    tcp/23) echo "high|telnet (cleartext remote login)" ;;
+    tcp/512 | tcp/513 | tcp/514) echo "high|r-services (rexec/rlogin/rsh)" ;;
+    tcp/2375) echo "high|Docker API without TLS" ;;
+    tcp/21) echo "medium|FTP (cleartext)" ;;
+    udp/69) echo "medium|TFTP" ;;
+    tcp/5900) echo "medium|VNC" ;;
+    tcp/11211 | udp/11211) echo "medium|memcached" ;;
+    tcp/3306 | tcp/5432 | tcp/6379 | tcp/27017 | tcp/9200) echo "medium|database/cache service exposed" ;;
+    udp/514) echo "low|syslog receiver (UDP, cleartext)" ;;
+    tcp/111 | udp/111 | tcp/2049 | udp/2049 | tcp/139 | tcp/445 | udp/161 | tcp/873)
+      echo "low|network service exposed (rpcbind/NFS/SMB/SNMP/rsync)" ;;
   esac
 }
 
