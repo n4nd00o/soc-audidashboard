@@ -8,7 +8,7 @@ runtime: bash
 execution: remote
 entrypoint: run.sh
 files:
-  run.sh: "9d8f6831f26ee9ce761eaa250033eb8bb5abab75254a308d06e524b914d88630"
+  run.sh: "d74e741397b91a2c946ab29b5d35878263004875134d786dae8a216fd6ecabe0"
 targets: [linux]
 connection: ssh
 privilege: user
