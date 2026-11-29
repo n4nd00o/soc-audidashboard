@@ -112,6 +112,11 @@ def _normalize(host: str, port: int) -> tuple[str, int]:
     return canonical, port
 
 
+def normalize_endpoint(host: str, port: int) -> tuple[str, int]:
+    """Canonical ``(host, port)`` as the store keys them; ValueError when either is invalid."""
+    return _normalize(host, port)
+
+
 def _check_key(key: HostKey) -> None:
     if not _KEY_TYPE.fullmatch(key.key_type):
         raise ValueError("invalid host key type")
