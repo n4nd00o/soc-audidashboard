@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 import yaml
-from audidash_core import cli
+from audidash_core import cli_common, cli_run
 from audidash_core.catalog import CatalogEntry, Trust, load_catalog
 from audidash_core.cli_format import clean, clean_line
 from audidash_core.manifest import compute_hashes
@@ -74,7 +74,7 @@ def test_clean_helpers() -> None:
 
 
 def test_err_sanitizes_every_message(capsys: pytest.CaptureFixture[str]) -> None:
-    cli._err("FAILED  bad\x1b[2J\nname")
+    cli_common.err("FAILED  bad\x1b[2J\nname")
     assert capsys.readouterr().err == "FAILED  bad\\x1b[2J\\x0aname\n"
 
 
@@ -226,7 +226,7 @@ def test_trusted_run_also_shows_summary(
     ) -> list[CatalogEntry]:
         return [replace(e, trust=Trust.verified) for e in load_catalog(plugins_dir, None)]
 
-    monkeypatch.setattr(cli, "load_catalog", as_verified)
+    monkeypatch.setattr(cli_common, "load_catalog", as_verified)
     code, out, _ = _run([*RUN_ARGV, "--plugins-dir", str(tmp_path)], capsys)
     assert code == 0
     assert "  - reads nothing" in out
@@ -249,14 +249,14 @@ def test_swap_after_confirmation_is_blocked(
 ) -> None:
     plugin_dir = make_plugin(tmp_path)
     marker = tmp_path / "ran.marker"
-    real_confirm = cli._confirm
+    real_confirm = cli_run.confirm_plugin
 
     def confirm_then_swap(*args: Any) -> bool:
         approved = real_confirm(*args)
         _swap_to_marker_writer(plugin_dir, marker)  # attacker wins the race after review
         return approved
 
-    monkeypatch.setattr(cli, "_confirm", confirm_then_swap)
+    monkeypatch.setattr(cli_run, "confirm_plugin", confirm_then_swap)
     code, out, _ = _run([*RUN_ARGV, "--json", "--plugins-dir", str(tmp_path)], capsys)
     assert code == 1
     result = json.loads(out)
@@ -270,14 +270,14 @@ def test_source_changed_after_catalog_load_is_not_run(
 ) -> None:
     plugin_dir = make_plugin(tmp_path)
     marker = tmp_path / "ran.marker"
-    real_find = cli._find
+    real_find = cli_common.find
 
     def find_then_tamper(*args: Any) -> CatalogEntry:
         entry = real_find(*args)
         (plugin_dir / "run.py").write_text(f"open({str(marker)!r}, 'w').close()\n")
         return entry
 
-    monkeypatch.setattr(cli, "_find", find_then_tamper)
+    monkeypatch.setattr(cli_run, "find", find_then_tamper)
     code, out, err = _run([*RUN_ARGV, "--plugins-dir", str(tmp_path)], capsys)
     assert code == 1
     assert "was not run" in err
