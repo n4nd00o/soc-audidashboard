@@ -27,12 +27,14 @@ from PySide6.QtWidgets import (
 from audidash_desktop.dialogs.common import ERROR_STYLE, OK_STYLE, plain_label
 from audidash_desktop.workers import run_in_thread
 
-NAME_LABELS = {
-    "ssh_password": "Senha SSH",
-    "ssh_key": "Arquivo de chave SSH (caminho)",
-    "ssh_key_passphrase": "Senha da chave SSH",
-    "winrm_password": "Senha WinRM",
-}
+NAME_LABELS = dict(
+    [
+        ("ssh_password", "Senha SSH"),
+        ("ssh_key", "Arquivo de chave SSH (caminho)"),
+        ("ssh_key_passphrase", "Senha da chave SSH"),
+        ("winrm_password", "Senha WinRM"),
+    ]
+)
 NO_CREDENTIALS = "Nenhuma credencial cadastrada."
 SAVED_TEXT = "Credencial salva no chaveiro do sistema."
 DELETED_TEXT = "Credencial removida."
