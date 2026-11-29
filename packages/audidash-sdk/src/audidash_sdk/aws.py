@@ -7,7 +7,7 @@ style calls. The session comes from the ``aws_session`` credential.
 import json
 import re
 import urllib.parse
-import xml.etree.ElementTree as ET  # noqa: S405 - parsed through safe_parse_xml only
+import xml.etree.ElementTree as ET  # noqa: S405  # nosec B405
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any

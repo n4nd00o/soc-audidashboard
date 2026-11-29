@@ -23,7 +23,7 @@ import os
 import ssl
 import time
 import urllib.parse
-import xml.etree.ElementTree as ET  # noqa: S405 - DOCTYPE/ENTITY are rejected before parsing
+import xml.etree.ElementTree as ET  # noqa: S405  # nosec B405
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -198,7 +198,7 @@ def safe_parse_xml(data: bytes) -> ET.Element:
     ):
         raise HttpError(0, "XML with a DOCTYPE or ENTITY declaration is refused")
     try:
-        root = ET.fromstring(data)  # noqa: S314  # nosec B314 - DOCTYPE/ENTITY refused above
+        root = ET.fromstring(data)  # noqa: S314  # nosec B314
     except ET.ParseError:
         raise HttpError(0, "malformed XML") from None
     for element in root.iter():
