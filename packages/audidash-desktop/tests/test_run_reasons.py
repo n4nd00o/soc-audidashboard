@@ -19,6 +19,7 @@ REMOTE_REASONS = [
     "winrm_insecure_refused",
     "winrm_kerberos_unavailable",
     "script_invalid_encoding",
+    "remote_not_configured",
 ]
 
 
