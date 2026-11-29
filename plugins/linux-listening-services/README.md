@@ -8,7 +8,7 @@ Without root the process names of other users are missing, which is reported as 
 
 | ID | Severity | Raised when |
 |---|---|---|
-| `LNX-SVC-RISKY` | high | telnet (23), r-services (512-514) or the Docker API without TLS (2375) |
+| `LNX-SVC-RISKY` | high | telnet (23), r-services (TCP 512-514) or the Docker API without TLS (2375) |
 | `LNX-SVC-RISKY` | medium | FTP, TFTP, VNC, memcached, common databases/caches |
 | `LNX-SVC-RISKY` | low | rpcbind, NFS, SMB, SNMP, rsync |
 | `LNX-SVC-INVENTORY` | info | one list of everything listening beyond loopback |
