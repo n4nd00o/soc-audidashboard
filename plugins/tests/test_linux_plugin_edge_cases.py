@@ -1,5 +1,6 @@
 """Edge cases of the Linux plugins found in review: parsing precision and degraded runs."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -166,3 +167,141 @@ def test_updates_dnf_unexpected_exit_status_is_partial_with_a_warning(
 def test_updates_dnf_clean_exit_zero_means_up_to_date(tmp_path: Path) -> None:
     out = run_bash_plugin(tmp_path, UPD, uid=0, commands={"dnf": [Cmd("", "*", 0)]})
     assert out.findings == [] and out.warnings == []
+
+
+# ---- linux-accounts-sudoers: no glob expansion, file names with spaces or newlines ----
+
+ACC = "linux-accounts-sudoers"
+SSH = "linux-ssh-hardening"
+NOPASSWD_ALL = "audit ALL=(ALL) NOPASSWD: ALL\n"
+needs_newline_names = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows file systems cannot hold a newline in a file name"
+)
+
+
+@requires_bash
+def test_accounts_names_with_glob_characters_are_not_expanded(tmp_path: Path) -> None:
+    out = run_bash_plugin(
+        tmp_path,
+        ACC,
+        uid=0,
+        files={
+            "/etc/passwd": "*:x:0:0::/:/bin/sh\na*b:x:0:0::/:/bin/sh\n",
+            "/etc/shadow": "*x::19000:0:99999:7:::\n?::19000:0:99999:7:::\n",
+            "/etc/sudoers": "",
+        },
+    )
+    keys = sorted(f.item_key or "" for f in out.findings)
+    assert keys == ["*", "*x", "?", "a*b"]
+
+
+@requires_bash
+def test_accounts_sudoers_file_name_with_a_space_is_read(tmp_path: Path) -> None:
+    out = run_bash_plugin(
+        tmp_path,
+        ACC,
+        uid=0,
+        files={
+            "/etc/passwd": "root:x:0:0::/:/bin/sh\n",
+            "/etc/shadow": "root:*:1:::::\n",
+            "/etc/sudoers": "",
+            "/etc/sudoers.d/x y": NOPASSWD_ALL,
+        },
+    )
+    assert by_id(out) == {"LNX-ACC-SUDO-NOPASSWD-ALL": ["medium"]}
+
+
+@needs_newline_names
+@requires_bash
+def test_accounts_sudoers_file_name_with_a_newline_is_skipped_with_a_warning(
+    tmp_path: Path,
+) -> None:
+    out = run_bash_plugin(
+        tmp_path,
+        ACC,
+        uid=0,
+        files={
+            "/etc/passwd": "root:x:0:0::/:/bin/sh\n",
+            "/etc/shadow": "root:*:1:::::\n",
+            "/etc/sudoers": "",
+            "/etc/sudoers.d/a\nb": NOPASSWD_ALL,
+            "/etc/sudoers.d/ok": "bob ALL=(ALL) NOPASSWD: ALL\n",
+        },
+    )
+    assert [f.item_key for f in out.findings] == ["bob ALL=(ALL) NOPASSWD: ALL"]
+    assert len(out.warnings) == 1 and "newline" in out.warnings[0]
+
+
+# ---- linux-ssh-hardening: file names with spaces or newlines ----
+
+
+@requires_bash
+def test_ssh_config_fragment_with_a_space_in_its_name_is_read(tmp_path: Path) -> None:
+    out = run_bash_plugin(
+        tmp_path,
+        SSH,
+        uid=1000,
+        files={"/etc/ssh/sshd_config.d/a b.conf": "PermitRootLogin yes\n"},
+    )
+    assert by_id(out)["LNX-SSH-ROOT-LOGIN"] == ["high"]
+
+
+@needs_newline_names
+@requires_bash
+def test_ssh_config_fragment_with_a_newline_in_its_name_is_skipped_with_a_warning(
+    tmp_path: Path,
+) -> None:
+    out = run_bash_plugin(
+        tmp_path,
+        SSH,
+        uid=1000,
+        files={
+            "/etc/ssh/sshd_config.d/a\nb.conf": "PermitRootLogin yes\n",
+            "/etc/ssh/sshd_config": "X11Forwarding yes\n",
+        },
+    )
+    assert "LNX-SSH-ROOT-LOGIN" not in by_id(out)
+    assert by_id(out)["LNX-SSH-X11-FORWARDING"] == ["low"]
+    assert len(out.warnings) == 1 and "newline" in out.warnings[0]
+
+
+# ---- linux-ssh-hardening: sshd_config fallback parsing ----
+
+
+def _ssh_file(tmp_path: Path, config: str) -> PluginOutput:
+    return run_bash_plugin(tmp_path, SSH, uid=1000, files={"/etc/ssh/sshd_config": config})
+
+
+def _evidence(out: PluginOutput, finding_id: str) -> str:
+    return next((f.evidence for f in out.findings if f.id == finding_id), "")
+
+
+@requires_bash
+def test_ssh_file_removal_syntax_does_not_flag_removed_algorithms(tmp_path: Path) -> None:
+    out = _ssh_file(tmp_path, "Ciphers -3des-cbc,-aes128-cbc\nMACs -hmac-md5,-hmac-sha1-96\n")
+    assert "LNX-SSH-WEAK-CIPHERS" not in by_id(out)
+    assert "LNX-SSH-WEAK-MACS" not in by_id(out)
+
+
+@requires_bash
+def test_ssh_file_append_and_prepend_syntax_flags_the_added_weak_algorithms(
+    tmp_path: Path,
+) -> None:
+    out = _ssh_file(tmp_path, "Ciphers +aes128-cbc,aes256-ctr\nMACs ^hmac-md5,hmac-sha2-256\n")
+    ciphers = _evidence(out, "LNX-SSH-WEAK-CIPHERS")
+    assert "aes128-cbc" in ciphers and "aes256-ctr" not in ciphers
+    macs = _evidence(out, "LNX-SSH-WEAK-MACS")
+    assert "hmac-md5" in macs and "hmac-sha2-256" not in macs
+
+
+@requires_bash
+@pytest.mark.parametrize("line", ["PermitRootLogin=yes", "PermitRootLogin = yes", "PermitRootLogin= yes"])
+def test_ssh_file_accepts_key_equals_value(tmp_path: Path, line: str) -> None:
+    out = _ssh_file(tmp_path, f"{line}\n")
+    assert by_id(out)["LNX-SSH-ROOT-LOGIN"] == ["high"]
+
+
+@requires_bash
+def test_ssh_file_ignores_match_blocks(tmp_path: Path) -> None:
+    out = _ssh_file(tmp_path, "X11Forwarding no\nMatch User bob\n  PermitRootLogin yes\n")
+    assert "LNX-SSH-ROOT-LOGIN" not in by_id(out)

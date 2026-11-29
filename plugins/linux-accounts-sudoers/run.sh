@@ -65,18 +65,29 @@ SKIPPED=""
 
 # Extra UID 0 accounts (passwd is world readable).
 UID0_LIST=$(awk -F: '$3 == 0 && $1 != "root" { print $1 }' "$AD_ROOT/etc/passwd" 2>/dev/null | head -n "$MAX_ITEMS")
+NL='
+'
+OLD_IFS=$IFS
+IFS=$NL
+set -f # account names and sudo rules may hold glob characters
 for account in $UID0_LIST; do
   ad_finding LNX-ACC-UID0-EXTRA high misconfiguration "Existe outra conta com UID 0 além do root" \
     "Account $account has UID 0" "Remova a conta ou atribua um UID único; só o root deve ter UID 0." "$REFS" "$account"
 done
+set +f
+IFS=$OLD_IFS
 
 # Accounts with an empty password field (shadow needs root).
 if [ -r "$AD_ROOT/etc/shadow" ]; then
   EMPTY_LIST=$(awk -F: '$2 == "" { print $1 }' "$AD_ROOT/etc/shadow" | head -n "$MAX_ITEMS")
+  IFS=$NL
+  set -f
   for account in $EMPTY_LIST; do
     ad_finding LNX-ACC-EMPTY-PASSWORD high misconfiguration "Conta com senha vazia" \
       "Account $account has an empty password field" "Defina uma senha forte ou bloqueie a conta (passwd -l)." "$REFS" "$account"
   done
+  set +f
+  IFS=$OLD_IFS
 else
   SKIPPED="$SKIPPED /etc/shadow"
 fi
@@ -84,18 +95,23 @@ fi
 # Sudo rules that give passwordless root (sudoers is readable by root only).
 SUDO_FILES=""
 for f in "$AD_ROOT/etc/sudoers" "$AD_ROOT"/etc/sudoers.d/*; do
-  [ -f "$f" ] && [ -r "$f" ] && SUDO_FILES="$SUDO_FILES $f"
+  case $f in
+    *"$NL"*)
+      ad_warn "A sudoers file whose name contains a newline was skipped."
+      continue
+      ;;
+  esac
+  [ -f "$f" ] && [ -r "$f" ] && SUDO_FILES="$SUDO_FILES$f$NL"
 done
 if [ -n "$SUDO_FILES" ]; then
+  # One file name per line: split on newlines only, never on spaces, and never expand globs.
+  IFS=$NL
+  set -f
   # shellcheck disable=SC2086
   RULES=$(awk '
     /^[ \t]*#/ || /^[ \t]*$/ { next }
     /NOPASSWD:[ \t]*ALL[ \t]*$/ { gsub(/[ \t]+/, " "); print }
   ' $SUDO_FILES | head -n "$MAX_ITEMS")
-  OLD_IFS=$IFS
-  IFS='
-'
-  set -f # sudo rules may hold wildcards
   for rule in $RULES; do
     ad_finding LNX-ACC-SUDO-NOPASSWD-ALL medium misconfiguration "Regra sudo concede root sem senha (NOPASSWD: ALL)" \
       "Sudo rule: $rule" "Restrinja a regra a comandos específicos ou exija senha." "$REFS" "$rule"

@@ -62,32 +62,64 @@ ad_stat() { # path -> "mode uid gid" (GNU stat, then BSD stat); fails when the f
 REFS="CIS Distribution Independent Linux Benchmark 5.2 (SSH Server Configuration)|ISO27002:2022 8.9|ISO27002:2022 8.5"
 
 # Prints "key value" lines (lowercase) from the sshd config files: the first value of a key wins
-# and everything after a Match line is ignored, as sshd does.
-ad_sshd_file_config() {
-  local files="" f
+# and everything after a Match line is ignored, as sshd does (Match blocks are NOT evaluated).
+# "Key value", "Key=value" and "Key = value" are all accepted.
+AD_SSH_FILES=""
+AD_NL='
+'
+# Readable config files, one name per line (names may hold spaces; a name with a newline is skipped).
+# Runs in the main shell so the warning is kept.
+ad_collect_ssh_files() {
+  local f
   for f in "$AD_ROOT"/etc/ssh/sshd_config.d/*.conf "$AD_ROOT/etc/ssh/sshd_config"; do
-    [ -r "$f" ] && files="$files $f"
+    case $f in
+      *"$AD_NL"*)
+        ad_warn "An sshd configuration file whose name contains a newline was skipped."
+        continue
+        ;;
+    esac
+    if [ -r "$f" ]; then AD_SSH_FILES="$AD_SSH_FILES$f$AD_NL"; fi
   done
-  [ -n "$files" ] || return 1
+}
+
+ad_sshd_file_config() {
+  local old_ifs
+  [ -n "$AD_SSH_FILES" ] || return 1
+  # One file name per line: split on newlines only (names may hold spaces), never expand globs.
+  old_ifs=$IFS
+  IFS=$AD_NL
+  set -f
   # shellcheck disable=SC2086
   awk '
     FNR == 1 { in_match = 0 }
     /^[ \t]*(#|$)/ { next }
-    { key = tolower($1) }
+    {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      key = line
+      sub(/[ \t=].*$/, "", key)
+      key = tolower(key)
+      value = line
+      sub(/^[^ \t=]+[ \t]*=?[ \t]*/, "", value)
+    }
     key == "match" { in_match = 1 }
     in_match || key == "include" || (key in seen) { next }
     {
       seen[key] = 1
-      value = $0
-      sub(/^[ \t]*[^ \t]+[ \t]+/, "", value)
+      gsub(/"/, "", value)
       sub(/[ \t]+$/, "", value)
       print key, tolower(value)
     }
-  ' $files
+  ' $AD_SSH_FILES
+  local status=$?
+  set +f
+  IFS=$old_ifs
+  return $status
 }
 
 AD_SSH_SOURCE=""
 AD_SSH_CFG=""
+ad_collect_ssh_files
 if ad_has sshd && AD_SSH_CFG=$(sshd -T 2>/dev/null) && [ -n "$AD_SSH_CFG" ]; then
   AD_SSH_SOURCE="sshd -T"
 elif AD_SSH_CFG=$(ad_sshd_file_config) && [ -n "$AD_SSH_CFG" ]; then
@@ -139,14 +171,20 @@ case $MAX_TRIES in
     ;;
 esac
 
-WEAK_CIPHERS=$(ad_cfg ciphers "" | tr ',' '\n' | grep -E '(-cbc$|^3des|^arcfour|^blowfish|^cast128)')
+# Algorithm lists: "-a,b" removes from the defaults (nothing enabled), "+a,b" appends and "^a,b"
+# prepends (those are enabled); only the enabled names are checked.
+ad_algorithms() { # key
+  ad_cfg "$1" "" | awk '/^-/ { next } { sub(/^[+^]/, ""); print }'
+}
+
+WEAK_CIPHERS=$(ad_algorithms ciphers | tr ',' '\n' | grep -E '(-cbc$|^3des|^arcfour|^blowfish|^cast128)')
 if [ -n "$WEAK_CIPHERS" ]; then
   ad_finding LNX-SSH-WEAK-CIPHERS medium misconfiguration "SSH habilita cifras fracas" \
     "Weak ciphers enabled: $(printf '%s' "$WEAK_CIPHERS" | tr '\n' ' ')" \
     "Restrinja Ciphers às cifras AES-CTR/GCM e ChaCha20." "$REFS"
 fi
 
-WEAK_MACS=$(ad_cfg macs "" | tr ',' '\n' | grep -E '(md5|ripemd160|-96)')
+WEAK_MACS=$(ad_algorithms macs | tr ',' '\n' | grep -E '(md5|ripemd160|-96)')
 if [ -n "$WEAK_MACS" ]; then
   ad_finding LNX-SSH-WEAK-MACS low misconfiguration "SSH habilita MACs fracos" \
     "Weak MACs enabled: $(printf '%s' "$WEAK_MACS" | tr '\n' ' ')" \

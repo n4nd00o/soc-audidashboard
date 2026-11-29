@@ -2,7 +2,7 @@
 
 Checks the effective OpenSSH server settings of a Linux target over SSH (CIS 5.2). Remote plugin: `execution: remote`, `connection: ssh`, `runtime: bash`, `privilege: user`.
 
-The script reads `sshd -T` when the login may run it (usually root only). Otherwise it parses `/etc/ssh/sshd_config` and `sshd_config.d/*.conf` (first value wins, `Match` blocks are ignored) and adds a "verificação parcial (sem privilégio)" info finding. Nothing is changed on the target.
+The script reads `sshd -T` when the login may run it (usually root only). Otherwise it parses `/etc/ssh/sshd_config` and `sshd_config.d/*.conf` (first value wins; `Key value`, `Key=value` and `Key = value` are accepted; `Ciphers`/`MACs` with a `-` prefix remove algorithms and are not flagged, `+` and `^` add them and are checked) and adds a "verificação parcial (sem privilégio)" info finding. **`Match` blocks are ignored** (they are not evaluated), so a weaker setting that only applies to some users, hosts or addresses is not reported by the file fallback; `sshd -T` shows the global values only. Files whose name contains a newline are skipped with a warning. Nothing is changed on the target.
 
 ## Findings
 
