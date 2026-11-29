@@ -55,6 +55,17 @@ def cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     keyring.set_keyring(previous)
 
 
+class _Tty:
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.fixture(autouse=True)
+def tty(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prompts need a terminal; tests answer through a patched ``input``."""
+    monkeypatch.setattr("sys.stdin", _Tty())
+
+
 def _answers(*answers: str) -> Callable[[str], str]:
     queue = list(answers)
 
@@ -573,3 +584,102 @@ def test_run_reasons_are_shown_as_short_portuguese_labels(
     code, out, _ = _run([*_plugins(tmp_path), "--yes"], capsys)
 
     assert code == 1 and "autenticação recusada" in out and "(auth_failed)" not in out
+
+
+def test_a_piped_answer_never_trusts_the_key(
+    cfg: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import io
+
+    fake = FakeRemote(_unknown())
+    _install(monkeypatch, fake)
+    monkeypatch.setattr("sys.stdin", io.StringIO("s\n"))
+    monkeypatch.setattr("builtins.input", _no_prompt)
+
+    code, _, err = _run(_plugins(tmp_path), capsys)
+
+    assert code == 1 and fake.trusted == []
+    assert "interativa" in err
+
+
+def test_a_piped_reset_changes_nothing(
+    cfg: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import io
+
+    _store(cfg).add("srv-01.example.com", 22, HostKey("ssh-ed25519", b"k" * 40))
+    monkeypatch.setattr("sys.stdin", io.StringIO("s\n"))
+    monkeypatch.setattr("builtins.input", _no_prompt)
+
+    assert _run(["hostkeys", "reset"], capsys)[0] == 1
+    assert len(_store(cfg).list()) == 1
+
+
+def test_ctrl_c_at_the_trust_prompt_declines(
+    cfg: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeRemote(_unknown())
+    _install(monkeypatch, fake)
+
+    def interrupt(_prompt: str = "") -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", interrupt)
+
+    code, _, _ = _run(_plugins(tmp_path), capsys)
+
+    assert code == 1 and fake.trusted == []
+
+
+def test_a_trust_failure_fails_without_the_stale_result(
+    cfg: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeRemote(_unknown())
+    _install(monkeypatch, fake)
+
+    def refuse(info: HostKeyInfo, *, confirmed: bool, **kwargs: Any) -> None:
+        raise remote.RemoteServiceError("a chave difere")
+
+    monkeypatch.setattr(remote, "trust_host_key", refuse)
+    monkeypatch.setattr("builtins.input", _answers("s"))
+
+    code, out, err = _run(_plugins(tmp_path), capsys)
+
+    assert code == 1
+    assert "Status:" not in out
+    assert "a chave difere" in err
+
+
+def test_json_output_stays_clean_while_prompts_go_to_stderr(
+    cfg: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    fake = FakeRemote(_unknown(), _result())
+    _install(monkeypatch, fake)
+    monkeypatch.setattr("builtins.input", _answers("s"))
+
+    code, out, err = _run([*_plugins(tmp_path), "--json"], capsys)
+
+    assert code == 0
+    assert json.loads(out)["status"] == "ok"
+    assert "Confiar nesta chave? [s/N]" in err
+
+
+def test_the_positional_upload_plan_still_works() -> None:
+    from pathlib import Path as P
+
+    plan = cli_server.UploadPlan(P("d"), ASSETS[0], "srv-01.example.com")
+
+    assert plan.upload is True and plan.target == "srv-01.example.com"
+
+
+def test_duplicate_asset_names_are_refused(
+    cfg: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli_server, "_list_assets", lambda _d: [ASSETS[0], ASSETS[0]])
+
+    code, _, err = _run(["remote", "show", "srv-01"], capsys)
+
+    assert code != 0 and "duplicado" in err
+    assert get_settings(cfg, LINUX_ID) is None

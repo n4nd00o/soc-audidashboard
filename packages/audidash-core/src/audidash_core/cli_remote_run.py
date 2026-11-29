@@ -36,14 +36,19 @@ def store() -> HostKeyStore:
 
 
 def ask_yes(prompt: str) -> bool:
-    """One interactive question; anything but an explicit yes (or a closed stdin) is no.
+    """One interactive question; only an explicit yes typed at a terminal counts.
 
-    The question goes to stderr so that ``run --json`` keeps stdout clean.
+    Without a terminal (piped stdin) nothing is read: ``echo s | audidash run`` never trusts a
+    key or confirms root. The question goes to stderr so ``run --json`` keeps stdout clean.
     """
+    if not sys.stdin.isatty():
+        say("confirme de forma interativa: não há terminal para perguntar", stderr=True)
+        return False
     print(prompt, end="", file=sys.stderr, flush=True)
     try:
         return input().strip().lower() in YES_ANSWERS
     except (EOFError, KeyboardInterrupt):
+        print(file=sys.stderr)
         return False
 
 
@@ -102,8 +107,7 @@ def run_with_host_key_trust(run_once: Callable[[], RunResult], *, assume_yes: bo
     try:
         remote.trust_host_key(info, confirmed=True, store=store())
     except ClientError as exc:
-        say(f"erro: {exc}", stderr=True)
-        return result
+        raise ServerCliError(f"não foi possível confiar na chave: {exc}") from None
     return run_once()
 
 
