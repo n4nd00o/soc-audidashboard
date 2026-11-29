@@ -91,6 +91,10 @@ if ad_has sshd && AD_SSH_CFG=$(sshd -T 2>/dev/null) && [ -n "$AD_SSH_CFG" ]; the
   AD_SSH_SOURCE="sshd -T"
 elif AD_SSH_CFG=$(ad_sshd_file_config) && [ -n "$AD_SSH_CFG" ]; then
   AD_SSH_SOURCE="sshd_config"
+elif [ "$AD_IS_ROOT" != 1 ] && { ad_has sshd || [ -e "$AD_ROOT/etc/ssh/sshd_config" ]; }; then
+  # A CIS-hardened host keeps sshd_config at 0600 and sshd -T needs root: partial, not absent.
+  ad_partial LNX-SSH-PARTIAL "configuração do sshd ilegível sem privilégio (sshd -T e sshd_config)" "$REFS"
+  ad_done
 else
   ad_warn "No OpenSSH server configuration was found on the target."
   ad_done

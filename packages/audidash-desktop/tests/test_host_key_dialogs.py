@@ -1,3 +1,5 @@
+import re
+
 from audidash_core.runner import HostKeyInfo
 from audidash_desktop.dialogs.host_key import HostKeyChangedDialog, HostKeyDialog
 from PySide6.QtCore import Qt
@@ -26,7 +28,7 @@ def test_dialog_shows_host_port_type_and_fingerprint_selectable_monospace(qtbot:
     qtbot.addWidget(dialog)
 
     label = dialog.fingerprint_label
-    assert "srv-01.example.com:2222" in label.text()
+    assert re.search(re.escape("srv-01.example.com:2222"), label.text())
     assert "ssh-ed25519" in label.text()
     assert FP in label.text()
     assert label.textFormat() == Qt.TextFormat.PlainText
