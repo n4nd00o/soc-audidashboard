@@ -7,6 +7,7 @@ Authorization header, the query string (it may carry a signature) or the request
 __all__ = [
     "CloudAccessDenied",
     "CloudHttpError",
+    "CredentialError",
     "HostNotAllowed",
     "HttpError",
     "RedirectRefused",
@@ -45,3 +46,7 @@ class HttpError(CloudHttpError):
 
 class CloudAccessDenied(HttpError):
     """The credentials were rejected (401) or lack permission (403)."""
+
+
+class CredentialError(ValueError):
+    """A credential the plugin needs is missing or malformed; the message names it only."""

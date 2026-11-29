@@ -56,6 +56,7 @@ __all__ = [
     "fixture_mode_on",
     "fixture_target",
     "host_allowed",
+    "json_object",
     "safe_parse_xml",
     "tls_context",
 ]
@@ -300,7 +301,7 @@ class HttpClient:
     def get_json(self, url: str, headers: Mapping[str, str] | None = None) -> dict[str, Any]:
         """GET a JSON object; non-2xx raises :class:`HttpError`."""
         response = self._checked(self.request("GET", url, headers))
-        return _json_object(response)
+        return json_object(response)
 
     def post_form(
         self, url: str, data: Mapping[str, str], headers: Mapping[str, str] | None = None
@@ -315,7 +316,7 @@ class HttpClient:
         return safe_parse_xml(self._checked(self.request("GET", url, headers)).body)
 
 
-def _json_object(response: Response) -> dict[str, Any]:
+def json_object(response: Response) -> dict[str, Any]:
     try:
         parsed = json.loads(response.body)
     except ValueError:
