@@ -14,6 +14,17 @@ unless it is pure base64, then evaluates the rest of stdin as the plugin script.
 never evaluated: a script decodes it with ``printf %s "$AUDIDASH_PAYLOAD_B64" | base64 -d``.
 Base64 has no quote, ``$``, backtick, backslash, whitespace or NUL, so the payload line cannot
 become shell code however hostile its content.
+
+Contract for transport implementations and their factory:
+
+* The factory (``runner.RemoteTransportFactory``) receives the ``RunInput`` and resolves the
+  connection from the asset: host, port, user and authentication. It also owns the
+  ``HostKeyStore`` it hands to the transport. Building a transport never connects.
+* The transport must verify the host key (raising ``HostKeyUnknown``/``HostKeyMismatch``)
+  before it sends any credential or any stdin byte.
+* ``timeout_s`` covers connecting plus running; ``cancel_event`` must close the channel.
+* Targets need ``bash`` on the PATH of the login. A non-POSIX login shell (fish, csh, ...)
+  is unsupported. Privilege ``root`` relies on passwordless ``sudo -n`` only.
 """
 
 import base64
@@ -26,12 +37,12 @@ from audidash_core.manifest import Runtime
 
 PAYLOAD_VAR = "AUDIDASH_PAYLOAD_B64"
 _BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
-_BAD_PAYLOAD_EXIT = 97
+BAD_PAYLOAD_EXIT = 97  # exit status of the prelude when the payload line is not base64
 
-# Fixed text, no quote characters: it is passed as one single-quoted argument.
+# Fixed text, no single quote: it is passed as one single-quoted argument.
 PRELUDE = (
-    f"IFS= read -r {PAYLOAD_VAR} || exit {_BAD_PAYLOAD_EXIT}; "
-    f"case ${PAYLOAD_VAR} in *[!{_BASE64_ALPHABET}]*) exit {_BAD_PAYLOAD_EXIT};; esac; "
+    f"IFS= read -r {PAYLOAD_VAR} || exit {BAD_PAYLOAD_EXIT}; "
+    f'case ${PAYLOAD_VAR} in ""|*[!{_BASE64_ALPHABET}]*) exit {BAD_PAYLOAD_EXIT};; esac; '
     'eval "$(cat)"'
 )
 
@@ -56,6 +67,8 @@ class RemoteCredentialsMissing(RemoteError):
 
 def build_stdin(script: bytes, payload: bytes) -> bytes:
     """Stdin stream for the remote command: base64 payload line, then the script bytes."""
+    if not payload:
+        raise ValueError("the payload must not be empty")
     return base64.b64encode(payload) + b"\n" + script
 
 

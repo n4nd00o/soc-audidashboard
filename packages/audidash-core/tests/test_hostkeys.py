@@ -289,3 +289,13 @@ def test_add_on_a_broken_file_fails_closed_without_overwriting(store: HostKeySto
     with pytest.raises(HostKeyStoreError):
         store.add("srv-01", 22, KEY_A)
     assert store.path.read_text(encoding="utf-8") == "garbage\n"
+
+
+def test_errors_carry_the_key_type(store: HostKeyStore) -> None:
+    with pytest.raises(HostKeyUnknown) as unknown:
+        store.verify("srv-01", 22, KEY_A)
+    assert unknown.value.key_type == "ssh-ed25519"
+    store.add("srv-01", 22, KEY_A)
+    with pytest.raises(HostKeyMismatch) as mismatch:
+        store.verify("srv-01", 22, KEY_B)
+    assert mismatch.value.key_type == "ssh-ed25519"
