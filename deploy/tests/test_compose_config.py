@@ -91,7 +91,7 @@ def test_lab_ports_bound_to_loopback(services: dict[str, dict[str, Any]]) -> Non
 def test_lab_services_only_on_their_own_lab_network(services: dict[str, dict[str, Any]]) -> None:
     for name in LAB_SERVICES:
         assert list(services[name]["networks"]) == ["lab"], name
-    # The SSH targets get their own bridge: the weak host and the open Redis cannot reach each other.
+    # The SSH targets get their own bridge: the weak host and the open Redis cannot meet.
     for name in SSH_LAB_SERVICES:
         assert list(services[name]["networks"]) == ["lab-ssh"], name
     for name in ("db", "server", "proxy"):
@@ -107,7 +107,7 @@ def test_lab_networks_are_not_internal_because_their_ports_are_published(
 ) -> None:
     # Docker does not publish ports of containers attached only to an internal network, so an
     # internal `lab`/`lab-ssh` would make 127.0.0.1:2222/2223 and the other lab ports unreachable
-    # (the CI ssh-lab job and the demo would break). The trade-off is egress: see lab/ssh-target/README.md.
+    # (the CI ssh-lab job and the demo would break). The trade-off is egress, see the README.
     for network in ("lab", "lab-ssh"):
         assert compose["networks"][network].get("internal") is not True, network
 
@@ -118,7 +118,8 @@ def test_every_published_service_has_a_non_internal_network(
     for name, svc in services.items():
         if not svc.get("ports"):
             continue
-        reachable = [n for n in svc["networks"] if compose["networks"][n].get("internal") is not True]
+        nets = compose["networks"]
+        reachable = [n for n in svc["networks"] if nets[n].get("internal") is not True]
         assert reachable, f"{name} publishes ports but only sits on internal networks"
 
 

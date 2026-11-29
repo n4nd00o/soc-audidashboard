@@ -295,7 +295,9 @@ def test_ssh_file_append_and_prepend_syntax_flags_the_added_weak_algorithms(
 
 
 @requires_bash
-@pytest.mark.parametrize("line", ["PermitRootLogin=yes", "PermitRootLogin = yes", "PermitRootLogin= yes"])
+@pytest.mark.parametrize(
+    "line", ["PermitRootLogin=yes", "PermitRootLogin = yes", "PermitRootLogin= yes"]
+)
 def test_ssh_file_accepts_key_equals_value(tmp_path: Path, line: str) -> None:
     out = _ssh_file(tmp_path, f"{line}\n")
     assert by_id(out)["LNX-SSH-ROOT-LOGIN"] == ["high"]
