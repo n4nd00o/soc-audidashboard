@@ -1,0 +1,22 @@
+id: linux-accounts-sudoers
+name: Linux accounts and sudoers
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Finds extra UID 0 accounts, empty passwords and passwordless sudo rules (NOPASSWD ALL).
+runtime: bash
+execution: remote
+entrypoint: run.sh
+files:
+  run.sh: "35df98e47f864be7b4504f4edfd7109b29a39bec5015095e4456c496c10e52cb"
+targets: [linux]
+connection: ssh
+privilege: root
+permissions:
+  - "Runs through sudo -n (passwordless sudo is required) to read /etc/shadow and /etc/sudoers"
+  - "Read-only: hashes are never printed, only account names and sudo rule text"
+references:
+  - "CIS Distribution Independent Linux Benchmark 5.4"
+  - "CIS Distribution Independent Linux Benchmark 6.2"
+  - "ISO27002:2022 5.18"
+  - "ISO27002:2022 8.2"

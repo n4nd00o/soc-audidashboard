@@ -1,0 +1,21 @@
+id: linux-ssh-hardening
+name: Linux SSH server hardening
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Checks the effective OpenSSH server settings (root login, passwords, forwarding, ciphers, MACs).
+runtime: bash
+execution: remote
+entrypoint: run.sh
+files:
+  run.sh: "5959fcf6336ac8c6d2991f5df1616d45a5ef22b49765921f0ef2eedc1a98166d"
+targets: [linux]
+connection: ssh
+privilege: user
+permissions:
+  - "Runs sshd -T when allowed and otherwise reads /etc/ssh/sshd_config and sshd_config.d"
+  - "Read-only: changes nothing on the target and needs no stored credentials"
+references:
+  - "CIS Distribution Independent Linux Benchmark 5.2"
+  - "ISO27002:2022 8.5"
+  - "ISO27002:2022 8.9"

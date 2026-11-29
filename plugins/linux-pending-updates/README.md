@@ -1,0 +1,18 @@
+# linux-pending-updates
+
+Counts pending package updates on a Linux target (CIS 1.9). Supports apt (`apt-get -s upgrade`, a simulation), dnf and yum (`check-update` on the local cache, with `--security` for the security subset).
+
+It never installs anything and never refreshes the package index, so the result reflects the local cache. Without root an info finding "verificação parcial (sem privilégio)" says so.
+
+## Findings
+
+| ID | Severity | Raised when |
+|---|---|---|
+| `LNX-UPD-SECURITY` | medium | at least one pending update comes from a security repository |
+| `LNX-UPD-PENDING` | low | other (non-security) updates are pending |
+| `LNX-UPD-PARTIAL` | info | the run was unprivileged (index not refreshed) |
+
+## References
+
+- CIS Distribution Independent Linux Benchmark 1.9
+- ISO27002:2022 8.8

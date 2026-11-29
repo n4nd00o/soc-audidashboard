@@ -1,0 +1,15 @@
+# Debian-style main file: the Include comes first, so sshd_config.d wins.
+Include /etc/ssh/sshd_config.d/*.conf
+
+#PermitRootLogin prohibit-password
+PermitRootLogin yes
+PasswordAuthentication yes
+PermitEmptyPasswords yes
+X11Forwarding yes
+MaxAuthTries 6
+Ciphers aes256-ctr,aes128-cbc
+MACs hmac-sha2-256,hmac-md5
+
+Match User backup
+    PermitRootLogin no
+    PasswordAuthentication no
