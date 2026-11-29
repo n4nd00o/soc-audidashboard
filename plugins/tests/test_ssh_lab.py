@@ -156,6 +156,7 @@ def test_hardened_target_has_no_false_positive_on_its_hardened_settings(hardened
     ssh = _ids(_ok(hardened("linux-ssh-hardening")))
     assert ssh <= {"LNX-SSH-PARTIAL"}
     accounts = _ids(_ok(hardened("linux-accounts-sudoers")))
-    assert accounts == set()  # sudo limited to bash -c (root-equivalent, not least privilege), no UID 0 duplicate, no empty password
+    # sudo is limited to bash -c (root-equivalent, not least privilege); no UID 0 or empty password
+    assert accounts == set()
     perms = _ids(_ok(hardened("linux-sensitive-file-perms")))
     assert perms == {"LNX-PERM-PARTIAL"}
