@@ -45,6 +45,11 @@ def _check_asset(asset_id: str) -> str:
     return asset_id
 
 
+def is_valid_asset_id(asset_id: str) -> bool:
+    """Whether ``asset_id`` can name a credentials service (and a local settings entry)."""
+    return _ASSET_ID.fullmatch(asset_id) is not None
+
+
 def _check_name(name: str) -> str:
     if not _SECRET_NAME.fullmatch(name):
         raise ValueError("invalid credential name")
