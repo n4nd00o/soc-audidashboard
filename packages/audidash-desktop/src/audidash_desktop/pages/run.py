@@ -17,6 +17,7 @@ from audidash_core.client.config import default_config_dir
 from audidash_core.findings import FindingStatus
 from audidash_core.interpreter import python_for_plugins
 from audidash_core.manifest import (
+    Execution,
     ManifestError,
     Runtime,
     TargetType,
@@ -35,6 +36,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLineEdit,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QVBoxLayout,
@@ -50,6 +52,12 @@ from audidash_desktop.pages.catalog import (
     badge_color,
     integrity_ok,
     read_for_display,
+)
+from audidash_desktop.pages.run_remote import (
+    TRUSTING_TEXT,
+    WAITING_TEXT,
+    HostKeyFlow,
+    root_confirm_box,
 )
 from audidash_desktop.paths import configured_python
 from audidash_desktop.runner_bridge import RunWorker
@@ -81,6 +89,9 @@ OVERSIZE_REFUSED = (
     "completo — o plugin não será executado."
 )
 NOT_UPLOADED = "Não enviado: a execução não terminou com sucesso."
+REMOTE_NEEDS_ASSET = (
+    "Plugins remotos precisam de um alvo do servidor (aba Alvos): escolha um ativo na lista."
+)
 CHANGED_SINCE_REVIEW = (
     "O plugin mudou desde a revisão (confiança, manifesto ou arquivos) — o plugin não será "
     "executado. Revise-o novamente."
@@ -166,6 +177,9 @@ class RunPage(QWidget):
         self.confirm_dialog: RunConfirmDialog | None = None
         self.worker: RunWorker | None = None
         self._pending: tuple[AssetInfo | None, bool] = (None, False)
+        self._last_run: tuple[CatalogEntry, RunInput] | None = None
+        self.host_keys = HostKeyFlow(self)
+        self.root_box: QMessageBox | None = None
         self._entries: list[CatalogEntry] = []
         self._asset_list: list[AssetInfo] = []
         self._build_ui()
@@ -253,7 +267,7 @@ class RunPage(QWidget):
 
     @property
     def running(self) -> bool:
-        return self.worker is not None
+        return self.worker is not None or self.host_keys.busy
 
     def current_entry(self) -> CatalogEntry | None:
         index = self.plugin_combo.currentIndex()
@@ -401,6 +415,9 @@ class RunPage(QWidget):
         except ParameterError as exc:
             self._fail(clean_line(f"Parâmetros inválidos: {exc}"))
             return
+        if entry.manifest.execution is Execution.remote and asset is None:
+            self._fail(REMOTE_NEEDS_ASSET)
+            return
         try:
             target_type = TargetType(self.target_type_combo.currentData())
         except ValueError:
@@ -427,7 +444,18 @@ class RunPage(QWidget):
         dialog.accepted.connect(lambda: self._launch(entry, run_input, asset, upload))
         dialog.finished.connect(lambda _code, d=dialog: self._forget_dialog(d))
         self.confirm_dialog = dialog
-        dialog.open()
+        if entry.manifest.privilege == "root":
+            self._confirm_root_first(entry, dialog)
+        else:
+            dialog.open()
+
+    def _confirm_root_first(self, entry: CatalogEntry, dialog: RunConfirmDialog) -> None:
+        """A root plugin needs its own confirmation before the usual review dialog."""
+        box = root_confirm_box(entry, self)
+        box.accepted.connect(dialog.open)
+        box.rejected.connect(lambda: self._forget_dialog(dialog))
+        self.root_box = box
+        box.open()
 
     def _forget_dialog(self, dialog: RunConfirmDialog) -> None:
         if self.confirm_dialog is dialog:
@@ -469,17 +497,54 @@ class RunPage(QWidget):
             return
         self.status_label.setText("Executando…")
         self.upload_label.setText("")
-        worker = RunWorker(entry, run_input, configured_python=self._configured_python())
+        self.host_keys.reset()
+        self._pending = (asset, upload)
+        self._last_run = (entry, run_input)
+        self._start_worker(entry, run_input, asset)
+
+    def _start_worker(
+        self, entry: CatalogEntry, run_input: RunInput, asset: AssetInfo | None
+    ) -> None:
+        worker = RunWorker(
+            entry,
+            run_input,
+            configured_python=self._configured_python(),
+            asset=asset,
+            config_dir=self._dir,
+        )
         # Bound methods of this GUI-thread widget: the signals are delivered queued.
         worker.result_ready.connect(self._on_result)
         worker.failed.connect(self._on_run_failed)
-        self._pending = (asset, upload)
         self.worker = worker
         self._update_buttons()
         self._update_upload()
         worker.start()
 
+    def _retry_after_trust(self) -> None:
+        """The user trusted the host key: run once more, still as reviewed."""
+        last, (asset, _upload) = self._last_run, self._pending
+        if last is None or not self._still_as_reviewed(last[0]):
+            self._fail(CHANGED_SINCE_REVIEW)
+            self._update_buttons()
+            return
+        self.status_label.setText("Executando…")
+        self._start_worker(last[0], last[1], asset)
+
+    def _present_blocked(self, result: RunResult) -> None:
+        asset, upload = self._pending
+        self._update_buttons()
+        self._update_upload()
+        self._present(result, asset, upload)
+
+    def _host_key_failed(self, message: str) -> None:
+        self.status_label.setText(clean_line(f"Não foi possível confiar na chave: {message}"))
+        self._update_buttons()
+
     def cancel_run(self) -> None:
+        if self.worker is None and self.host_keys.busy:
+            self.host_keys.cancel()
+            self.status_label.setText("Cancelando…")
+            return
         if self.worker is not None:
             self.cancel_button.setEnabled(False)
             self.status_label.setText("Cancelando…")
@@ -502,6 +567,20 @@ class RunPage(QWidget):
         self._finish()
         if not isinstance(result, RunResult):
             return
+        handled = self.host_keys.handle(
+            result,
+            retry=self._retry_after_trust,
+            done=lambda: self._present_blocked(result),
+            failed=self._host_key_failed,
+            trusting=lambda: self.status_label.setText(TRUSTING_TEXT),
+        )
+        if handled:
+            self.status_label.setText(WAITING_TEXT)
+            self._update_buttons()
+            return
+        self._present(result, asset, upload)
+
+    def _present(self, result: RunResult, asset: AssetInfo | None, upload: bool) -> None:
         criticality = asset.criticality if asset is not None else Criticality.medium
         self.status_label.setText(run_summary(result, criticality))
         asset_name = asset.name if asset is not None else None
