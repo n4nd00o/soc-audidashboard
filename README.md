@@ -56,8 +56,8 @@ O que existe hoje (`0.4.0-alpha.1`):
 - **Execução remota** (`execution: remote`, Plano 4): o plugin roda **no alvo**, por SSH (plugins
   Bash) ou WinRM/PSRP (plugins PowerShell, somente HTTPS com certificado verificado). Credenciais
   ficam no chaveiro do sistema, a chave de host é confirmada na primeira conexão (TOFU) e nada é
-  gravado no alvo. Onda 1: 6 plugins Linux e 5 Windows, ainda fora do catálogo assinado (aparecem
-  como `community`). Veja [Execução remota](#execução-remota) e [SECURITY.md](SECURITY.md).
+  gravado no alvo. Onda 1: 6 plugins Linux e 5 Windows, assinados no catálogo como
+  `official`. Veja [Execução remota](#execução-remota) e [SECURITY.md](SECURITY.md).
 
 ## Raiz de confiança
 
@@ -209,8 +209,8 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
 - **Plano 3** (`0.3.0-alpha.1`): app desktop (PySide6) reutilizando o cliente da CLI, com
   binários sem assinatura publicados por tag.
 - **Plano 4** (`0.4.0-alpha.1`): execução remota por SSH (Linux) e WinRM (Windows, só HTTPS),
-  credenciais no chaveiro do sistema e a onda 1 de plugins (6 Linux, 5 Windows). O catálogo
-  ainda precisa ser assinado de novo para que esses plugins deixem de ser `community`.
+  credenciais no chaveiro do sistema e a onda 1 de plugins (6 Linux, 5 Windows), assinados no
+  catálogo oficial.
 - **Próximo: onda 2** (spec §9): plugins de nuvem para AWS, Azure e GCP.
 
 ## Contribuindo e segurança

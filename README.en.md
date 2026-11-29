@@ -56,8 +56,8 @@ What exists today (`0.4.0-alpha.1`):
 - **Remote execution** (`execution: remote`, Plan 4): the plugin runs **on the target**, over SSH
   (Bash plugins) or WinRM/PSRP (PowerShell plugins, HTTPS only with a verified certificate).
   Credentials stay in the OS keyring, the host key is confirmed on first contact (TOFU), and
-  nothing is written to the target. Wave 1: 6 Linux and 5 Windows plugins, not yet in the signed
-  catalog (they show as `community`). See [Remote execution](#remote-execution) and
+  nothing is written to the target. Wave 1: 6 Linux and 5 Windows plugins, signed in the catalog
+  as `official`. See [Remote execution](#remote-execution) and
   [SECURITY.md](SECURITY.md).
 
 ## Trust root
@@ -208,8 +208,8 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
 - **Plan 3** (`0.3.0-alpha.1`): desktop app (PySide6) reusing the CLI client, with unsigned
   binaries published per tag.
 - **Plan 4** (`0.4.0-alpha.1`): remote execution over SSH (Linux) and WinRM (Windows, HTTPS only),
-  credentials in the OS keyring, and wave 1 of plugins (6 Linux, 5 Windows). The catalog still
-  needs to be re-signed before these plugins stop showing as `community`.
+  credentials in the OS keyring, and wave 1 of plugins (6 Linux, 5 Windows), signed in the
+  official catalog.
 - **Next: wave 2** (spec §9): cloud plugins for AWS, Azure and GCP.
 
 ## Contributing and security
