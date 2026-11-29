@@ -48,6 +48,9 @@ class Connection(StrEnum):
     local = "local"
 
 
+_REMOTE_PAIRS = frozenset({(Connection.ssh, Runtime.bash), (Connection.winrm, Runtime.powershell)})
+
+
 class ManifestError(Exception):
     """plugin.yaml is missing, malformed or violates the schema."""
 
@@ -95,6 +98,7 @@ class PluginManifest(BaseModel):
     targets: list[TargetType] = Field(min_length=1)
     connection: Connection
     permissions: list[str] = Field(min_length=1)
+    privilege: Literal["user", "root"] = "user"
     references: list[str] = []
     parameters: dict[str, ParameterSpec] = {}
 
@@ -116,6 +120,18 @@ class PluginManifest(BaseModel):
     def _entrypoint_hashed(self) -> "PluginManifest":
         if self.entrypoint not in self.files:
             raise ValueError(f"entrypoint {self.entrypoint!r} must be listed in files")
+        return self
+
+    @model_validator(mode="after")
+    def _remote_shape(self) -> "PluginManifest":
+        if self.execution is not Execution.remote:
+            return self
+        pair = (self.connection, self.runtime)
+        if pair not in _REMOTE_PAIRS:
+            raise ValueError(
+                "remote execution requires connection ssh with runtime bash, "
+                f"or connection winrm with runtime powershell (got {pair[0].value}/{pair[1].value})"
+            )
         return self
 
 
