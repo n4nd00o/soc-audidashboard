@@ -1,0 +1,28 @@
+"""PT-BR labels for run reasons, shared by the CLI and the desktop app."""
+
+from audidash_core.cli_format import clean_line
+from audidash_core.runner_common import CANCELLED_REASON
+
+REASON_LABELS: dict[str, str] = {
+    CANCELLED_REASON: "cancelado pelo usuário",
+    "timeout": "tempo limite atingido",
+    "remote_not_supported": "execução remota indisponível neste contexto",
+    "remote_not_configured": "conexão remota do ativo não configurada — configure o alvo remoto",
+    "host_key_unknown": "chave do host desconhecida — confirme a impressão digital",
+    "host_key_changed": "a chave do host mudou — possível interceptação, nada foi enviado",
+    "auth_failed": "autenticação recusada pelo alvo",
+    "connect_failed": "não foi possível conectar ao alvo",
+    "remote_timeout": "tempo limite da execução remota atingido",
+    "invalid_payload": "o alvo recusou os dados enviados (payload inválido)",
+    "host_key_store_error": "arquivo de chaves de host danificado — redefina-o nas configurações",
+    "script_invalid_bytes": "script do plugin contém bytes inválidos (CR ou NUL)",
+    "winrm_kerberos_unavailable": "Kerberos indisponível: instale o pacote gssapi neste sistema",
+    "script_invalid_encoding": "script do plugin não está em UTF-8",
+    "winrm_insecure_refused": "WinRM recusado: só HTTPS, certificado válido, Negotiate/Kerberos",
+    "credentials_missing": "credencial do ativo não cadastrada no chaveiro do sistema",
+}
+
+
+def reason_label(reason: str) -> str:
+    """The PT-BR label of ``reason``; an unknown one is returned with control chars escaped."""
+    return REASON_LABELS.get(reason) or clean_line(reason)
