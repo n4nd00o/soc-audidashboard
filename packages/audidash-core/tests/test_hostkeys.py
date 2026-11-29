@@ -171,3 +171,121 @@ def test_blank_lines_and_comments_ignored(store: HostKeyStore) -> None:
         "# comment\n\n" + store.path.read_text(encoding="utf-8"), encoding="utf-8"
     )
     store.verify("srv-01", 22, KEY_A)
+
+
+def test_one_key_per_type_per_host(store: HostKeyStore) -> None:
+    store.add("srv-01", 22, KEY_A)
+    store.add("srv-01", 22, KEY_RSA)
+    store.verify("srv-01", 22, KEY_A)
+    store.verify("srv-01", 22, KEY_RSA)
+    assert [e.key.key_type for e in store.list()] == ["ssh-ed25519", "ssh-rsa"]
+
+
+def test_add_replaces_only_the_same_key_type(store: HostKeyStore) -> None:
+    store.add("srv-01", 22, KEY_A)
+    store.add("srv-01", 22, KEY_RSA)
+    store.add("srv-01", 22, KEY_B)  # same type as KEY_A: replaces it, keeps RSA
+    store.verify("srv-01", 22, KEY_B)
+    store.verify("srv-01", 22, KEY_RSA)
+    with pytest.raises(HostKeyMismatch):
+        store.verify("srv-01", 22, KEY_A)
+    assert len(store.list()) == 2
+
+
+def test_forget_drops_every_key_of_the_host(store: HostKeyStore) -> None:
+    store.add("srv-01", 22, KEY_A)
+    store.add("srv-01", 22, KEY_RSA)
+    store.add("srv-02", 22, KEY_A)
+    assert store.forget("srv-01", 22) is True
+    assert [e.host for e in store.list()] == ["srv-02"]
+
+
+@pytest.mark.parametrize(
+    ("given", "canonical"),
+    [
+        ("SRV-01.Example.", "srv-01.example"),
+        ("::1", "::1"),
+        ("FE80:0:0:0:0:0:0:1", "fe80::1"),
+        ("2001:DB8:0:0:0:0:0:1", "2001:db8::1"),
+    ],
+)
+def test_hosts_are_canonicalised(store: HostKeyStore, given: str, canonical: str) -> None:
+    store.add(given, 22, KEY_A)
+    assert [e.host for e in store.list()] == [canonical]
+    store.verify(canonical, 22, KEY_A)
+    store.verify(given.upper(), 22, KEY_A)
+
+
+@pytest.mark.parametrize("port", [22, 2222])
+def test_ipv6_with_and_without_port(store: HostKeyStore, port: int) -> None:
+    store.add("2001:db8::1", port, KEY_A)
+    store.verify("2001:DB8:0:0:0:0:0:1", port, KEY_A)
+    line = store.path.read_text(encoding="utf-8").split()[0]
+    assert line == ("2001:db8::1" if port == 22 else "[2001:db8::1]:2222")
+    assert [(e.host, e.port) for e in HostKeyStore(store.path).list()] == [("2001:db8::1", port)]
+
+
+def test_bracketed_port_22_form_is_accepted_on_load(store: HostKeyStore) -> None:
+    store.add("srv-01", 22, KEY_A)
+    text = store.path.read_text(encoding="utf-8").replace("srv-01 ", "[srv-01]:22 ", 1)
+    store.path.write_text(text, encoding="utf-8")
+    store.verify("srv-01", 22, KEY_A)
+
+
+@pytest.mark.parametrize(
+    "host", ["a:b", "-host", "-", ".", "fe80::1%eth0", ":::", "12345::g", "host:22", "_x"]
+)
+def test_rejects_non_canonicalisable_hosts(store: HostKeyStore, host: str) -> None:
+    with pytest.raises(ValueError, match="host"):
+        store.add(host, 22, KEY_A)
+
+
+def test_parser_tolerates_tabs_trailing_space_and_crlf(store: HostKeyStore) -> None:
+    store.add("srv-01", 22, KEY_A)
+    line = store.path.read_text(encoding="utf-8").strip()
+    store.path.write_bytes(("# c\r\n\r\n" + line.replace(" ", "\t") + " \r\n").encode())
+    store.verify("srv-01", 22, KEY_A)
+    store.path.write_bytes(("  " + line + "   \n").encode())
+    store.verify("srv-01", 22, KEY_A)
+
+
+def test_duplicate_lines_are_tolerated(store: HostKeyStore) -> None:
+    store.add("srv-01", 22, KEY_A)
+    line = store.path.read_text(encoding="utf-8")
+    store.path.write_text(line + line, encoding="utf-8")
+    store.verify("srv-01", 22, KEY_A)
+    assert len(store.list()) == 1
+
+
+def test_conflicting_duplicate_type_is_a_mismatch_not_a_pass(store: HostKeyStore) -> None:
+    store.add("srv-01", 22, KEY_A)
+    text = store.path.read_text(encoding="utf-8")
+    other = HostKeyStore(store.path.with_name("other"))
+    other.add("srv-01", 22, KEY_B)
+    store.path.write_text(text + other.path.read_text(encoding="utf-8"), encoding="utf-8")
+    with pytest.raises(HostKeyStoreError):
+        store.verify("srv-01", 22, KEY_A)
+
+
+def test_reset_recovers_from_a_broken_file(store: HostKeyStore) -> None:
+    store.path.parent.mkdir(parents=True)
+    store.path.write_text("garbage\n", encoding="utf-8")
+    with pytest.raises(HostKeyStoreError):
+        store.list()
+    store.reset()
+    assert store.list() == []
+    store.add("srv-01", 22, KEY_A)
+    store.verify("srv-01", 22, KEY_A)
+
+
+def test_reset_without_a_file_is_a_noop(store: HostKeyStore) -> None:
+    store.reset()
+    assert store.list() == []
+
+
+def test_add_on_a_broken_file_fails_closed_without_overwriting(store: HostKeyStore) -> None:
+    store.path.parent.mkdir(parents=True)
+    store.path.write_text("garbage\n", encoding="utf-8")
+    with pytest.raises(HostKeyStoreError):
+        store.add("srv-01", 22, KEY_A)
+    assert store.path.read_text(encoding="utf-8") == "garbage\n"
