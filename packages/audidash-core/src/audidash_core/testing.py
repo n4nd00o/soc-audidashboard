@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
+
+from audidash_core.remote import RemoteOutput, RemoteRequest
 
 
 class InMemoryKeyring(KeyringBackend):
@@ -34,3 +40,50 @@ class InMemoryKeyring(KeyringBackend):
             del self.store[(service, username)]
         except KeyError:
             raise PasswordDeleteError("not found") from None
+
+
+@dataclass(frozen=True)
+class FakeCall:
+    """One ``run_script`` invocation as the fake saw it."""
+
+    request: RemoteRequest
+    timeout_s: float
+    cancel_event: threading.Event | None
+    max_stdout_bytes: int
+    max_stderr_bytes: int
+
+
+class FakeTransport:
+    """A ``RemoteTransport`` for tests: replies with canned output, a handler or an error."""
+
+    def __init__(
+        self,
+        output: RemoteOutput | None = None,
+        *,
+        error: Exception | None = None,
+        handler: Callable[[RemoteRequest], RemoteOutput] | None = None,
+    ) -> None:
+        self._output = output
+        self._error = error
+        self._handler = handler
+        self.calls: list[FakeCall] = []
+
+    def run_script(
+        self,
+        request: RemoteRequest,
+        *,
+        timeout_s: float,
+        cancel_event: threading.Event | None,
+        max_stdout_bytes: int,
+        max_stderr_bytes: int,
+    ) -> RemoteOutput:
+        self.calls.append(
+            FakeCall(request, timeout_s, cancel_event, max_stdout_bytes, max_stderr_bytes)
+        )
+        if self._error is not None:
+            raise self._error
+        if self._handler is not None:
+            return self._handler(request)
+        if self._output is None:
+            raise AssertionError("FakeTransport has no output configured")
+        return self._output
