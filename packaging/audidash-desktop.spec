@@ -8,6 +8,8 @@
 # ruff: noqa
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_submodules
+
 ROOT = Path(SPECPATH).parent  # noqa: F821 - injected by PyInstaller
 PACKAGES = ROOT / "packages"
 
@@ -44,7 +46,17 @@ a = Analysis(  # noqa: F821
     pathex=[],
     binaries=[],
     datas=datas,
-    hiddenimports=[],
+    # The SSH/WinRM transports (audidash_core.remote.ssh/winrm) are imported by the app, but the
+    # libraries load backends lazily: spnego picks its auth provider (sspi/gss/ntlm) at runtime.
+    hiddenimports=[
+        *collect_submodules("paramiko"),
+        *collect_submodules("pypsrp"),
+        *collect_submodules("spnego"),
+        "bcrypt",
+        "nacl",
+        "sspilib",
+        "cryptography.hazmat.primitives.asymmetric.ed25519",
+    ],
     excludes=["tkinter"],
     noarchive=False,
 )

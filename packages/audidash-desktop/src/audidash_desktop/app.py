@@ -8,6 +8,8 @@ from pathlib import Path
 
 from audidash_core.catalog import Trust, packaged_public_key
 from audidash_core.client.config import default_config_dir
+from audidash_core.remote import ssh as remote_ssh  # imported so PyInstaller bundles paramiko
+from audidash_core.remote import winrm as remote_winrm  # ... and pypsrp
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
@@ -37,6 +39,15 @@ def _check_window(app_dir: Path, plugins: Path) -> str | None:
         settings.sync()
 
 
+def _check_remote_transports() -> str | None:
+    """The SSH and WinRM stacks (paramiko, pypsrp and their crypto) import and are usable."""
+    if not remote_ssh.disabled_algorithms(frozenset())["keys"]:
+        return "ssh transport: weak host key algorithms are not disabled"
+    if "negotiate" not in remote_winrm.ALLOWED_AUTH:
+        return "winrm transport: negotiate authentication is unavailable"
+    return None
+
+
 def self_test() -> str | None:
     """Run the packaged-app self-test; the one-line failure reason, or None on success."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # before the QApplication exists
@@ -47,6 +58,9 @@ def self_test() -> str | None:
             return "packaged catalog key missing"
     except (ValueError, OSError) as exc:
         return f"packaged catalog key unreadable: {exc}"
+    transports = _check_remote_transports()
+    if transports is not None:
+        return transports
     plugins = bundled_plugins_dir()
     if plugins is None:
         return "bundled plugins directory missing"
