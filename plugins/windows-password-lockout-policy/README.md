@@ -20,7 +20,7 @@ The output shape is checked before anything is read: exactly 9 `label: value` li
 
 ## Tests
 
-Recorded `net accounts` outputs (English and Brazilian Portuguese) live in `plugins/tests/fixtures/windows/`. Run `pwsh -File plugins/tests/windows/run-fixtures.ps1`.
+Recorded `net accounts` outputs (English and Brazilian Portuguese) live in `plugins/tests/fixtures/windows/`. Run `pwsh -File plugins/tests/windows/run-fixtures.ps1` (CI also runs it on `windows-latest` with Windows PowerShell 5.1, plus `smoke-real.ps1` on the real collectors).
 
 ## References
 

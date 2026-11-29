@@ -169,3 +169,12 @@ def test_fixture_data_hook_is_inert_without_fixture_mode(tmp_path: Path) -> None
         check=False,
     )
     assert sentinel not in proc.stdout.decode("utf-8", "replace")
+
+
+def test_ci_runs_the_windows_plugins_on_a_windows_runner() -> None:
+    ci = (PLUGINS_DIR.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    job = ci[ci.index("  powershell-windows:") :].split("\n  compose-smoke:")[0]
+    assert "runs-on: windows-latest" in job
+    assert "powershell.exe -NoProfile -File plugins/tests/windows/run-fixtures.ps1" in job
+    assert "plugins/tests/windows/smoke-real.ps1" in job
+    assert (TESTS_DIR / "windows" / "smoke-real.ps1").is_file()
