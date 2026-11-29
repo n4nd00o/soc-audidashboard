@@ -131,6 +131,19 @@ def test_self_test_fails_without_the_packaged_key(
     assert "\n" not in err
 
 
+def test_self_test_covers_the_remote_transports(
+    qtbot: QtBot, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_event_loop(monkeypatch)
+    from audidash_core.remote import winrm
+
+    assert main(["--self-test"]) == 0
+    monkeypatch.setattr(winrm, "ALLOWED_AUTH", ())
+    assert main(["--self-test"]) == 1
+    err = capsys.readouterr().err.strip()
+    assert err.startswith("self-test failed:") and "winrm" in err
+
+
 def test_self_test_fails_without_official_plugins(
     qtbot: QtBot,
     capsys: pytest.CaptureFixture[str],
