@@ -1,0 +1,22 @@
+# ssh-target (lab)
+
+**Intentionally insecure** Debian image with OpenSSH, used to test the remote (SSH) plugins. It is bound to `127.0.0.1` only and must never be exposed.
+
+Two variants of the same image (`VARIANT` build argument):
+
+| Service | Port | Variant | Purpose |
+|---|---|---|---|
+| `ssh-target` | `127.0.0.1:2222` | `weak` | root login, password auth, CBC cipher and MD5 MAC, an extra UID 0 account, an empty-password account, `NOPASSWD: ALL`, `/etc/shadow` 0644, a world-writable file in `/etc`, a fake telnet on port 23, no firewall |
+| `ssh-target-hardened` | `127.0.0.1:2223` | `hardened` | the contrary: no remote plugin may report anything high or critical |
+
+The `audit` user logs in by public key only. **No key is stored in the repository**: generate a throwaway pair and pass the public key when building.
+
+```bash
+KEYDIR=$(mktemp -d)
+ssh-keygen -q -t ed25519 -N '' -f "$KEYDIR/audit_key"
+export AUDIDASH_LAB_SSH_PUBKEY="$(cat "$KEYDIR/audit_key.pub")"
+docker compose -f deploy/docker-compose.yml --profile lab up -d --build ssh-target ssh-target-hardened
+AUDIDASH_SSH_LAB=1 AUDIDASH_SSH_LAB_KEY="$KEYDIR/audit_key" uv run pytest -m ssh_lab -p no:pytest-qt
+```
+
+The two services use the `lab` compose profile, so a plain `docker compose up` does not start them.
