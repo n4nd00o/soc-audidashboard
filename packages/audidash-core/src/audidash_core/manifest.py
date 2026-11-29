@@ -15,6 +15,11 @@ _SEMVER = (
 )
 _MAX_MANIFEST_BYTES = 256 * 1024
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+_CREDENTIAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# Login secrets of the transports: used to connect, never handed to a plugin script.
+TRANSPORT_SECRET_NAMES = frozenset(
+    {"ssh_password", "ssh_key", "ssh_key_passphrase", "winrm_password"}
+)
 
 
 class Runtime(StrEnum):
@@ -98,7 +103,10 @@ class PluginManifest(BaseModel):
     targets: list[TargetType] = Field(min_length=1)
     connection: Connection
     permissions: list[str] = Field(min_length=1)
+    # "root" = the script runs through ``sudo -n`` on the target (remote ssh/bash only).
     privilege: Literal["user", "root"] = "user"
+    # Names of the stored credentials the script may receive in its payload (never the login ones).
+    credentials: list[str] = []
     references: list[str] = []
     parameters: dict[str, ParameterSpec] = {}
 
@@ -120,6 +128,25 @@ class PluginManifest(BaseModel):
     def _entrypoint_hashed(self) -> "PluginManifest":
         if self.entrypoint not in self.files:
             raise ValueError(f"entrypoint {self.entrypoint!r} must be listed in files")
+        return self
+
+    @field_validator("credentials")
+    @classmethod
+    def _credentials_allowlist(cls, value: list[str]) -> list[str]:
+        for name in value:
+            if not _CREDENTIAL_NAME.fullmatch(name):
+                raise ValueError(f"credentials: invalid name {name!r}")
+            if name in TRANSPORT_SECRET_NAMES:
+                raise ValueError(f"credentials: {name!r} is reserved for the transport login")
+        if len(set(value)) != len(value):
+            raise ValueError("credentials: duplicate names")
+        return value
+
+    @model_validator(mode="after")
+    def _root_only_over_ssh(self) -> "PluginManifest":
+        remote_ssh = self.execution is Execution.remote and self.connection is Connection.ssh
+        if self.privilege == "root" and not remote_ssh:
+            raise ValueError("privilege root is only allowed for remote ssh plugins")
         return self
 
     @model_validator(mode="after")

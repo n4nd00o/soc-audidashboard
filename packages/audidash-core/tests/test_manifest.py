@@ -221,7 +221,11 @@ def test_privilege_defaults_to_user(tmp_path: Path) -> None:
 
 
 def test_privilege_root_accepted(tmp_path: Path) -> None:
-    manifest = load_manifest(make_plugin(tmp_path, privilege="root"))
+    manifest = load_manifest(
+        make_plugin(
+            tmp_path, privilege="root", execution="remote", runtime="bash", connection="ssh"
+        )
+    )
     assert manifest.privilege == "root"
 
 
@@ -265,3 +269,70 @@ def test_remote_execution_rejects_mismatched_runtime_or_connection(
 def test_local_execution_is_not_constrained_by_remote_rules(tmp_path: Path) -> None:
     manifest = load_manifest(make_plugin(tmp_path, runtime="bash", connection="local"))
     assert manifest.runtime.value == "bash"
+
+
+def test_root_privilege_allowed_for_remote_ssh_bash(tmp_path: Path) -> None:
+    manifest = load_manifest(
+        make_plugin(
+            tmp_path, execution="remote", runtime="bash", connection="ssh", privilege="root"
+        )
+    )
+    assert manifest.privilege == "root"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"execution": "remote", "runtime": "powershell", "connection": "winrm"},
+        {"execution": "local", "runtime": "bash", "connection": "local"},
+        {"execution": "local", "runtime": "python", "connection": "local"},
+    ],
+)
+def test_root_privilege_rejected_outside_remote_ssh(
+    tmp_path: Path, overrides: dict[str, str]
+) -> None:
+    with pytest.raises(ManifestError, match="privilege"):
+        load_manifest(make_plugin(tmp_path, privilege="root", **overrides))
+
+
+def test_credentials_allowlist_defaults_to_empty(tmp_path: Path) -> None:
+    assert load_manifest(make_plugin(tmp_path)).credentials == []
+
+
+def test_credentials_allowlist_accepts_plain_names(tmp_path: Path) -> None:
+    manifest = load_manifest(make_plugin(tmp_path, credentials=["api_token", "db-pass"]))
+    assert manifest.credentials == ["api_token", "db-pass"]
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["ssh_password"],
+        ["ssh_key"],
+        ["ssh_key_passphrase"],
+        ["winrm_password"],
+        ["bad name"],
+        [""],
+        ["a", "a"],
+        ["__index__"],
+        "token",
+    ],
+)
+def test_credentials_allowlist_rejects_reserved_invalid_or_duplicate(
+    tmp_path: Path, names: object
+) -> None:
+    with pytest.raises(ManifestError, match="credentials"):
+        load_manifest(make_plugin(tmp_path, credentials=names))
+
+
+def test_privilege_is_part_of_the_manifest_digest(tmp_path: Path) -> None:
+    base = {"execution": "remote", "runtime": "bash", "connection": "ssh"}
+    _, user_digest = read_manifest(make_plugin(_sub(tmp_path, "a"), **base))
+    _, root_digest = read_manifest(make_plugin(_sub(tmp_path, "b"), privilege="root", **base))
+    assert user_digest != root_digest
+
+
+def _sub(base: Path, name: str) -> Path:
+    path = base / name
+    path.mkdir()
+    return path
