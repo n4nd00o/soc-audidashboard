@@ -73,5 +73,5 @@ python_version = "3.12"
 plugins = ["pydantic.mypy"]
 mypy_path = ["packages/audidash-core/src", "packages/audidash-sdk/src", "packages/audidash-server/src", "packages/audidash-desktop/src"]
 explicit_package_bases = true
-# two packages ship a tests/conftest.py; mypy rejects duplicate module names
-exclude = ['packages/audidash-desktop/tests/conftest.py']
+# several packages ship a tests/conftest.py; mypy rejects duplicate module names
+exclude = ['packages/audidash-desktop/tests/conftest.py', 'packages/audidash-core/tests/conftest.py']

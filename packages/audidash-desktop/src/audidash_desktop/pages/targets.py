@@ -138,9 +138,11 @@ class TargetsPage(QWidget):
         if self.dialog is not None:
             self.dialog.close()
         self.dialog = dialog
-        dialog.finished.connect(lambda _code, d=dialog: self._forget(d))
+        # Deleted by Qt when closed; only a bound method (no closure over the dialog) listens,
+        # so no Python wrapper outlives the C++ object (that combination aborted the process).
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.finished.connect(self._dialog_finished)
         dialog.open()
 
-    def _forget(self, dialog: QDialog) -> None:
-        if self.dialog is dialog:
-            self.dialog = None
+    def _dialog_finished(self, _code: int) -> None:
+        self.dialog = None

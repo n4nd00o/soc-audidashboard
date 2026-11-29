@@ -1,0 +1,89 @@
+"""Widgets and layout of the Executar page (attributes are set on the page itself)."""
+
+from typing import Any
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLineEdit,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from audidash_desktop.dialogs.common import plain_label
+from audidash_desktop.pages.run_labels import MAX_TARGET_CHARS
+from audidash_desktop.widgets.param_form import ParamForm
+
+
+def _build_inputs(page: Any) -> None:
+    page.plugin_combo = QComboBox()
+    page.plugin_combo.setAccessibleName("Plugin")
+    page.trust_label = plain_label()
+    page.asset_combo = QComboBox()
+    page.asset_combo.setAccessibleName("Alvo do servidor")
+    page.target_edit = QLineEdit()
+    page.target_edit.setMaxLength(MAX_TARGET_CHARS + 1)
+    page.target_edit.setPlaceholderText("endereço ou nome do alvo")
+    page.target_edit.setAccessibleName("Alvo livre")
+    page.target_type_combo = QComboBox()
+    page.target_type_combo.setAccessibleName("Tipo de alvo")
+    page.param_form = ParamForm()
+    page.upload_check = QCheckBox("Enviar ao servidor")
+    page.run_button = QPushButton("Executar…")
+    page.cancel_button = QPushButton("Cancelar")
+    page.cancel_button.setEnabled(False)
+    page.progress = QProgressBar()
+    page.progress.setRange(0, 0)
+    page.progress.setAccessibleName("Execução em andamento")
+    page.progress.hide()
+    page.python_label = plain_label()
+    page.error_label = plain_label()
+    page.status_label = plain_label()
+    page.upload_label = plain_label()
+
+
+def _build_layout(page: Any) -> None:
+    title = plain_label("Executar")
+    title.setObjectName("pageTitle")
+    params_box = QGroupBox("Parâmetros")
+    QVBoxLayout(params_box).addWidget(page.param_form)
+    form = QFormLayout()
+    form.addRow(plain_label("Plugin"), page.plugin_combo)
+    form.addRow(plain_label(""), page.trust_label)
+    form.addRow(plain_label("Alvo"), page.asset_combo)
+    form.addRow(plain_label("Alvo livre"), page.target_edit)
+    form.addRow(plain_label("Tipo de alvo"), page.target_type_combo)
+    buttons = QHBoxLayout()
+    buttons.addWidget(page.upload_check)
+    buttons.addStretch(1)
+    buttons.addWidget(page.cancel_button)
+    buttons.addWidget(page.run_button)
+    layout = QVBoxLayout(page)
+    layout.addWidget(title)
+    layout.addLayout(form)
+    layout.addWidget(params_box)
+    layout.addLayout(buttons)
+    for widget in (
+        page.progress,
+        page.python_label,
+        page.error_label,
+        page.status_label,
+        page.upload_label,
+    ):
+        layout.addWidget(widget)
+    layout.addStretch(1)
+
+
+def build_ui(page: QWidget) -> None:
+    """Create every widget of the page and wire the buttons and combos to its handlers."""
+    _build_inputs(page)
+    _build_layout(page)
+    page.plugin_combo.currentIndexChanged.connect(page._on_plugin_changed)  # type: ignore[attr-defined]
+    page.asset_combo.currentIndexChanged.connect(page._on_asset_changed)  # type: ignore[attr-defined]
+    page.run_button.clicked.connect(page.start_run)  # type: ignore[attr-defined]
+    page.cancel_button.clicked.connect(page.cancel_run)  # type: ignore[attr-defined]
