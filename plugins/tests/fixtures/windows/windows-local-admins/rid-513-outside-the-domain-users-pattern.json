@@ -1,0 +1,27 @@
+{
+  "data": {
+    "Members": [
+      {
+        "Name": "X\\Odd",
+        "Sid": "S-1-5-21-1-513",
+        "Class": "Group",
+        "Source": "ActiveDirectory"
+      },
+      {
+        "Name": "AzureAD\\Grp",
+        "Sid": "S-1-12-1-1-2-3-513",
+        "Class": "Group",
+        "Source": "AzureAD"
+      }
+    ],
+    "NetLocalGroup": null,
+    "NetSids": null
+  },
+  "expect": {
+    "ids": [
+      "WIN-ADM-MEMBERS"
+    ],
+    "severities": {},
+    "warnings": 0
+  }
+}

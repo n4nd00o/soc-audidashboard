@@ -1,0 +1,14 @@
+{
+  "data": {
+    "Members": null,
+    "NetLocalGroup": [
+      "Access is denied."
+    ],
+    "NetSids": []
+  },
+  "expect": {
+    "ids": [],
+    "severities": {},
+    "warnings": 1
+  }
+}

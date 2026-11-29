@@ -1,0 +1,25 @@
+{
+  "data": {
+    "Members": null,
+    "NetLocalGroup": [
+      "Nome do alias     Administradores",
+      "Comentário        Os administradores têm acesso completo e irrestrito",
+      "",
+      "Membros",
+      "",
+      "-------------------------------------------------------------------------------",
+      "Administrador",
+      "CORP\\Admins. do domínio",
+      "Comando concluído com êxito.",
+      ""
+    ],
+    "NetSids": []
+  },
+  "expect": {
+    "ids": [
+      "WIN-ADM-MEMBERS"
+    ],
+    "severities": {},
+    "warnings": 0
+  }
+}

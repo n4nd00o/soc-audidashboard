@@ -7,7 +7,9 @@
         "Class": "Group",
         "Source": "ActiveDirectory"
       }
-    ]
+    ],
+    "NetLocalGroup": null,
+    "NetSids": null
   },
   "expect": {
     "ids": [

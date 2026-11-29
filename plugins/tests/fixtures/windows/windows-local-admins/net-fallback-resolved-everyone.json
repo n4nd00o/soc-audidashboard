@@ -1,0 +1,34 @@
+{
+  "data": {
+    "Members": null,
+    "NetLocalGroup": [
+      "Alias name     Administrators",
+      "Comment        Administrators have complete and unrestricted access to the computer/domain",
+      "",
+      "Members",
+      "",
+      "-------------------------------------------------------------------------------",
+      "Administrator",
+      "CORP\\Domain Admins",
+      "Todos",
+      "The command completed successfully.",
+      ""
+    ],
+    "NetSids": [
+      {
+        "Name": "Todos",
+        "Sid": "S-1-1-0"
+      }
+    ]
+  },
+  "expect": {
+    "ids": [
+      "WIN-ADM-BROAD-GROUP",
+      "WIN-ADM-MEMBERS"
+    ],
+    "severities": {
+      "WIN-ADM-BROAD-GROUP": "high"
+    },
+    "warnings": 0
+  }
+}
