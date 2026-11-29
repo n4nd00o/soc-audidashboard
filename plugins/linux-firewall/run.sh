@@ -64,6 +64,32 @@ TOOLS=""
 ACTIVE=""
 DETAIL=""
 
+# nft: only the base chain "type filter hook input" counts (its policy, or a drop/reject rule in it);
+# a forward-only or NAT drop does not protect the host itself.
+ad_nft_input_filtered() {
+  awk '
+    /^[ \t]*chain[ \t]/ { in_chain = 1; is_input = 0; next }
+    /^[ \t]*}[ \t]*$/ { in_chain = 0; is_input = 0; next }
+    !in_chain { next }
+    { line = $0; gsub(/"[^"]*"/, "", line) }
+    line ~ /type filter hook input([ \t;]|$)/ { is_input = 1 }
+    is_input && line ~ /(^|[ \t;])(drop|reject)([ \t;]|$)/ { found = 1 }
+    END { exit !found }
+  '
+}
+# iptables -S: only "-P INPUT" and "-A INPUT" lines count; DROP rules of FORWARD/DOCKER-* chains do not.
+ad_iptables_input_filtered() {
+  awk '
+    $1 == "-P" && $2 == "INPUT" && ($3 == "DROP" || $3 == "REJECT") { found = 1 }
+    $1 == "-A" && $2 == "INPUT" {
+      for (i = 3; i < NF; i++) {
+        if ($i == "-j" && ($(i + 1) == "DROP" || $(i + 1) == "REJECT")) found = 1
+      }
+    }
+    END { exit !found }
+  '
+}
+
 for tool in ufw nft iptables firewall-cmd; do
   if ad_has "$tool"; then TOOLS="$TOOLS $tool"; fi
 done
@@ -97,21 +123,11 @@ fi
 if ad_has firewall-cmd && [ "$(firewall-cmd --state 2>/dev/null)" = "running" ]; then
   ACTIVE="$ACTIVE firewalld"
 fi
-if ad_has nft; then
-  NFT=$(nft list ruleset 2>/dev/null)
-  case $NFT in
-    *"hook input"*)
-      case $NFT in *"policy drop"* | *" drop"* | *" reject"*) ACTIVE="$ACTIVE nftables" ;; esac
-      ;;
-  esac
+if ad_has nft && nft list ruleset 2>/dev/null | ad_nft_input_filtered; then
+  ACTIVE="$ACTIVE nftables"
 fi
-if ad_has iptables; then
-  IPT=$(iptables -S 2>/dev/null)
-  case $IPT in
-    *"-P INPUT DROP"* | *"-P INPUT REJECT"* | *"-A INPUT"*"-j DROP"* | *"-A INPUT"*"-j REJECT"*)
-      ACTIVE="$ACTIVE iptables"
-      ;;
-  esac
+if ad_has iptables && iptables -S 2>/dev/null | ad_iptables_input_filtered; then
+  ACTIVE="$ACTIVE iptables"
 fi
 
 if [ -z "$ACTIVE" ]; then
