@@ -1,0 +1,21 @@
+id: linux-sensitive-file-perms
+name: Linux sensitive file permissions
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Checks mode and owner of passwd, group, shadow, gshadow, sshd_config and looks for world-writable files in /etc.
+runtime: bash
+execution: remote
+entrypoint: run.sh
+files:
+  run.sh: "2fca4fc152b101ce10f435d4843c29b374ef49440b1a3df996979b3e7c8f300e"
+targets: [linux]
+connection: ssh
+privilege: user
+permissions:
+  - "Runs stat on a fixed list of files and find /etc -xdev -type f -perm -0002"
+  - "Read-only: file contents are never read"
+references:
+  - "CIS Distribution Independent Linux Benchmark 6.1"
+  - "ISO27002:2022 8.3"
+  - "ISO27002:2022 5.15"

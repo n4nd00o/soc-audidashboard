@@ -1,0 +1,29 @@
+{
+  "data": {
+    "NetAccounts": [
+      "Force user logoff how long after time expires?:       Never",
+      "Minimum password age (days):                          0",
+      "Maximum password age (days):                          Unlimited",
+      "Minimum password length:                              6",
+      "Length of password history maintained:                None",
+      "Lockout threshold:                                    Never",
+      "Lockout duration (minutes):                           30",
+      "Lockout observation window (minutes):                 30",
+      "Computer role:                                        WORKSTATION",
+      "The command completed successfully."
+    ]
+  },
+  "expect": {
+    "ids": [
+      "WIN-LOCKOUT-DISABLED",
+      "WIN-PWD-HISTORY",
+      "WIN-PWD-MAX-AGE",
+      "WIN-PWD-MIN-LENGTH"
+    ],
+    "severities": {
+      "WIN-PWD-MIN-LENGTH": "medium",
+      "WIN-LOCKOUT-DISABLED": "medium"
+    },
+    "warnings": 0
+  }
+}

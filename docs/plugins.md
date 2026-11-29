@@ -29,7 +29,7 @@ Todo arquivo necessário ao plugin deve constar em `files` com o hash sha256. O 
 | `license` | string | não vazio (ex.: `Apache-2.0`) |
 | `description` | string | não vazio |
 | `runtime` | enum | `python`, `powershell` ou `bash` |
-| `execution` | enum | `local` ou `remote`. **A execução remota chega em uma versão futura; por ora use `local`.** |
+| `execution` | enum | `local` ou `remote`. Veja a seção "Plugins remotos". |
 | `entrypoint` | string | caminho POSIX relativo (sem `..`, sem unidade, sem `\`), deve estar em `files` |
 | `files` | mapa | caminho relativo -> sha256 em hex (64 caracteres minúsculos) |
 | `targets` | lista | ao menos um de `linux`, `windows`, `aws`, `azure`, `gcp`, `m365`, `network`, `web`, `local` |
@@ -176,6 +176,16 @@ printf '{"findings":[{"id":"DEMO-SH-1","title":"Achado de exemplo","severity":"i
 ```
 
 Cuidado ao inserir dados da entrada no JSON manualmente; prefira uma ferramenta que faça o escape (`jq`, `python3`).
+
+## Plugins remotos (`execution: remote`)
+
+O script **roda no alvo**, enviado pelo stdin da sessão, e não é gravado em disco. Combinações aceitas: `connection: ssh` com `runtime: bash`, ou `connection: winrm` com `runtime: powershell`. Referência rápida (a documentação completa chega na Fase E):
+
+- **Bash (SSH):** o executor roda `[sudo -n ]bash --noprofile --norc -c '<prelúdio fixo>'`. O stdin é uma linha com o payload em base64, seguida do script. Dentro do script o payload está em `$AUDIDASH_PAYLOAD_B64` (decodifique com `printf %s "$AUDIDASH_PAYLOAD_B64" | base64 -d`). Escreva **um** documento JSON no stdout e saia com status 0. O script não pode conter CR nem NUL.
+- **PowerShell (WinRM):** o script começa com `param([string]$PayloadJson)` (o JSON chega como argumento, nunca concatenado ao texto) e escreve o JSON com `Write-Output`.
+- **`privilege: user|root`** (padrão `user`): `root` só vale para SSH e usa `sudo -n`, ou seja, exige `NOPASSWD`. A senha do sudo nunca é enviada nem guardada. Sem privilégio, degrade para um achado `info` "verificação parcial (sem privilégio)" em vez de falhar.
+- **`credentials`:** lista de nomes de credenciais que o plugin pode receber no payload (padrão vazio). Os segredos de login (`ssh_password`, `ssh_key`, `ssh_key_passphrase`, `winrm_password`) nunca vão para o plugin.
+- Só leia o estado do alvo, nunca o altere. Os plugins `linux-*` e `windows-*` em `plugins/` são exemplos completos, com testes sobre saídas gravadas em `plugins/tests/fixtures/`.
 
 ## Níveis de confiança
 

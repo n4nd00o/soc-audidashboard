@@ -1,0 +1,151 @@
+param([string]$PayloadJson)
+# ---- audidash PowerShell SDK: identical in every PowerShell plugin (a test enforces it) ----
+# Output contract: ONE JSON document written with Write-Output. The scripts only read system
+# state. Windows-only cmdlets live in small Get-*Data functions; the decisions are in Test-*
+# functions that work on plain objects, so they run on recorded fixtures (AUDIDASH_FIXTURE_DATA,
+# a test hook that is never set on a real target).
+$null = $PayloadJson
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+$script:AdFindings = New-Object System.Collections.Generic.List[object]
+$script:AdWarnings = New-Object System.Collections.Generic.List[string]
+
+function Limit-Text {
+    param([string]$Text, [int]$Max)
+    if ($Text.Length -gt $Max) { return $Text.Substring(0, $Max) }
+    return $Text
+}
+
+function Add-Finding {
+    param(
+        [string]$Id, [string]$Severity, [string]$Title, [string]$Evidence, [string]$Recommendation,
+        [string[]]$References, [string]$ItemKey = '', [string]$Category = 'misconfiguration'
+    )
+    $finding = [ordered]@{
+        id = $Id
+        title = (Limit-Text $Title 190)
+        severity = $Severity
+        category = $Category
+        target = 'remote'
+        evidence = (Limit-Text $Evidence 1500)
+        recommendation = (Limit-Text $Recommendation 600)
+        references = @($References | ForEach-Object { Limit-Text $_ 190 })
+    }
+    if ($ItemKey) { $finding['item_key'] = Limit-Text $ItemKey 200 }
+    $script:AdFindings.Add($finding)
+}
+
+function Add-Partial {
+    param([string]$Id, [string]$What, [string[]]$References)
+    Add-Finding -Id $Id -Severity 'info' -Category 'compliance' `
+        -Title "Verificação parcial (sem privilégio): $What" `
+        -Evidence 'The plugin ran without administrator rights, so part of the checks was skipped or is based on partial data.' `
+        -Recommendation 'Use uma conta administradora local para a verificação completa.' `
+        -References $References
+}
+
+function Add-Warning {
+    param([string]$Text)
+    $script:AdWarnings.Add((Limit-Text $Text 190))
+}
+
+function Write-Result {
+    $result = [ordered]@{
+        findings = @($script:AdFindings.ToArray())
+        warnings = @($script:AdWarnings.ToArray())
+    }
+    Write-Output ($result | ConvertTo-Json -Depth 8 -Compress)
+}
+
+function Get-FixtureData {
+    if ($env:AUDIDASH_FIXTURE_DATA) {
+        $document = Get-Content -Raw -Encoding UTF8 -LiteralPath $env:AUDIDASH_FIXTURE_DATA | ConvertFrom-Json
+        return $document.data
+    }
+    return $null
+}
+
+function Invoke-Plugin {
+    param([scriptblock]$Collect, [scriptblock]$Check)
+    try {
+        $data = & $Collect
+        & $Check $data
+    }
+    catch {
+        Add-Warning ('The check could not run: ' + $_.Exception.Message)
+    }
+    Write-Result
+}
+# ---- end of the PowerShell SDK ----
+
+# windows-smbv1-rdp-nla: SMBv1 server, SMB signing and Remote Desktop / NLA (CIS 18.3, 18.10).
+$Refs = @(
+    'CIS Microsoft Windows Benchmark 18.3 (MS Security Guide)',
+    'CIS Microsoft Windows Benchmark 18.10.57 (Remote Desktop Services)',
+    'ISO27002:2022 8.9',
+    'ISO27002:2022 8.20'
+)
+
+function Get-SmbRdpData {
+    $fixture = Get-FixtureData
+    if ($null -ne $fixture) { return $fixture }
+    $smb1 = $null
+    $signing = $null
+    $smbError = ''
+    try {
+        $smb = Get-SmbServerConfiguration
+        $smb1 = [bool]$smb.EnableSMB1Protocol
+        $signing = [bool]$smb.RequireSecuritySignature
+    }
+    catch {
+        $smbError = 'Get-SmbServerConfiguration is not available to this account'
+    }
+    $terminalServer = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
+    $rdpTcp = "$terminalServer\WinStations\RDP-Tcp"
+    $deny = (Get-ItemProperty -LiteralPath $terminalServer -Name 'fDenyTSConnections').fDenyTSConnections
+    $nla = (Get-ItemProperty -LiteralPath $rdpTcp -Name 'UserAuthentication').UserAuthentication
+    $layer = (Get-ItemProperty -LiteralPath $rdpTcp -Name 'SecurityLayer').SecurityLayer
+    [pscustomobject]@{
+        Smb1Enabled = $smb1
+        SmbSigningRequired = $signing
+        SmbError = $smbError
+        RdpEnabled = ([int]$deny -eq 0)
+        NlaRequired = ([int]$nla -eq 1)
+        SecurityLayer = [int]$layer
+    }
+}
+
+function Test-SmbRdp {
+    param($Data)
+    if ([string]$Data.SmbError) {
+        Add-Partial -Id 'WIN-SMB-PARTIAL' -What 'configuração do servidor SMB ilegível' -References $Refs
+    }
+    else {
+        if ($Data.Smb1Enabled -eq $true) {
+            Add-Finding -Id 'WIN-SMB1-ENABLED' -Severity 'high' -Title 'Servidor SMBv1 habilitado' `
+                -Evidence 'EnableSMB1Protocol is True.' -Recommendation 'Desabilite o SMBv1: Set-SmbServerConfiguration -EnableSMB1Protocol $false.' -References $Refs
+        }
+        if ($Data.SmbSigningRequired -eq $false) {
+            Add-Finding -Id 'WIN-SMB-SIGNING-NOT-REQUIRED' -Severity 'low' -Title 'Assinatura SMB não é obrigatória' `
+                -Evidence 'RequireSecuritySignature is False.' -Recommendation 'Exija a assinatura SMB no servidor.' -References $Refs
+        }
+    }
+    if ($Data.RdpEnabled -eq $true) {
+        if ($Data.NlaRequired -ne $true) {
+            Add-Finding -Id 'WIN-RDP-NO-NLA' -Severity 'high' -Title 'Área de Trabalho Remota sem NLA' `
+                -Evidence 'RDP is enabled and UserAuthentication is not 1 (Network Level Authentication not required).' `
+                -Recommendation 'Exija autenticação em nível de rede (NLA) para o RDP.' -References $Refs
+        }
+        if ([int]$Data.SecurityLayer -eq 0) {
+            Add-Finding -Id 'WIN-RDP-WEAK-SECURITY-LAYER' -Severity 'medium' -Title 'RDP usa a camada de segurança RDP nativa' `
+                -Evidence 'SecurityLayer is 0 (native RDP encryption).' -Recommendation 'Exija TLS (SecurityLayer 2) para o RDP.' -References $Refs
+        }
+        if ($Data.NlaRequired -eq $true) {
+            Add-Finding -Id 'WIN-RDP-ENABLED' -Severity 'info' -Category 'compliance' -Title 'Área de Trabalho Remota habilitada com NLA' `
+                -Evidence "RDP is enabled; NLA required; security layer $([int]$Data.SecurityLayer)." `
+                -Recommendation 'Restrinja a porta 3389 por firewall e VPN.' -References $Refs
+        }
+    }
+}
+
+Invoke-Plugin -Collect { Get-SmbRdpData } -Check { param($Data) Test-SmbRdp $Data }

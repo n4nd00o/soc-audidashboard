@@ -1,0 +1,22 @@
+id: windows-password-lockout-policy
+name: Windows password and lockout policy
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Checks the local password policy (length, age, history) and the account lockout policy.
+runtime: powershell
+execution: remote
+entrypoint: run.ps1
+files:
+  run.ps1: "5e7d062e296869c7eab470eb4d6780891d3aa8066630ceeb7c07c3f9ef681ecb"
+targets: [windows]
+connection: winrm
+privilege: user
+permissions:
+  - "Runs net accounts (read-only) and reads its values by position, so any Windows language works"
+  - "Read-only: changes nothing on the target and needs no stored credentials"
+references:
+  - "CIS Microsoft Windows Benchmark 1.1"
+  - "CIS Microsoft Windows Benchmark 1.2"
+  - "ISO27002:2022 5.17"
+  - "ISO27002:2022 8.5"

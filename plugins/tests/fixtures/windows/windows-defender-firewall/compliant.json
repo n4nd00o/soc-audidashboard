@@ -1,0 +1,26 @@
+{
+  "data": {
+    "Profiles": [
+      {
+        "Name": "Domain",
+        "Enabled": "True",
+        "DefaultInboundAction": "Block"
+      },
+      {
+        "Name": "Private",
+        "Enabled": "True",
+        "DefaultInboundAction": "Block"
+      },
+      {
+        "Name": "Public",
+        "Enabled": "True",
+        "DefaultInboundAction": "Block"
+      }
+    ]
+  },
+  "expect": {
+    "ids": [],
+    "severities": {},
+    "warnings": 0
+  }
+}

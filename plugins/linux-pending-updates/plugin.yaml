@@ -1,0 +1,20 @@
+id: linux-pending-updates
+name: Linux pending updates
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Counts pending package updates (apt, dnf or yum) and separates the security ones where possible.
+runtime: bash
+execution: remote
+entrypoint: run.sh
+files:
+  run.sh: "117378fb7f8290567195a4b924ad5158d5feee149d9d10ab56bd22b747e79dd8"
+targets: [linux]
+connection: ssh
+privilege: user
+permissions:
+  - "Simulates an upgrade (apt-get -s) or lists updates from the local cache (dnf/yum -C check-update)"
+  - "Read-only: installs nothing and does not refresh the package index"
+references:
+  - "CIS Distribution Independent Linux Benchmark 1.9"
+  - "ISO27002:2022 8.8"

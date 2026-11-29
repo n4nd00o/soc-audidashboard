@@ -1,0 +1,4 @@
+tcp   LISTEN 0      128            0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=611,fd=3))
+tcp   LISTEN 0      128               [::]:22            [::]:*    users:(("sshd",pid=611,fd=4))
+tcp   LISTEN 0      4096         127.0.0.1:5432       0.0.0.0:*
+tcp   LISTEN 0      4096             [::1]:5432          [::]:*

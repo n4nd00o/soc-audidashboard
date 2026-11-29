@@ -1,0 +1,15 @@
+{
+  "data": {
+    "Source": "hotfix",
+    "Updates": [],
+    "LastHotfixDate": "2025-05-20",
+    "Now": "2025-06-01"
+  },
+  "expect": {
+    "ids": [
+      "WIN-UPD-PARTIAL"
+    ],
+    "severities": {},
+    "warnings": 0
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "data": {
+    "Smb1Enabled": null,
+    "SmbSigningRequired": null,
+    "SmbError": "Get-SmbServerConfiguration is not available",
+    "RdpEnabled": true,
+    "NlaRequired": true,
+    "SecurityLayer": 2
+  },
+  "expect": {
+    "ids": [
+      "WIN-RDP-ENABLED",
+      "WIN-SMB-PARTIAL"
+    ],
+    "severities": {
+      "WIN-SMB-PARTIAL": "info"
+    },
+    "warnings": 0
+  }
+}

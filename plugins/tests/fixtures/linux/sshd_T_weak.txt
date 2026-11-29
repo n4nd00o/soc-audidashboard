@@ -1,0 +1,20 @@
+port 22
+addressfamily any
+listenaddress 0.0.0.0:22
+listenaddress [::]:22
+logingracetime 120
+permitrootlogin yes
+ignorerhosts yes
+hostbasedauthentication no
+pubkeyauthentication yes
+passwordauthentication yes
+kbdinteractiveauthentication no
+permitemptypasswords yes
+x11forwarding yes
+maxauthtries 6
+maxsessions 10
+permituserenvironment no
+ciphers aes256-ctr,aes128-cbc,3des-cbc
+macs hmac-sha2-256,hmac-md5,hmac-sha1-96
+kexalgorithms curve25519-sha256,diffie-hellman-group14-sha256
+subsystem sftp /usr/lib/openssh/sftp-server

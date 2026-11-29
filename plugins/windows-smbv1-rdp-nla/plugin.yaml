@@ -1,0 +1,22 @@
+id: windows-smbv1-rdp-nla
+name: Windows SMBv1, SMB signing and RDP NLA
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Checks that the SMBv1 server is off, SMB signing is required and Remote Desktop uses NLA and TLS.
+runtime: powershell
+execution: remote
+entrypoint: run.ps1
+files:
+  run.ps1: "11b521d80387a59e00fe1ca83420ae584aadcd941ce5fd8399423b7a294782a4"
+targets: [windows]
+connection: winrm
+privilege: user
+permissions:
+  - "Runs Get-SmbServerConfiguration and reads the Terminal Server registry keys"
+  - "Read-only: changes nothing on the target and needs no stored credentials"
+references:
+  - "CIS Microsoft Windows Benchmark 18.3"
+  - "CIS Microsoft Windows Benchmark 18.10.57"
+  - "ISO27002:2022 8.9"
+  - "ISO27002:2022 8.20"

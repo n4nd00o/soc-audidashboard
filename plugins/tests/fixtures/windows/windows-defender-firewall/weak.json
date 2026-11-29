@@ -1,0 +1,32 @@
+{
+  "data": {
+    "Profiles": [
+      {
+        "Name": "Domain",
+        "Enabled": "True",
+        "DefaultInboundAction": "Allow"
+      },
+      {
+        "Name": "Private",
+        "Enabled": "False",
+        "DefaultInboundAction": "Block"
+      },
+      {
+        "Name": "Public",
+        "Enabled": "False",
+        "DefaultInboundAction": "Block"
+      }
+    ]
+  },
+  "expect": {
+    "ids": [
+      "WIN-FW-INBOUND-ALLOW",
+      "WIN-FW-PROFILE-DISABLED",
+      "WIN-FW-PROFILE-DISABLED"
+    ],
+    "severities": {
+      "WIN-FW-PROFILE-DISABLED": "high"
+    },
+    "warnings": 0
+  }
+}

@@ -1,0 +1,7 @@
+udp   UNCONN 0      0              0.0.0.0:68         0.0.0.0:*    users:(("dhclient",pid=412,fd=7))
+tcp   LISTEN 0      128            0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=611,fd=3))
+tcp   LISTEN 0      5              0.0.0.0:23         0.0.0.0:*    users:(("socat",pid=700,fd=5))
+tcp   LISTEN 0      128               [::]:22            [::]:*    users:(("sshd",pid=611,fd=4))
+tcp   LISTEN 0      128          127.0.0.1:631        0.0.0.0:*    users:(("cupsd",pid=500,fd=7))
+tcp   LISTEN 0      4096     127.0.0.53%lo:53         0.0.0.0:*
+tcp   LISTEN 0      511                  *:6379             *:*    users:(("redis-server",pid=800,fd=6))

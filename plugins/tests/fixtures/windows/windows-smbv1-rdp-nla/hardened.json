@@ -1,0 +1,19 @@
+{
+  "data": {
+    "Smb1Enabled": false,
+    "SmbSigningRequired": true,
+    "SmbError": "",
+    "RdpEnabled": true,
+    "NlaRequired": true,
+    "SecurityLayer": 2
+  },
+  "expect": {
+    "ids": [
+      "WIN-RDP-ENABLED"
+    ],
+    "severities": {
+      "WIN-RDP-ENABLED": "info"
+    },
+    "warnings": 0
+  }
+}

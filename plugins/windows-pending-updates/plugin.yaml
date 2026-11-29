@@ -1,0 +1,20 @@
+id: windows-pending-updates
+name: Windows pending updates
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: Counts updates waiting to be installed (Windows Update Agent search, hotfix history as fallback).
+runtime: powershell
+execution: remote
+entrypoint: run.ps1
+files:
+  run.ps1: "4af161d06a639e7ff786334d39317b5cb0d100156c83af5e183395dd8f3e8953"
+targets: [windows]
+connection: winrm
+privilege: user
+permissions:
+  - "Searches the Windows Update Agent for not-installed updates; falls back to Get-HotFix"
+  - "Read-only: downloads and installs nothing and needs no stored credentials"
+references:
+  - "CIS Microsoft Windows Benchmark 18.10.92"
+  - "ISO27002:2022 8.8"

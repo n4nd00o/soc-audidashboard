@@ -1,0 +1,16 @@
+{
+  "data": {
+    "Profiles": [
+      {
+        "Name": "Public",
+        "Enabled": "True",
+        "DefaultInboundAction": "NotConfigured"
+      }
+    ]
+  },
+  "expect": {
+    "ids": [],
+    "severities": {},
+    "warnings": 0
+  }
+}
