@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -15,14 +16,17 @@ from audidash_core.remote import RemoteOutput, RemoteRequest
 class InMemoryKeyring(KeyringBackend):
     """A keyring backend that keeps secrets in a dict; set ``fail_with`` to simulate errors."""
 
-    priority = 1
+    priority = -1  # never chosen by keyring's auto-discovery; tests install it explicitly
 
     def __init__(self) -> None:
         super().__init__()  # type: ignore[no-untyped-call]
         self.store: dict[tuple[str, str], str] = {}
         self.fail_with: Exception | None = None
+        self.delay_s = 0.0
 
     def _maybe_fail(self) -> None:
+        if self.delay_s:
+            time.sleep(self.delay_s)
         if self.fail_with is not None:
             raise self.fail_with
 
