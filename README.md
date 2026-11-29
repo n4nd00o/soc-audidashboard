@@ -15,7 +15,8 @@
 
 Equipes de TI/SI mantêm dezenas de scripts de auditoria (Bash, PowerShell, Python) espalhados e
 executados à mão. O SOC AudiDashboard reúne esses scripts como **plugins** num único aplicativo:
-o analista executa as auditorias a partir da própria máquina, os achados (findings) são
+o analista executa as auditorias a partir da própria máquina, localmente ou em alvos remotos por
+SSH/WinRM; os achados (findings) são
 padronizados, classificados por severidade e enviados de forma segura a um servidor central, e um
 **dashboard web** mostra nível de ameaça, suspeitas de comprometimento, tendências e recomendações.
 
@@ -27,15 +28,16 @@ padronizados, classificados por severidade e enviados de forma segura a um servi
 │  ├ catálogo/plugins assinados│  mTLS      │  ├ :9443  API dos dispositivos (mTLS obrigatório)          │
 │  ├ runner (subprocesso,      │ ─────────► │  └ :8443  dashboard + /enroll (TLS, sem /api)  ◄── navegador
 │  │  timeout, sem shell)      │  :9443     │        │ rede interna + segredo do proxy                   │
+│  ├ SSH/WinRM (remoto)        │            │ App FastAPI + HTMX (API /api/v1, dashboard, sessão + TOTP) │
 │  ├ sanitizer (segredos/PII)  │            │ App FastAPI + HTMX (API /api/v1, dashboard, sessão + TOTP) │
 │  └ cert de dispositivo (CA)  │            │        │                                                   │
 └──────────────────────────────┘            │ PostgreSQL (ativos, achados, execuções, usuários, auditoria)│
         │ rede                              │ CA interna (EC P-256, emite certificados de dispositivo)   │
         ▼                                   └────────────────────────────────────────────────────────────┘
-   Alvos auditados (web, TLS, portas, ...)
+   Alvos auditados: locais (web, TLS, portas, ...) e remotos (SSH/WinRM: o script roda no alvo)
 ```
 
-O que existe hoje (`0.3.0-alpha.1`):
+O que existe hoje (`0.4.0-alpha.1`):
 
 - **Servidor** (`packages/audidash-server`): API de ingestão (`/api/v1`, com deduplicação e
   resolução automática de achados) e **dashboard** FastAPI + HTMX: visão geral (medidor e
@@ -46,12 +48,16 @@ O que existe hoje (`0.3.0-alpha.1`):
 - **Dispositivos**: CA interna, inscrição com token de uso único + verificação da impressão
   digital da CA, mTLS terminado no Caddy (`deploy/`).
 - **Cliente** (`packages/audidash-core`): `audidash enroll | login | assets | run --upload | demo
-  | plugins list --sync-verified`.
+  | plugins list --sync-verified | remote | creds | hostkeys`.
 - **App desktop** (`packages/audidash-desktop`, PySide6): catálogo com revisão do código-fonte,
   alvos, execução com cancelamento, resultados com histórico local e pontuação, e conta
   (inscrição do dispositivo, login com TOTP, sincronização de plugins verificados). Reutiliza o
   mesmo cliente da CLI (`audidash_core.client.service`). Veja [docs/desktop.md](docs/desktop.md).
-- **Ainda não existe**: execução remota por SSH/WinRM (veja o Roadmap).
+- **Execução remota** (`execution: remote`, Plano 4): o plugin roda **no alvo**, por SSH (plugins
+  Bash) ou WinRM/PSRP (plugins PowerShell, somente HTTPS com certificado verificado). Credenciais
+  ficam no chaveiro do sistema, a chave de host é confirmada na primeira conexão (TOFU) e nada é
+  gravado no alvo. Onda 1: 6 plugins Linux e 5 Windows, ainda fora do catálogo assinado (aparecem
+  como `community`). Veja [Execução remota](#execução-remota) e [SECURITY.md](SECURITY.md).
 
 ## Raiz de confiança
 
@@ -92,7 +98,8 @@ O app desktop (PySide6) faz o mesmo que a CLI com uma interface gráfica, em cin
 
 - **Catálogo**: plugins com nível de confiança, parâmetros, permissões e **revisão do
   código-fonte** (com avisos de caracteres Unicode de controle, "Trojan Source", e de integridade).
-- **Alvos**: ativos do servidor (depois do login) e alvos locais.
+- **Alvos**: ativos do servidor (depois do login) e alvos locais; em cada ativo, a conexão
+  remota ("Conexão remota…") e as credenciais no chaveiro ("Credenciais…").
 - **Executar**: confirmação das permissões, revisão obrigatória de plugins da comunidade,
   cancelamento e envio opcional ao servidor.
 - **Resultados**: histórico local (últimas 50 execuções), pontuação, exportar JSON e reenviar.
@@ -144,6 +151,34 @@ administrador e o código TOTP e veja ativos, achados e execuções. Para apagar
 
 > Capturas de tela previstas (ainda não adicionadas): veja [`docs/img/README.md`](docs/img/README.md).
 
+## Execução remota
+
+Um plugin `execution: remote` roda **no alvo**: o script vai pelo stdin de uma sessão SSH (alvos
+Linux, plugins Bash) ou por PSRP/WinRM (alvos Windows, plugins PowerShell), e o JSON volta pela
+mesma sessão. Nada é gravado no disco do alvo. As credenciais ficam no chaveiro do sistema
+operacional, nunca no argv, no ambiente ou no servidor. O ativo precisa existir no servidor
+(`enroll` e `login` antes), porque o endereço vem dele.
+
+```bash
+uv run audidash login                                      # sessão no servidor (os ativos vêm dele)
+uv run audidash remote set srv-linux --user auditor        # SSH; host e porta ficam fixados no ativo
+uv run audidash creds set srv-linux ssh_password           # senha pedida de forma oculta
+uv run audidash run linux-ssh-hardening --asset srv-linux  # 1ª vez: confira a impressão digital
+uv run audidash hostkeys list                              # chaves de host confiáveis
+```
+
+- A primeira conexão mostra a impressão digital SHA-256 da chave de host, com **Cancelar** como
+  padrão. Uma chave que mudou é recusada e nada é enviado: remova a antiga com
+  `audidash hostkeys forget <host>` antes de tentar de novo. `--yes` nunca confia numa chave de
+  host, e as perguntas exigem um terminal.
+- Plugins com `privilege: root` rodam com `sudo -n` no alvo. Isso exige uma regra NOPASSWD e
+  equivale a root: use uma conta de auditoria dedicada. A execução pede confirmação.
+- WinRM aceita só HTTPS com certificado verificado e autenticação Negotiate ou Kerberos.
+  **Ainda não foi testado contra um Windows Server real** (só com simulações e saídas gravadas).
+  Detalhes em [SECURITY.md](SECURITY.md).
+- Lista completa de flags: `audidash remote --help`, `audidash creds --help` e
+  `audidash hostkeys --help`. Guia dos plugins remotos em [docs/plugins.md](docs/plugins.md).
+
 ## Desenvolvimento local
 
 ```bash
@@ -173,7 +208,10 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
   auditoria, demonstração com Docker Compose).
 - **Plano 3** (`0.3.0-alpha.1`): app desktop (PySide6) reutilizando o cliente da CLI, com
   binários sem assinatura publicados por tag.
-- **Plano 4**: execução remota (SSH/WinRM) e plugins para Linux e Windows.
+- **Plano 4** (`0.4.0-alpha.1`): execução remota por SSH (Linux) e WinRM (Windows, só HTTPS),
+  credenciais no chaveiro do sistema e a onda 1 de plugins (6 Linux, 5 Windows). O catálogo
+  ainda precisa ser assinado de novo para que esses plugins deixem de ser `community`.
+- **Próximo: onda 2** (spec §9): plugins de nuvem para AWS, Azure e GCP.
 
 ## Contribuindo e segurança
 

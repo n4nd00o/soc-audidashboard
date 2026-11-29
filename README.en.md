@@ -15,7 +15,8 @@
 
 IT/security teams keep dozens of audit scripts (Bash, PowerShell, Python) scattered around and
 run by hand. SOC AudiDashboard gathers them as **plugins** in a single app: the analyst runs
-audits from their own machine, findings are standardized, ranked by severity and sent securely
+audits from their own machine, locally or on remote targets over SSH/WinRM; findings are
+standardized, ranked by severity and sent securely
 to a central server, and a **web dashboard** shows threat level, suspected compromise, trends
 and recommendations.
 
@@ -27,15 +28,16 @@ and recommendations.
 │  ├ signed catalog / plugins  │  mTLS      │  ├ :9443  device API (mutual TLS required)                 │
 │  ├ runner (subprocess,       │ ─────────► │  └ :8443  dashboard + /enroll (TLS, no /api)   ◄── browser │
 │  │  timeout, no shell)       │  :9443     │        │ internal network + proxy secret                   │
+│  ├ SSH/WinRM (remote)        │            │ FastAPI + HTMX app (API /api/v1, dashboard, session + TOTP)│
 │  ├ sanitizer (secrets/PII)   │            │ FastAPI + HTMX app (API /api/v1, dashboard, session + TOTP)│
 │  └ device certificate (CA)   │            │        │                                                   │
 └──────────────────────────────┘            │ PostgreSQL (assets, findings, runs, users, audit log)      │
         │ network                           │ Internal CA (EC P-256, issues device certificates)         │
         ▼                                   └────────────────────────────────────────────────────────────┘
-   Audited targets (web, TLS, ports, ...)
+   Audited targets: local (web, TLS, ports, ...) and remote (SSH/WinRM: the script runs on the target)
 ```
 
-What exists today (`0.3.0-alpha.1`):
+What exists today (`0.4.0-alpha.1`):
 
 - **Server** (`packages/audidash-server`): ingestion API (`/api/v1`, with deduplication and
   auto-resolution of findings) and a FastAPI + HTMX **dashboard**: overview (SVG gauge and
@@ -46,12 +48,17 @@ What exists today (`0.3.0-alpha.1`):
 - **Devices**: internal CA, enrolment with a single-use token + CA fingerprint check, mTLS
   terminated at Caddy (`deploy/`).
 - **Client** (`packages/audidash-core`): `audidash enroll | login | assets | run --upload | demo
-  | plugins list --sync-verified`.
+  | plugins list --sync-verified | remote | creds | hostkeys`.
 - **Desktop app** (`packages/audidash-desktop`, PySide6): catalog with source-code review,
   targets, runs with cancellation, results with local history and scoring, and account
   (device enrolment, TOTP login, verified-plugin sync). It reuses the CLI's client
   (`audidash_core.client.service`). See [docs/desktop.en.md](docs/desktop.en.md).
-- **Not there yet**: remote execution over SSH/WinRM (see the Roadmap).
+- **Remote execution** (`execution: remote`, Plan 4): the plugin runs **on the target**, over SSH
+  (Bash plugins) or WinRM/PSRP (PowerShell plugins, HTTPS only with a verified certificate).
+  Credentials stay in the OS keyring, the host key is confirmed on first contact (TOFU), and
+  nothing is written to the target. Wave 1: 6 Linux and 5 Windows plugins, not yet in the signed
+  catalog (they show as `community`). See [Remote execution](#remote-execution) and
+  [SECURITY.md](SECURITY.md).
 
 ## Trust root
 
@@ -92,7 +99,8 @@ The desktop app (PySide6) does what the CLI does with a graphical interface, in 
 
 - **Catalog**: plugins with trust tier, parameters, permissions and **source-code review**
   (with warnings for hidden Unicode control characters, "Trojan Source", and integrity problems).
-- **Targets**: the server's assets (after login) and local targets.
+- **Targets**: the server's assets (after login) and local targets; for each asset, the remote
+  connection ("Conexão remota…") and its credentials in the keyring ("Credenciais…").
 - **Run**: permissions confirmation, mandatory review of community plugins, cancellation and
   optional upload to the server.
 - **Results**: local history (last 50 runs), scoring, JSON export and re-upload.
@@ -142,6 +150,34 @@ account and TOTP code, and browse assets, findings and runs. To wipe everything:
 
 > Planned screenshots (not added yet): see [`docs/img/README.md`](docs/img/README.md).
 
+## Remote execution
+
+An `execution: remote` plugin runs **on the target**: the script goes over the stdin of an SSH
+session (Linux targets, Bash plugins) or over PSRP/WinRM (Windows targets, PowerShell plugins),
+and the JSON comes back on the same session. Nothing is written to the target's disk. Credentials
+stay in the operating system keyring, never in argv, the environment or the server. The asset must
+exist on the server first (`enroll` and `login`), because its address comes from there.
+
+```bash
+uv run audidash login                                      # session on the server (assets come from it)
+uv run audidash remote set srv-linux --user auditor        # SSH; host and port are pinned to the asset
+uv run audidash creds set srv-linux ssh_password           # password asked for with a hidden prompt
+uv run audidash run linux-ssh-hardening --asset srv-linux  # 1st time: check the fingerprint
+uv run audidash hostkeys list                              # trusted SSH host keys
+```
+
+- The first connection shows the host key's SHA-256 fingerprint, with **Cancelar** (Cancel) as the
+  default. A changed key is refused and nothing is sent: remove the old one with
+  `audidash hostkeys forget <host>` before trying again. `--yes` never trusts a host key, and the
+  questions need a terminal.
+- Plugins with `privilege: root` run through `sudo -n` on the target. That needs a NOPASSWD rule
+  and is root-equivalent: use a dedicated audit account. The run asks for confirmation.
+- WinRM accepts HTTPS only, with a verified certificate, and Negotiate or Kerberos authentication.
+  **It has not been tested against a real Windows Server** (only with simulations and recorded
+  outputs). Details in [SECURITY.md](SECURITY.md).
+- Full flag list: `audidash remote --help`, `audidash creds --help` and `audidash hostkeys --help`.
+  The remote plugin guide is in [docs/plugins.en.md](docs/plugins.en.md).
+
 ## Local development
 
 ```bash
@@ -171,7 +207,10 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
   audit log, Docker Compose demo).
 - **Plan 3** (`0.3.0-alpha.1`): desktop app (PySide6) reusing the CLI client, with unsigned
   binaries published per tag.
-- **Plan 4**: remote execution (SSH/WinRM) and Linux/Windows plugins.
+- **Plan 4** (`0.4.0-alpha.1`): remote execution over SSH (Linux) and WinRM (Windows, HTTPS only),
+  credentials in the OS keyring, and wave 1 of plugins (6 Linux, 5 Windows). The catalog still
+  needs to be re-signed before these plugins stop showing as `community`.
+- **Next: wave 2** (spec §9): cloud plugins for AWS, Azure and GCP.
 
 ## Contributing and security
 

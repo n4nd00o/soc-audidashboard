@@ -1,6 +1,6 @@
 # Desktop app guide
 
-> Student project, version `0.3.0-alpha.1`. Only use it on systems you own or are explicitly
+> Student project, version `0.4.0-alpha.1`. Only use it on systems you own or are explicitly
 > authorized to audit. Português: [desktop.md](desktop.md).
 
 The desktop app (PySide6) does what the `audidash` CLI does with a graphical interface and shares
@@ -97,6 +97,42 @@ login, "Sincronizar plugins verificados" refreshes the server's list of `verifie
    stops the plugin and all its child processes.
 4. Tick "Enviar ao servidor" to upload the result (needs login).
 
+## Remote targets (SSH and WinRM) and credentials
+
+Plugins with `execution: remote` run **on the target**: the script goes over SSH (Linux assets, Bash
+plugins) or WinRM/PSRP (Windows assets, PowerShell plugins), and nothing is written to the target's
+disk. The target is the **server's asset** chosen in Run (you must be logged in). Each asset needs
+its connection configured once, under **Targets**:
+
+1. **Conexão remota…** (Remote connection): choose SSH or WinRM, the user and the port (default 22
+   for SSH, 5986 for WinRM). There is an option "Usar o agente SSH" (use the SSH agent) and, for
+   WinRM, the authentication ("Negotiate (Kerberos ou NTLM)" or "Somente Kerberos") and, if needed,
+   a CA certificate in PEM ("Escolher arquivo de CA…"). The host is **pinned** when you save: if
+   the server changes the asset's address, the run is blocked until you save the connection again.
+   No password is kept in this window.
+2. **Credenciais…** (Credentials): store the login secret in the OS keyring, as "Senha SSH",
+   "Arquivo de chave SSH (caminho)", "Senha da chave SSH" or "Senha WinRM" (the labels are in
+   Portuguese). The value field is masked and values are never shown again; "Excluir" removes a
+   name. Without a usable keyring the save fails: there is no plaintext fallback.
+3. **Chave de host desconhecida** (Unknown host key, first SSH contact): the window shows the host,
+   port, type and SHA-256 fingerprint in selectable text. Compare it with the target's administrator.
+   The default button is **Cancelar** (Cancel). Only **Confiar e continuar** (Trust and continue)
+   stores the key, after reading it again from the target and matching the same fingerprint, and
+   then repeats the run once.
+4. **The host key changed**: the window shows the expected and the received key, with no trust
+   button. Nothing was sent to the target. If the change is legitimate, remove the old key under
+   **Configurações › Chaves de host conhecidas** (Settings › Known host keys) and run again.
+5. **Root plugins** (`privilege: root`) run with `sudo -n` on the target, which is root-equivalent.
+   Before the usual review, **Executar como root** (Run as root) appears; it is the only answer that
+   confirms the run. Use a dedicated audit account on the target (see [SECURITY.md](../SECURITY.md)).
+
+Under **Configurações › Chaves de host conhecidas** (Settings › Known host keys) you see the keys you
+trusted (host, port, fingerprint). You can remove them one at a time or "Limpar todas" (Clear all),
+which asks for confirmation.
+
+The remote plugins are wave 1 (6 Linux, 5 Windows). They are not in the signed catalog yet, so they
+show as `community` and need review and consent.
+
 ## Results, history and export
 
 **Resultados** (Results) lists the **last 50 runs** with score and findings (already sanitized).
@@ -117,6 +153,8 @@ the profile folder's permissions apply):
 | `token.json` | Session token (expires) |
 | `verified.json` | Cache of verified-plugin hashes |
 | `history/` | One run per JSON file |
+| `known_hosts` | SSH keys you trusted (the app's own, not `~/.ssh`); 0600 on POSIX |
+| `remote_targets.json` | Remote connection of each asset (pinned host, user, port); no secrets |
 | `logs/desktop.log` | Rotating log (1 MiB x 3), redacted |
 
 Preferences (plugins directory, Python, theme) live in the system's Qt settings store.
@@ -131,6 +169,14 @@ Preferences (plugins directory, Python, theme) live in the system's Qt settings 
 - **Session expired**: sign in again (tokens and sessions are short-lived).
 - **Fingerprint mismatch**: the token was not sent. Confirm the value with the administrator; if
   it still differs, do not proceed (possible interception or a different server).
+- **"Chaveiro do sistema indisponível ou bloqueado" (OS keyring unavailable or locked)**: on Linux,
+  install and unlock a secret service (for example GNOME Keyring or KWallet). There is no plaintext
+  fallback.
+- **"Endereço do ativo mudou" (the asset's address changed)**: the server reports another address
+  for the asset. Check it and save the remote connection again.
+- **"Autenticação recusada" (auth refused) / "Não foi possível conectar" (cannot connect)**: check the
+  user, port and credential under Targets. Secrets are never shown; store them again under
+  Credenciais… if needed.
 - **SmartScreen (Windows)**: "More info" › "Run anyway", after checking the hash.
 - **Gatekeeper (macOS, Apple Silicon only)**: right-click › Open, or
   `xattr -dr com.apple.quarantine <folder>`.

@@ -179,7 +179,7 @@ Be careful when interpolating input into JSON by hand; prefer a tool that escape
 
 ## Remote plugins (`execution: remote`)
 
-The script **runs on the target**, sent over the session's stdin, and is never written to disk. Accepted combinations: `connection: ssh` with `runtime: bash`, or `connection: winrm` with `runtime: powershell`. Quick reference (the full documentation comes in Phase E):
+The script **runs on the target**, sent over the session's stdin, and is never written to disk. Accepted combinations: `connection: ssh` with `runtime: bash`, or `connection: winrm` with `runtime: powershell`. Reference:
 
 - **Bash (SSH):** the runner executes `[sudo -n ]bash --noprofile --norc -c '<fixed prelude>'`. Stdin is one line with the base64 payload, followed by the script. Inside the script the payload is in `$AUDIDASH_PAYLOAD_B64` (decode it with `printf %s "$AUDIDASH_PAYLOAD_B64" | base64 -d`). Write **one** JSON document to stdout and exit with status 0. The script must not contain CR or NUL bytes.
 - **PowerShell (WinRM):** the script starts with `param([string]$PayloadJson)` (the JSON arrives as an argument, never concatenated into the script text) and writes its JSON with `Write-Output`.
@@ -187,6 +187,85 @@ The script **runs on the target**, sent over the session's stdin, and is never w
   - **Security note:** `privilege: root` needs a NOPASSWD sudo rule for `bash`, and a rule for `bash -c` is **root-equivalent** (it can run any command as root). Recommend it only for dedicated audit accounts, used for nothing else, whose key is protected. For stricter setups, point the sudoers rule at a small wrapper that checks the sha256 of the pinned script (the `files:` hash of the manifest) before running it, instead of allowing `bash` directly.
 - **`credentials`:** names of stored credentials the plugin may receive in its payload (default empty). The login secrets (`ssh_password`, `ssh_key`, `ssh_key_passphrase`, `winrm_password`) never reach a plugin.
 - Only read the target's state, never change it. The `linux-*` and `windows-*` plugins in `plugins/` are complete examples, tested on recorded outputs in `plugins/tests/fixtures/`.
+
+### Manifest fields for remote execution
+
+| Field | Values | Rule |
+|---|---|---|
+| `execution` | `local` (default) or `remote` | `remote` requires one of the accepted pairs below |
+| `connection` | `ssh` or `winrm` | `ssh` with `runtime: bash`; `winrm` with `runtime: powershell` |
+| `privilege` | `user` (default) or `root` | `root` only with `ssh`, through `sudo -n`; the user confirms first |
+| `credentials` | list of names (default empty) | Only the listed names go in the payload; the login names are reserved |
+
+```yaml
+execution: remote
+connection: ssh
+runtime: bash
+privilege: user
+credentials: []
+```
+
+The wave 1 plugins request no stored credentials (`credentials: []`). A plugin that needs a secret
+lists its name; the value arrives in the payload's `credentials` object, keyed by name.
+
+### Bash (SSH): the SDK and `ad_finding`
+
+Every Bash plugin starts with the shell SDK block, between `# ---- audidash shell SDK` and
+`# ---- end of the shell SDK ----`. The test `test_shell_sdk_is_identical_in_every_plugin` requires
+the block to be identical in all of them. Emit each finding with the `ad_finding` function:
+
+```bash
+ad_finding LNX-SSH-WEAK-MACS low misconfiguration "SSH habilita MACs fracos" \
+  "Weak MACs enabled: $WEAK_MACS" \
+  "Restrinja MACs aos algoritmos hmac-sha2." "$REFS"
+```
+
+Arguments, in order: `id`, `severity` (`info`, `low`, `medium`, `high` or `critical`), `category`,
+`title`, `evidence`, `recommendation`, `refs` (separated by `|`) and, optionally, the `item_key`.
+Titles and recommendations are script constants; evidence and `item_key` come from the target and
+are reduced to printable ASCII. `ad_partial` emits the `info` finding "Verificação parcial (sem
+privilégio)", and `ad_done` writes the final JSON. There is no function named `emit_finding`.
+
+### PowerShell (WinRM): `param([string]$PayloadJson)`
+
+The script starts with `param([string]$PayloadJson)` and writes one JSON document with
+`Write-Output`. As in Bash, the SDK block (between `# ---- audidash PowerShell SDK` and
+`# ---- end of the PowerShell SDK ----`) is checked by a test. The JSON arrives as a parameter of the
+PSRP call and is never concatenated into the script text. Use `$null = $PayloadJson` if the plugin
+does not need the payload, to avoid an unused-variable warning.
+
+### Test fixtures (tests only)
+
+Plugins read recorded command output instead of the system when a test harness asks for it:
+
+- **Bash:** `AUDIDASH_FIXTURE_MODE=1` and `AUDIDASH_FIXTURE_ROOT=<directory>`. With the mode on, the
+  files read are looked up under `AUDIDASH_FIXTURE_ROOT` instead of `/`. `plugins/tests/bash_harness.py`
+  sets both; in a normal run the mode is unset and the hook is inert.
+- **PowerShell:** `AUDIDASH_FIXTURE_MODE=1` and `AUDIDASH_FIXTURE_DATA=<directory>` (used by
+  `plugins/tests/windows/run-fixtures.ps1`). The directory holds the recorded collector data under
+  `plugins/tests/fixtures/windows/`.
+
+These hooks only take effect with `AUDIDASH_FIXTURE_MODE=1`, which only the test harnesses set.
+Never set them for real use.
+
+### Wave 1 plugins
+
+| Plugin | Platform | Connection, privilege | References (CIS and ISO 27002:2022) |
+|---|---|---|---|
+| `linux-ssh-hardening` | Linux | ssh, user | CIS 5.2; 8.5, 8.9 |
+| `linux-accounts-sudoers` | Linux | ssh, root | CIS 5.4, 6.2; 5.18, 8.2 |
+| `linux-pending-updates` | Linux | ssh, user | CIS 1.9; 8.8 |
+| `linux-listening-services` | Linux | ssh, user | CIS 2.2; 8.9, 8.20 |
+| `linux-sensitive-file-perms` | Linux | ssh, user | CIS 6.1; 5.15, 8.3 |
+| `linux-firewall` | Linux | ssh, root | CIS 3.5; 8.20, 8.22 |
+| `windows-password-lockout-policy` | Windows | winrm, user | CIS 1.1, 1.2; 5.17, 8.5 |
+| `windows-local-admins` | Windows | winrm, user | CIS 2.2; 5.18, 8.2 |
+| `windows-defender-firewall` | Windows | winrm, user | CIS 9; 8.20, 8.22 |
+| `windows-pending-updates` | Windows | winrm, user | CIS 18.10.92; 8.8 |
+| `windows-smbv1-rdp-nla` | Windows | winrm, user | CIS 18.3, 18.10.57; 8.9, 8.20 |
+
+The 11 plugins are not in the signed catalog (`plugins/index.json`) yet: they show as `community`
+until the maintainer re-signs the catalog.
 
 ## Trust tiers
 

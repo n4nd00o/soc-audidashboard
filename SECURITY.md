@@ -124,8 +124,8 @@ apresentar a própria CA, capturar o token e inscrever o próprio dispositivo.
 
 ## Desktop app / App desktop
 
-> Scope: `packages/audidash-desktop` at `0.3.0-alpha.1`. Student project, not audited by third
-> parties. / Escopo: app desktop em `0.3.0-alpha.1`; projeto estudantil, sem auditoria externa.
+> Scope: `packages/audidash-desktop` at `0.4.0-alpha.1`. Student project, not audited by third
+> parties. / Escopo: app desktop em `0.4.0-alpha.1`; projeto estudantil, sem auditoria externa.
 
 - **Same enrolment trust model as the CLI.** The wizard reuses `audidash_core.client.service`:
   with a CA fingerprint the CA is verified **before** the token is sent and the token only goes
@@ -169,6 +169,77 @@ apresentar a própria CA, capturar o token e inscrever o próprio dispositivo.
   ACLs (there is no `chmod`). The preferences store (Qt settings) is not encrypted.
   / Limitações: build macOS só arm64, workflow de release ainda não executado, testes de GUI só
   em modo offscreen.
+
+## Remote execution / Execução remota
+
+> Scope: remote transports, credentials and host keys (`packages/audidash-core`) at `0.4.0-alpha.1`.
+> Student project, not audited by third parties. / Escopo: transportes remotos, credenciais e
+> chaves de host em `0.4.0-alpha.1`; projeto estudantil, sem auditoria externa.
+
+The analyst's machine is trusted. The **target** is not: it may be compromised or impersonate
+its service. The **server** is trusted only for an asset's name and address, and the local
+connection settings pin those. / A máquina do analista é confiável; o alvo não é; o servidor só
+informa nome e endereço do ativo.
+
+- **SSH host keys (TOFU).** Keys are checked against the app's own `known_hosts`
+  (`<config dir>/known_hosts`, owner-only), never against `~/.ssh`. On first contact the SHA-256
+  fingerprint is shown and must be confirmed (the default button is Cancelar). The key is read
+  again and must match the confirmed fingerprint before it is stored. The check happens before any
+  credential or stdin byte is sent. A **changed** key is refused (`host_key_changed`) with no
+  "accept anyway" option; it must be removed with `audidash hostkeys forget` first. `--yes` never
+  trusts a host key. TOFU cannot detect a man-in-the-middle on the very first contact, so compare
+  the fingerprint with the administrator out of band. / Chaves SSH: TOFU com impressão digital
+  confirmada; chave alterada é recusada; `--yes` nunca confia numa chave.
+- **Pinned address per asset (malicious server).** `remote set` saves the host and port of each
+  asset in the local `remote_targets.json`, which holds no secrets. If the server later reports a
+  different address, the run is blocked (`remote_address_changed`) before any connection. A
+  compromised server therefore cannot redirect the stored credentials to another host. / Endereço
+  fixado por ativo: um servidor comprometido não redireciona as credenciais.
+- **Credential storage and minimisation.** Passwords, key passphrases and the key *path* are kept in
+  the OS keyring under the service `audidash:<asset-id>`, as `SecretStr` values. With no usable
+  keyring the command fails: there is no plaintext fallback. Login secrets (`ssh_password`,
+  `ssh_key`, `ssh_key_passphrase`, `winrm_password`) are used only to connect. A plugin receives
+  only the names its manifest `credentials` allowlist lists, and never a login secret. Values never
+  appear in argv, the environment, the server or logs; output and stderr are scrubbed of the real
+  values (raw, base64, JSON and shell-quoted forms). The key is stored by path, not by content.
+  / Credenciais só no chaveiro do sistema; o plugin recebe só o que a lista `credentials` permite;
+  segredos de login nunca vão ao plugin; nada vai a argv, ambiente, servidor ou log.
+- **Stdin protocol: why the payload cannot become code.** The SSH command is the fixed
+  `bash --noprofile --norc -c '<prelude>'` (prefixed with `sudo -n` for `privilege: root`). The
+  prelude reads exactly one line into `AUDIDASH_PAYLOAD_B64`, which is not exported. It refuses the
+  line unless it is pure base64 (the alphabet has no quote, `$`, backtick, backslash, space or
+  newline), and only then evaluates the rest of stdin as the plugin script. The payload is never
+  evaluated: plugins decode it with `base64 -d`. Nothing from the payload or the script reaches the
+  command line, and no file is written on the target. The script bytes are checked against the
+  manifest hashes and read once, so what is verified is what is sent. Scripts containing CR or NUL
+  are refused. PowerShell has no stdin: the payload is passed as the `-PayloadJson` parameter of the
+  script block, never concatenated into the script. The script itself is shell code on the target,
+  so its safety rests on the manifest hashes, the catalog signature and your review of `community`
+  plugins. / O payload é uma linha base64 validada e nunca executada; o script é verificado pelos
+  hashes antes de ser enviado.
+- **`sudo -n` is root-equivalent.** `privilege: root` runs the plugin through `sudo -n`, which needs
+  a NOPASSWD rule. That rule lets the target's `bash` run anything as root, so it is equivalent to
+  root access. The sudo password is never sent or stored. Confirm each root run, and use a
+  **dedicated audit account** that is used for nothing else, with its SSH key protected. For a
+  stricter setup, point the sudoers rule at a small wrapper that checks the script's SHA-256 before
+  running it, instead of allowing `bash` directly. / `sudo -n` com NOPASSWD equivale a root; use uma
+  conta de auditoria dedicada.
+- **WinRM transport rules.** Only HTTPS is used, and the server certificate must verify: against
+  the PEM pinned in the asset's settings, or against the system/certifi bundle. Certificate
+  validation cannot be turned off, and the proxy and `REQUESTS_CA_BUNDLE`/`CURL_CA_BUNDLE`
+  variables are ignored. Authentication is `negotiate` or `kerberos`; Basic, CredSSP and plain HTTP
+  are refused (`winrm_insecure_refused`). `negotiate` may fall back to NTLM, but only inside the
+  verified TLS channel. NTLM is weaker than Kerberos, so prefer `kerberos` when the environment
+  supports it; on Linux and macOS it needs the optional `gssapi` package, which is not bundled.
+  / WinRM só com HTTPS e certificado verificado; Basic e CredSSP recusados; NTLM só dentro do TLS.
+- **Out of scope.** A compromised analyst machine or target. A plugin whose hashes match but that
+  behaves maliciously: review `community` plugins, since official ones are signed by the
+  maintainer's key. A sudoers rule broader than `bash`. Weaknesses in the Kerberos or NTLM
+  protocols. Side channels, process memory and the security of the keyring backend. Forged keys
+  accepted on first contact without out-of-band confirmation. SSH agent forwarding (never enabled;
+  only an explicit ssh-agent login is used). WinRM is tested only with mocks and recorded fixtures,
+  **not against a real Windows Server**. / Fora do escopo: máquina comprometida, plugin malicioso
+  com hash correto, WinRM ainda sem teste contra Windows Server real.
 
 ## Known limitations / Limitações conhecidas
 
