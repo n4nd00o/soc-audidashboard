@@ -455,7 +455,7 @@ def _flaky_lock_open(
     real_open = os.open
     seen: list[str] = []
 
-    def fake_open(path: Any, flags: int, mode: int = 0o777) -> int:
+    def fake_open(path: Any, flags: int, mode: int = 0o600) -> int:
         if str(path).endswith("ca.create.lock") and len(seen) < failures:
             seen.append(str(path))
             raise error(13, "access denied (delete pending)")

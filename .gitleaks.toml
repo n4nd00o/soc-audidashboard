@@ -8,6 +8,9 @@ description = "Test fixtures that intentionally contain fake secrets"
 paths = [
   '''packages/audidash-core/tests/test_sanitizer\.py''',
   '''packages/audidash-core/tests/test_runner\.py''',
+  # Desktop redaction tests: fake tokens/passwords that must be scrubbed from logs and errors.
+  '''packages/audidash-desktop/tests/test_logging_setup\.py''',
+  '''packages/audidash-desktop/tests/test_secrets\.py''',
 ]
 regexes = [
   '''AKIAIOSFODNN7EXAMPLE''',

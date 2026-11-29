@@ -103,7 +103,7 @@ jobs:
         run: uv sync --locked
 
       - name: Server test suite against PostgreSQL
-        run: uv run pytest packages/audidash-server -q
+        run: uv run pytest -p no:pytest-qt packages/audidash-server -q
 
   compose-smoke:
     name: compose smoke (Caddy mTLS + demo lab)
@@ -224,7 +224,7 @@ jobs:
         working-directory: .
         env:
           AUDIDASH_E2E: "1"
-        run: uv run pytest -m e2e deploy/tests/test_e2e_demo.py -q
+        run: uv run pytest -p no:pytest-qt -m e2e deploy/tests/test_e2e_demo.py -q
 
       - name: Logs on failure
         if: failure()

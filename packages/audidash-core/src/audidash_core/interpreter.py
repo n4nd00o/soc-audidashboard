@@ -10,7 +10,7 @@ probe interpreters are blocking: call them from a worker thread.
 
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -57,7 +57,7 @@ def check_interpreter(path: str) -> InterpreterCheck:
     if not Path(path).is_file():
         return _fail("Arquivo não encontrado.")
     try:
-        proc = subprocess.run(  # noqa: S603 - the user chose this executable; fixed argument
+        proc = subprocess.run(  # noqa: S603 - user-chosen absolute path, fixed argument  # nosec B603
             [path, "--version"],
             capture_output=True,
             text=True,
@@ -83,7 +83,7 @@ def check_interpreter(path: str) -> InterpreterCheck:
 def _run_launcher(launcher: str, args: list[str]) -> str:
     """Stdout of ``<launcher> <args>`` ("" on any failure)."""
     try:
-        proc = subprocess.run(  # noqa: S603 - absolute launcher path, fixed arguments
+        proc = subprocess.run(  # noqa: S603 - absolute launcher path, fixed arguments  # nosec B603
             [launcher, *args],
             capture_output=True,
             text=True,
