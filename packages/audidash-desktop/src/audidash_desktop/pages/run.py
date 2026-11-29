@@ -70,6 +70,13 @@ REASON_LABELS = {
     CANCELLED_REASON: "cancelado pelo usuário",
     "timeout": "tempo limite atingido",
     "python_not_found": PYTHON_NOT_FOUND,
+    "remote_not_supported": "execução remota indisponível neste contexto",
+    "host_key_unknown": "chave do host desconhecida — confirme a impressão digital",
+    "host_key_changed": "a chave do host mudou — possível interceptação, nada foi enviado",
+    "auth_failed": "autenticação recusada pelo alvo",
+    "connect_failed": "não foi possível conectar ao alvo",
+    "remote_timeout": "tempo limite da execução remota atingido",
+    "credentials_missing": "credencial do ativo não cadastrada no chaveiro do sistema",
 }
 BAND_LABELS: dict[Band, str] = {
     Band.low: "Baixo",
