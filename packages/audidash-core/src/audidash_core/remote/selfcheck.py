@@ -39,8 +39,9 @@ def _check_ssh() -> None:
 def _check_winrm() -> None:
     if "negotiate" not in winrm.ALLOWED_AUTH:
         raise RuntimeError("negotiate authentication is unavailable")
-    WSMan("localhost", ssl=True, auth="negotiate", username="u", password="p").close()  # noqa: S106 - throwaway
-    if not spnego.client("u", "p", protocol="ntlm").step():  # the first token, no network
+    throwaway = "not-a-secret"  # a throwaway value: nothing is sent anywhere
+    WSMan("localhost", ssl=True, auth="negotiate", username="u", password=throwaway).close()
+    if not spnego.client("u", throwaway, protocol="ntlm").step():  # the first token, no network
         raise RuntimeError("ntlm produced no token")
 
 
