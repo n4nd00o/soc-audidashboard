@@ -139,6 +139,19 @@ def test_ssh_file_fallback_when_sshd_t_needs_root(tmp_path: Path) -> None:
 
 
 @requires_bash
+def test_ssh_unreadable_config_without_root_is_partial_not_a_warning(tmp_path: Path) -> None:
+    # CIS-hardened hosts keep sshd_config at 0600 and sshd -T needs root: report a partial check.
+    out = run_bash_plugin(
+        tmp_path,
+        SSH,
+        uid=1000,
+        commands={"sshd": [Cmd("", "-T", status=255)]},
+    )
+    assert ids(out) == ["LNX-SSH-PARTIAL"]
+    assert out.warnings == []
+
+
+@requires_bash
 def test_ssh_without_server_warns_and_reports_nothing(tmp_path: Path) -> None:
     out = run_bash_plugin(tmp_path, SSH, uid=1000)
     assert out.findings == []

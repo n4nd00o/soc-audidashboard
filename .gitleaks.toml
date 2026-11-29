@@ -11,6 +11,10 @@ paths = [
   # Desktop redaction tests: fake tokens/passwords that must be scrubbed from logs and errors.
   '''packages/audidash-desktop/tests/test_logging_setup\.py''',
   '''packages/audidash-desktop/tests/test_secrets\.py''',
+  # Remote transport tests: fake SSH/WinRM passwords for the in-process SSH server and mocks.
+  '''packages/audidash-core/tests/ssh_fake_server\.py''',
+  '''packages/audidash-core/tests/test_remote_ssh\.py''',
+  '''packages/audidash-core/tests/test_remote_winrm\.py''',
 ]
 regexes = [
   '''AKIAIOSFODNN7EXAMPLE''',
