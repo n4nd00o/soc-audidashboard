@@ -63,6 +63,7 @@ class RunController:
             asset=asset,
             config_dir=page._dir,
             root_confirmed=page._root_ok,
+            approved_credentials=page._approved,
         )
         # Bound methods of this GUI-thread widget: the signals are delivered queued.
         worker.result_ready.connect(page._on_result)
@@ -152,6 +153,7 @@ class RunController:
         """Cancel a running plugin and wait for its thread (window close)."""
         self.closing = True
         self.page.host_keys.shutdown()
+        self.page.cloud.shutdown()
         worker = self.worker
         if worker is None:
             return

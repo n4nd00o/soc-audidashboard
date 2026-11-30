@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from audidash_core.cli_format import clean_line
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -16,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from audidash_desktop.dialogs.common import plain_label
-from audidash_desktop.pages.run_labels import MAX_TARGET_CHARS
+from audidash_desktop.pages.run_labels import FREE_TARGET_TEXT, MAX_TARGET_CHARS
 from audidash_desktop.widgets.param_form import ParamForm
 
 
@@ -87,3 +88,18 @@ def build_ui(page: QWidget) -> None:
     page.asset_combo.currentIndexChanged.connect(page._on_asset_changed)  # type: ignore[attr-defined]
     page.run_button.clicked.connect(page.start_run)  # type: ignore[attr-defined]
     page.cancel_button.clicked.connect(page.cancel_run)  # type: ignore[attr-defined]
+
+
+def fill_assets(page: Any) -> None:
+    """Reload the asset combo from the model, keeping the selected asset (by name) if it stays."""
+    previous = page.current_asset()
+    page._asset_list = list(page.assets.assets)
+    page.asset_combo.blockSignals(True)
+    page.asset_combo.clear()
+    page.asset_combo.addItem(FREE_TARGET_TEXT)
+    for asset in page._asset_list:
+        page.asset_combo.addItem(clean_line(f"{asset.name} ({asset.address or 'sem endereço'})"))
+    names = [a.name for a in page._asset_list]
+    if previous is not None and previous.name in names:
+        page.asset_combo.setCurrentIndex(names.index(previous.name) + 1)
+    page.asset_combo.blockSignals(False)

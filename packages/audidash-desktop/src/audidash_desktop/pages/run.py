@@ -32,10 +32,11 @@ from audidash_desktop.assets_model import AssetsModel
 from audidash_desktop.catalog_model import CatalogModel
 from audidash_desktop.dialogs.review import RunConfirmDialog
 from audidash_desktop.pages.catalog import TRUST_LABELS, badge_color
+from audidash_desktop.pages.run_cloud import CloudFlow, asset_problem, is_cloud
 from audidash_desktop.pages.run_confirm import review_files, still_as_reviewed
 from audidash_desktop.pages.run_labels import (
     BAND_LABELS,
-    FREE_TARGET_TEXT,
+    CLOUD_NEEDS_ASSET,
     MAX_TARGET_CHARS,
     PYTHON_NOT_FOUND,
     REASON_LABELS,
@@ -49,7 +50,7 @@ from audidash_desktop.pages.run_remote import (
     HostKeyFlow,
     root_confirm_box,
 )
-from audidash_desktop.pages.run_ui import build_ui
+from audidash_desktop.pages.run_ui import build_ui, fill_assets
 from audidash_desktop.pages.run_worker import STUCK_WORKERS as _STUCK_WORKERS
 from audidash_desktop.pages.run_worker import RunController
 from audidash_desktop.paths import configured_python
@@ -60,6 +61,7 @@ from audidash_desktop.workers import run_in_thread
 
 __all__ = [
     "BAND_LABELS",
+    "CLOUD_NEEDS_ASSET",
     "MAX_TARGET_CHARS",
     "PYTHON_NOT_FOUND",
     "REASON_LABELS",
@@ -120,6 +122,8 @@ class RunPage(QWidget):
         self._pending: tuple[AssetInfo | None, bool] = (None, False)
         self._last_run: tuple[CatalogEntry, RunInput] | None = None
         self.host_keys = HostKeyFlow(self)
+        self.cloud = CloudFlow(self, self._launch)
+        self._approved: frozenset[str] = frozenset()  # the cloud tokens this run may mint
         self.root_box: QMessageBox | None = None
         self._root_ok = False
         self._entries: list[CatalogEntry] = []
@@ -176,19 +180,7 @@ class RunPage(QWidget):
         self._on_plugin_changed()
 
     def _on_assets_changed(self) -> None:
-        previous = self.current_asset()
-        self._asset_list = list(self.assets.assets)
-        self.asset_combo.blockSignals(True)
-        self.asset_combo.clear()
-        self.asset_combo.addItem(FREE_TARGET_TEXT)
-        for asset in self._asset_list:
-            self.asset_combo.addItem(
-                clean_line(f"{asset.name} ({asset.address or 'sem endereço'})")
-            )
-        names = [a.name for a in self._asset_list]
-        if previous is not None and previous.name in names:
-            self.asset_combo.setCurrentIndex(names.index(previous.name) + 1)
-        self.asset_combo.blockSignals(False)
+        fill_assets(self)
         self._on_asset_changed()
 
     def _on_plugin_changed(self) -> None:
@@ -291,6 +283,9 @@ class RunPage(QWidget):
         entry = self.current_entry()
         if entry is None or self.running:
             return
+        if is_cloud(entry) and (reason := asset_problem(entry, self.current_asset())):
+            self._fail(reason)
+            return
         try:
             target, asset = self._target()
             params = self.param_form.values()
@@ -308,6 +303,8 @@ class RunPage(QWidget):
         except ValueError:
             self._fail("Selecione o tipo de alvo.")
             return
+        if is_cloud(entry) and asset is not None:
+            target_type = asset.asset_type  # the provider follows the asset
         files, problem = review_files(entry)
         if files is None:
             self._fail(problem or "")
@@ -317,7 +314,7 @@ class RunPage(QWidget):
         upload = self.upload_check.isEnabled() and self.upload_check.isChecked()
         dialog = RunConfirmDialog(entry, shown, self._tokens, self)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dialog.accepted.connect(lambda: self._launch(entry, run_input, asset, upload))
+        dialog.accepted.connect(lambda: self.cloud.begin(entry, run_input, asset, upload))
         dialog.finished.connect(self._confirm_finished)
         self.confirm_dialog = dialog
         if entry.manifest.privilege == "root":
@@ -364,8 +361,14 @@ class RunPage(QWidget):
         self.controller.worker = value
 
     def _launch(
-        self, entry: CatalogEntry, run_input: RunInput, asset: AssetInfo | None, upload: bool
+        self,
+        entry: CatalogEntry,
+        run_input: RunInput,
+        asset: AssetInfo | None,
+        upload: bool,
+        approved: frozenset[str] = frozenset(),
     ) -> None:
+        self._approved = approved
         self.controller.launch(entry, run_input, asset, upload)
 
     def cancel_run(self) -> None:

@@ -1,7 +1,8 @@
 """Plugin runs in a QThread, pinned to the reviewed manifest, cancellable from the GUI.
 
 Local plugins run through ``run_local``; remote ones through the shared client service, which
-resolves the asset's connection settings and credentials. Connecting never happens in the GUI
+resolves the asset's connection settings and credentials; cloud ones through the cloud façade,
+which mints the short-lived tokens the user approved. Connecting never happens in the GUI
 thread.
 """
 
@@ -10,11 +11,11 @@ import threading
 from pathlib import Path
 
 from audidash_core.catalog import CatalogEntry
-from audidash_core.client import remote
+from audidash_core.client import cloud, remote
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientError, default_config_dir
 from audidash_core.interpreter import python_for_plugins
-from audidash_core.manifest import Execution, Runtime
+from audidash_core.manifest import Connection, Execution, Runtime
 from audidash_core.runner import DEFAULT_TIMEOUT_S, RunInput, run_local
 from audidash_core.runner_common import RunResult
 from PySide6.QtCore import QObject, QThread, Signal
@@ -41,6 +42,7 @@ class RunWorker(QThread):
         asset: AssetInfo | None = None,
         config_dir: Path | None = None,
         root_confirmed: bool = False,
+        approved_credentials: frozenset[str] = frozenset(),
     ) -> None:
         super().__init__(parent)
         self._entry = entry
@@ -49,6 +51,7 @@ class RunWorker(QThread):
         self._configured_python = configured_python
         self._asset = asset
         self._root_confirmed = root_confirmed
+        self._approved = approved_credentials
         self._config_dir = config_dir if config_dir is not None else default_config_dir()
         self._cancel = threading.Event()
 
@@ -68,6 +71,20 @@ class RunWorker(QThread):
             cancel_event=self._cancel,
             timeout_s=self._timeout_s,
             root_confirmed=self._root_confirmed,
+        )
+
+    def _run_cloud(self) -> RunResult:
+        entry = self._entry
+        return cloud.run_cloud_for_asset(
+            entry.path,
+            self._input,
+            self._asset,
+            directory=self._config_dir,
+            manifest=entry.manifest,
+            manifest_sha256=entry.manifest_sha256,
+            approved_credentials=self._approved,
+            cancel_event=self._cancel,
+            timeout_s=self._timeout_s,
         )
 
     def _run_local(self) -> RunResult:
@@ -92,8 +109,12 @@ class RunWorker(QThread):
     def run(self) -> None:
         entry = self._entry
         try:
-            remote_run = entry.manifest.execution is Execution.remote
-            result = self._run_remote() if remote_run else self._run_local()
+            if entry.manifest.connection is Connection.cloud_api:
+                result = self._run_cloud()
+            elif entry.manifest.execution is Execution.remote:
+                result = self._run_remote()
+            else:
+                result = self._run_local()
         except ClientError as exc:
             self.failed.emit(client_error_text(exc))
             return
