@@ -37,6 +37,9 @@ REASON_LABELS: dict[str, str] = {
     ),
     "cloud_permission_denied": "as credenciais não têm permissão para verificar a conta de nuvem",
     "cloud_provider_mismatch": "o plugin ou o alvo não corresponde ao provedor de nuvem do ativo",
+    "cloud_credentials_not_approved": (
+        "credenciais de nuvem não aprovadas para este plugin — nada foi executado"
+    ),
     "cloud_credentials_missing": (
         "credenciais de nuvem ausentes ou inválidas no chaveiro — cadastre-as de novo"
     ),

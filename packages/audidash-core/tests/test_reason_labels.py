@@ -27,6 +27,7 @@ CLOUD_REASONS = [
     "cloud_permission_denied",
     "cloud_provider_mismatch",
     "cloud_credentials_missing",
+    "cloud_credentials_not_approved",
 ]
 
 
