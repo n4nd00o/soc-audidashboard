@@ -30,7 +30,6 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
@@ -40,32 +39,42 @@ from audidash_core import credentials
 from audidash_core.catalog import Trust
 from audidash_core.client._secrets import keyring_call, resolve_key_file
 from audidash_core.client.api import AssetInfo
-from audidash_core.client.config import ConfigError
+from audidash_core.client.cloud_plan import (
+    CREDENTIALS_MISSING,
+    NOT_APPROVED,
+    NOT_CONFIGURED,
+    PROVIDER_MISMATCH,
+    PROVIDERS,
+    Plan,
+    plan_run,
+    preflight_cloud,
+)
 from audidash_core.client.remote import RemoteServiceError, blocked_result, resolve_asset
-from audidash_core.cloud.broker import PROVIDER_NEEDS, broker
+from audidash_core.cloud.broker import broker
 from audidash_core.cloud.errors import BrokerError, UnsupportedCredential
 from audidash_core.cloud.targets import (
-    CloudAddressChanged,
+    UNCHECKED,
     CloudSettings,
     Provider,
-    check_address,
+    TargetChanged,
+    Unchecked,
     get_settings,
     normalize_pinned_id,
     remove_settings,
+    replace_settings,
     save_settings,
 )
 from audidash_core.manifest import (
     BROKER_SECRET_NAMES,
     EPHEMERAL_CREDENTIAL_NAMES,
-    Connection,
     ManifestError,
     PluginManifest,
-    TargetType,
     manifest_sha256,
     parse_manifest,
     read_manifest_bytes,
 )
-from audidash_core.runner import DEFAULT_TIMEOUT_S, RunInput, RunResult, run_plugin
+from audidash_core.runner import DEFAULT_TIMEOUT_S, RunInput, RunResult, RunStatus, run_plugin
+from audidash_core.runner_common import CANCELLED_REASON
 
 __all__ = [
     "CloudServiceError",
@@ -76,28 +85,19 @@ __all__ = [
     "delete_cloud_target",
     "get_cloud_target",
     "list_cloud_credential_names",
+    "preflight_cloud",
     "resolve_asset",
     "run_cloud_for_asset",
     "set_cloud_credential",
     "set_cloud_target",
 ]
 
-NOT_CONFIGURED = "cloud_not_configured"
-ADDRESS_CHANGED = "cloud_address_changed"
-PROVIDER_MISMATCH = "cloud_provider_mismatch"
-CREDENTIALS_MISSING = "cloud_credentials_missing"
-NOT_APPROVED = "cloud_credentials_not_approved"
 TOKEN_FAILED = "cloud_token_failed"  # noqa: S105  # nosec B105 - a reason code, not a secret
 MAX_KEY_FILE_BYTES = 64 * 1024
 TOKEN_SAFETY_MARGIN_S = 30  # the run must end this long before its tokens expire
 CloudBroker = Callable[[Provider, str, str, Sequence[str], Collection[str]], dict[str, SecretStr]]
 
 _LOG = logging.getLogger(__name__)
-_PROVIDERS: dict[TargetType, Provider] = {
-    TargetType.aws: "aws",
-    TargetType.azure: "azure",
-    TargetType.gcp: "gcp",
-}
 _CREDENTIAL_NAMES: dict[str, list[str]] = {
     "aws": ["aws_access_key_id", "aws_secret_access_key", "aws_role_arn", "aws_external_id"],
     "azure": ["azure_tenant_id", "azure_client_id", "azure_client_secret"],
@@ -141,45 +141,6 @@ def approved_for(
 # ---------------------------------------------------------------- run
 
 
-@dataclass(frozen=True)
-class _Plan:
-    """A ``reason`` means the run must be blocked; else ``settings`` and ``needs`` apply."""
-
-    reason: str | None = None
-    settings: CloudSettings | None = None
-    needs: frozenset[str] = frozenset()
-
-
-def _plan(
-    manifest: PluginManifest, run_input: RunInput, asset: AssetInfo | None, directory: Path
-) -> _Plan:
-    if manifest.connection is not Connection.cloud_api:
-        return _Plan(PROVIDER_MISMATCH)
-    if asset is None:
-        return _Plan(NOT_CONFIGURED)
-    provider = _PROVIDERS.get(asset.asset_type)
-    if provider is None or asset.asset_type not in manifest.targets:
-        return _Plan(PROVIDER_MISMATCH)
-    needs = frozenset(manifest.credentials) & EPHEMERAL_CREDENTIAL_NAMES
-    if not needs <= PROVIDER_NEEDS[provider] or run_input.target_type is not asset.asset_type:
-        return _Plan(PROVIDER_MISMATCH)
-    try:
-        settings = get_settings(directory, asset.id)
-    except ConfigError:
-        return _Plan(NOT_CONFIGURED)  # a damaged file is never overwritten, and never fatal
-    if settings is None:
-        return _Plan(NOT_CONFIGURED)
-    if settings.provider != provider:
-        return _Plan(PROVIDER_MISMATCH)
-    try:
-        check_address(settings, asset.address)
-    except CloudAddressChanged:
-        return _Plan(ADDRESS_CHANGED)
-    except ValueError:
-        return _Plan(NOT_CONFIGURED)
-    return _Plan(None, settings, needs)
-
-
 def _pin_reason(plugin_dir: Path, manifest: PluginManifest, digest: str) -> str | None:
     """A blocking reason when ``plugin.yaml`` is not the reviewed one (checked before minting)."""
     try:
@@ -206,7 +167,7 @@ def _earliest_expiry(minted: dict[str, SecretStr]) -> int | None:
     return min(expiries) if expiries else None
 
 
-def _mint(plan: _Plan, asset: AssetInfo, approved: frozenset[str]) -> dict[str, SecretStr] | str:
+def _mint(plan: Plan, asset: AssetInfo, approved: frozenset[str]) -> dict[str, SecretStr] | str:
     """The minted credentials, or the reason to block."""
     settings = plan.settings
     if settings is None or not plan.needs <= approved:
@@ -224,6 +185,16 @@ def _mint(plan: _Plan, asset: AssetInfo, approved: frozenset[str]) -> dict[str, 
     except Exception as exc:  # noqa: BLE001 - nothing a provider or the keyring does may escape
         _LOG.warning("cloud broker failed: %s", type(exc).__name__)  # type only: no message
         return TOKEN_FAILED
+
+
+def cancelled(event: threading.Event | None) -> bool:
+    return event is not None and event.is_set()
+
+
+def _cancelled(manifest: PluginManifest, target: str) -> RunResult:
+    """What the runner reports for a cancelled run (``error`` + ``cancelled``), without a spawn."""
+    blocked = blocked_result(manifest, target, CANCELLED_REASON)
+    return blocked.model_copy(update={"status": RunStatus.error})
 
 
 def run_cloud_for_asset(
@@ -258,16 +229,20 @@ def run_cloud_for_asset(
     is clamped so the run ends before the earliest token expires (a warning is added when it
     was). The run is pinned to ``manifest``/``manifest_sha256``.
     """
-    plan = _plan(manifest, run_input, asset, directory)
+    plan = plan_run(manifest, run_input.target_type, asset, directory)
     target = run_input.target
     if plan.reason is not None or asset is None or plan.settings is None:
         return blocked_result(manifest, target, plan.reason or NOT_CONFIGURED)
     pinned = _pin_reason(plugin_dir, manifest, manifest_sha256)
     if pinned is not None:
         return blocked_result(manifest, target, pinned)
+    if cancelled(cancel_event):
+        return _cancelled(manifest, target)
     minted = _mint(plan, asset, approved_credentials)
     if isinstance(minted, str):
         return blocked_result(manifest, target, minted)
+    if cancelled(cancel_event):  # a cancel during minting: the tokens are dropped, nothing runs
+        return _cancelled(manifest, target)
     expiry = _earliest_expiry(minted)
     remaining = None if expiry is None else int(expiry - time.time()) - TOKEN_SAFETY_MARGIN_S
     if remaining is not None and remaining < 1:
@@ -298,7 +273,7 @@ class TargetChange(NamedTuple):
 
 
 def _target_settings(asset: AssetInfo, regions: Sequence[str] | None) -> CloudSettings:
-    provider = _PROVIDERS.get(asset.asset_type)
+    provider = PROVIDERS.get(asset.asset_type)
     if provider is None:
         raise CloudServiceError(
             "o tipo do ativo não é de um provedor de nuvem (aws, azure ou gcp)", invalid_input=True
@@ -323,7 +298,11 @@ def _target_settings(asset: AssetInfo, regions: Sequence[str] | None) -> CloudSe
 
 
 def set_cloud_target(
-    directory: Path, asset: AssetInfo, *, regions: Sequence[str] | None = None
+    directory: Path,
+    asset: AssetInfo,
+    *,
+    regions: Sequence[str] | None = None,
+    expected_previous: CloudSettings | None | Unchecked = UNCHECKED,
 ) -> TargetChange:
     """Save (and pin) the cloud target of ``asset``: its address becomes the pinned account.
 
@@ -331,10 +310,19 @@ def set_cloud_target(
     "old -> new". ``regions`` apply to AWS only (default ``us-east-1``). Invalid input is a
     ``CloudServiceError`` with ``invalid_input`` and a message naming the cause; nothing is
     written then.
+
+    ``expected_previous`` is a compare-and-set: pass the target you showed the user (None for
+    "none") and the save is refused with a ``CloudServiceError`` if it changed meanwhile.
     """
     settings = _target_settings(asset, regions)
-    previous = get_settings(directory, asset.id)
-    save_settings(directory, asset.id, settings)
+    if isinstance(expected_previous, Unchecked):
+        previous = get_settings(directory, asset.id)
+        save_settings(directory, asset.id, settings)
+        return TargetChange(settings, previous)
+    try:
+        previous = replace_settings(directory, asset.id, settings, expected=expected_previous)
+    except TargetChanged:
+        raise CloudServiceError("o alvo mudou desde a leitura; tente de novo") from None
     return TargetChange(settings, previous)
 
 

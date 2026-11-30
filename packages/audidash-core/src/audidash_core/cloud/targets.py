@@ -152,6 +152,36 @@ def save_settings(directory: Path, asset_id: str, settings: CloudSettings) -> No
         _save(directory, {**current, asset_id: settings})
 
 
+class Unchecked:
+    """Type of ``UNCHECKED``: "do not compare with what is stored"."""
+
+
+UNCHECKED = Unchecked()
+
+
+class TargetChanged(ValueError):
+    """The stored target is not the one the caller read (someone else changed it meanwhile)."""
+
+
+def replace_settings(
+    directory: Path, asset_id: str, settings: CloudSettings, *, expected: CloudSettings | None
+) -> CloudSettings | None:
+    """Compare-and-set: save ``settings`` only if the stored target still equals ``expected``.
+
+    The read, the comparison and the atomic write happen under the same lock, so a change made
+    between the caller's read and this save is never overwritten silently: ``TargetChanged``
+    and nothing is written. Returns the replaced target (``expected``).
+    """
+    if not credentials.is_valid_asset_id(asset_id):
+        raise ClientError("invalid asset id")
+    with locked(directory, LOCK_FILE):
+        current = load_settings(directory)
+        if current.get(asset_id) != expected:
+            raise TargetChanged("the stored target changed since it was read")
+        _save(directory, {**current, asset_id: settings})
+        return expected
+
+
 def remove_settings(directory: Path, asset_id: str) -> bool:
     """Forget an asset's settings; False when it had none."""
     with locked(directory, LOCK_FILE):
