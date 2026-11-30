@@ -9,7 +9,7 @@ from collections.abc import Collection, Sequence
 
 from pydantic import SecretStr
 
-from audidash_core.cloud import aws_broker
+from audidash_core.cloud import aws_broker, azure_broker, gcp_broker
 from audidash_core.cloud.targets import Provider, normalize_pinned_id
 
 PROVIDER_NEEDS: dict[str, frozenset[str]] = {
@@ -39,4 +39,8 @@ def broker(
     if allowed is None or not wanted <= allowed:
         raise ValueError("unsupported credential for the provider")
     pinned = normalize_pinned_id(provider, pinned_id)
-    return aws_broker.mint_session(asset_id, pinned, regions)
+    if provider == "aws":
+        return aws_broker.mint_session(asset_id, pinned, regions)
+    if provider == "azure":
+        return azure_broker.mint_tokens(asset_id, pinned, wanted)
+    return gcp_broker.mint_token(asset_id, pinned)
