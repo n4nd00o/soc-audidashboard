@@ -5,13 +5,15 @@ the fixed ``BrokerError`` subclasses of ``errors``.
 """
 
 import json
+import sys
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
+import keyring.errors
 from audidash_sdk.errors import CloudHttpError
-from audidash_sdk.http import HttpClient, Response
+from audidash_sdk.http import HttpClient, Response, fixture_mode_on
 
 from audidash_core import credentials
 from audidash_core.cloud.errors import (
@@ -24,6 +26,7 @@ from audidash_core.cloud.errors import (
 TOKEN_TIMEOUT_S = 15.0
 TOKEN_TOTAL_TIMEOUT_S = 45.0
 MAX_TOKEN_LIFETIME_S = 3600
+MIN_TOKEN_LEFT_S = 60  # a token that expires sooner is useless for an audit
 _AUTH_STATUSES = frozenset({400, 401, 403})
 Clock = Callable[[], float]
 
@@ -37,10 +40,30 @@ def read_secret(asset_id: str, name: str) -> str:
 
 
 def read_optional(asset_id: str, name: str) -> str | None:
-    """The stored value of ``name``, or None when it is absent or empty."""
-    stored = credentials.get_credential(asset_id, name)
+    """The stored value of ``name``, or None when it is absent or empty.
+
+    Any keyring failure becomes ``CloudCredentialsMissing`` (no backend detail escapes).
+    """
+    try:
+        stored = credentials.get_credential(asset_id, name)
+    except (
+        credentials.CredentialsBackendUnavailable,
+        keyring.errors.KeyringError,
+        OSError,
+        ValueError,
+        RuntimeError,
+    ):
+        raise CloudCredentialsMissing from None
     value = stored.get_secret_value() if stored is not None else ""
     return value or None
+
+
+def make_http(hosts: Collection[str]) -> HttpClient:
+    """The restricted client of a broker. A packaged (frozen) app never honours the test-only
+    fixture mode, so an environment variable can not redirect a token request."""
+    if getattr(sys, "frozen", False) and fixture_mode_on():
+        raise CloudTokenFailed
+    return HttpClient(hosts, timeout=TOKEN_TIMEOUT_S, total_timeout=TOKEN_TOTAL_TIMEOUT_S)
 
 
 def json_body(response: Response) -> dict[str, Any]:
@@ -85,14 +108,19 @@ def post_token_form(http: HttpClient, url: str, form: Mapping[str, str]) -> dict
 
 
 def read_token(body: Mapping[str, Any], now: Clock = time.time) -> tuple[str, int]:
-    """``(access_token, expires_at epoch seconds)`` of a token answer; CloudTokenFailed if bad."""
+    """``(access_token, expires_at epoch seconds)`` of a token answer.
+
+    ``CloudTokenFailed`` when it is malformed or expires within ``MIN_TOKEN_LEFT_S``.
+    """
     token = body.get("access_token")
     lifetime = body.get("expires_in")
     if isinstance(lifetime, str) and lifetime.isascii() and lifetime.isdigit():
         lifetime = int(lifetime)
     if not isinstance(token, str) or not token:
         raise CloudTokenFailed
-    if isinstance(lifetime, bool) or not isinstance(lifetime, int) or lifetime <= 0:
+    if isinstance(lifetime, bool) or not isinstance(lifetime, int):
+        raise CloudTokenFailed
+    if lifetime < MIN_TOKEN_LEFT_S:
         raise CloudTokenFailed
     return token, int(now()) + min(lifetime, MAX_TOKEN_LIFETIME_S)
 

@@ -6,7 +6,9 @@ answer the pinned account id, or nothing is returned.
 """
 
 import json
+import re
 import secrets
+import time
 import xml.etree.ElementTree as ET  # noqa: S405  # nosec B405
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -14,22 +16,51 @@ from datetime import UTC, datetime
 from audidash_sdk._aws_errors import AwsAccessDenied, AwsError, AwsSignatureMismatch
 from audidash_sdk.aws import AwsSession, aws_query
 from audidash_sdk.errors import CloudHttpError, CredentialError
+from audidash_sdk.http import AWS_HOSTS, HttpClient
 from pydantic import SecretStr
 
-from audidash_core.cloud._common import read_optional, read_secret
-from audidash_core.cloud.errors import CloudAuthFailed, CloudIdentityMismatch, CloudTokenFailed
+from audidash_core.cloud._common import (
+    MIN_TOKEN_LEFT_S,
+    Clock,
+    make_http,
+    read_optional,
+    read_secret,
+)
+from audidash_core.cloud.errors import (
+    CloudAuthFailed,
+    CloudCredentialsMissing,
+    CloudIdentityMismatch,
+    CloudTokenFailed,
+)
 
 STS_HOST = "sts.amazonaws.com"
 STS_REGION = "us-east-1"
 STS_VERSION = "2011-06-15"
 SESSION_SECONDS = 900
 _AUTH_CODES = frozenset({"InvalidClientTokenId", "SignatureDoesNotMatch", "AccessDenied"})
+_ROLE_ARN = re.compile(r"arn:aws:iam::[0-9]{12}:role/[\w+=,.@/-]{1,512}")
+_EXTERNAL_ID_CHARS = range(2, 1225)  # AWS: 2 to 1224 characters
 _FIELDS = ("AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration")
 
 
-def _sts(session: AwsSession, action: str, params: dict[str, str]) -> ET.Element:
+def _sts(
+    http: HttpClient, session: AwsSession, action: str, params: dict[str, str], now: Clock
+) -> ET.Element:
+    def moment() -> datetime:
+        return datetime.fromtimestamp(now(), UTC)
+
     try:
-        return aws_query(session, "sts", STS_REGION, action, params, STS_VERSION, host=STS_HOST)
+        return aws_query(
+            session,
+            "sts",
+            STS_REGION,
+            action,
+            params,
+            STS_VERSION,
+            host=STS_HOST,
+            http=http,
+            now=moment,
+        )
     except (AwsAccessDenied, AwsSignatureMismatch) as exc:
         raise CloudAuthFailed(exc.code) from None
     except AwsError as exc:
@@ -40,7 +71,7 @@ def _sts(session: AwsSession, action: str, params: dict[str, str]) -> ET.Element
         raise CloudTokenFailed from None
 
 
-def _temporary(root: ET.Element, regions: Sequence[str]) -> tuple[AwsSession, int]:
+def _temporary(root: ET.Element, regions: Sequence[str], now: Clock) -> tuple[AwsSession, int]:
     node = root.find(".//Credentials")
     found = {name: (node.findtext(name) if node is not None else None) for name in _FIELDS}
     key, secret, token, expiry = (found[name] for name in _FIELDS)
@@ -52,9 +83,17 @@ def _temporary(root: ET.Element, regions: Sequence[str]) -> tuple[AwsSession, in
         raise CloudTokenFailed from None
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
-    if expires_at <= datetime.now(UTC):
+    if expires_at.timestamp() < now() + MIN_TOKEN_LEFT_S:
         raise CloudTokenFailed
     return AwsSession(key, secret, token, tuple(regions)), int(expires_at.timestamp())
+
+
+def _role_arn(asset_id: str) -> str | None:
+    """The role to assume; an empty value is unset, a malformed one is refused."""
+    role_arn = read_optional(asset_id, "aws_role_arn")
+    if role_arn is not None and not _ROLE_ARN.fullmatch(role_arn):
+        raise CloudCredentialsMissing
+    return role_arn
 
 
 def _assume_params(asset_id: str, role_arn: str) -> dict[str, str]:
@@ -64,21 +103,29 @@ def _assume_params(asset_id: str, role_arn: str) -> dict[str, str]:
         "DurationSeconds": str(SESSION_SECONDS),
     }
     external_id = read_optional(asset_id, "aws_external_id")
-    return {**params, "ExternalId": external_id} if external_id else params
+    if external_id is None:
+        return params
+    if len(external_id) not in _EXTERNAL_ID_CHARS:
+        raise CloudCredentialsMissing
+    return {**params, "ExternalId": external_id}
 
 
-def mint_session(asset_id: str, pinned_id: str, regions: Sequence[str]) -> dict[str, SecretStr]:
+def mint_session(
+    asset_id: str, pinned_id: str, regions: Sequence[str], now: Clock = time.time
+) -> dict[str, SecretStr]:
     """``{"aws_session": ...}`` for the pinned account; the long-term keys never leave here."""
+    http = make_http(AWS_HOSTS)
     longterm = AwsSession(
         read_secret(asset_id, "aws_access_key_id"), read_secret(asset_id, "aws_secret_access_key")
     )
-    role_arn = read_optional(asset_id, "aws_role_arn")
+    role_arn = _role_arn(asset_id)
     if role_arn:
-        root = _sts(longterm, "AssumeRole", _assume_params(asset_id, role_arn))
+        root = _sts(http, longterm, "AssumeRole", _assume_params(asset_id, role_arn), now)
     else:
-        root = _sts(longterm, "GetSessionToken", {"DurationSeconds": str(SESSION_SECONDS)})
-    session, expires_at = _temporary(root, regions)
-    account = _sts(session, "GetCallerIdentity", {}).findtext(".//Account")
+        params = {"DurationSeconds": str(SESSION_SECONDS)}
+        root = _sts(http, longterm, "GetSessionToken", params, now)
+    session, expires_at = _temporary(root, regions, now)
+    account = _sts(http, session, "GetCallerIdentity", {}, now).findtext(".//Account")
     if account != pinned_id:
         raise CloudIdentityMismatch
     payload = {

@@ -15,7 +15,16 @@ from audidash_core.cloud.errors import (
     CloudPermissionDenied,
     CloudTokenFailed,
 )
-from cloud_fixture import FakeServer, Reply, Seen, fixture_mode, tls_server  # noqa: F401
+from cloud_fixture import (  # noqa: F401
+    FakeServer,
+    Reply,
+    Seen,
+    fixture_mode,
+    tls_server,
+)
+from cloud_fixture import (
+    unreachable as _unreachable,
+)
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from pydantic import SecretStr
@@ -135,7 +144,7 @@ def test_a_signed_jwt_is_exchanged_and_the_project_verified(gcp: Gcp) -> None:
     assert claims["scope"] == SCOPE
     assert claims["aud"] == TOKEN_URI
     assert isinstance(claims["iat"], int)
-    assert abs(claims["iat"] - now) < 30
+    assert abs(claims["iat"] - (now - 30)) < 10
     assert claims["exp"] == claims["iat"] + 600
     assert gcp.gets[0].headers["authorization"] == f"Bearer {ACCESS_TOKEN}"
     token = json.loads(minted["gcp_token"].get_secret_value())
@@ -186,6 +195,19 @@ def test_a_refused_assertion_is_an_auth_failure_with_the_provider_code(gcp: Gcp)
     assert gcp.gets == []
 
 
+def test_a_jwt_signed_with_another_key_is_refused_by_the_provider(
+    fixture_mode: FakeServer, tmp_path: Path, rsa_key: rsa.RSAPrivateKey
+) -> None:
+    _store(_write_key(tmp_path, rsa_key))
+    fake = Gcp(fixture_mode, rsa.generate_private_key(public_exponent=65537, key_size=2048))
+
+    with pytest.raises(CloudAuthFailed) as raised:
+        _mint()
+
+    assert fake.assertions[0][2] is False
+    assert str(raised.value) == "cloud_auth_failed: invalid_grant"
+
+
 def test_an_unavailable_or_malformed_token_endpoint_is_a_token_failure(gcp: Gcp) -> None:
     for reply in [
         _json(503, {}),
@@ -199,7 +221,7 @@ def test_an_unavailable_or_malformed_token_endpoint_is_a_token_failure(gcp: Gcp)
 
 
 def test_a_network_failure_is_a_token_failure(gcp: Gcp, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AUDIDASH_FIXTURE_BASE_URL", "https://127.0.0.1:1")
+    _unreachable(monkeypatch)
 
     with pytest.raises(CloudTokenFailed):
         _mint()

@@ -1,3 +1,4 @@
+import base64
 import json
 import time
 import urllib.parse
@@ -10,9 +11,19 @@ from audidash_core.cloud.errors import (
     CloudAuthFailed,
     CloudCredentialsMissing,
     CloudIdentityMismatch,
+    CloudPermissionDenied,
     CloudTokenFailed,
 )
-from cloud_fixture import FakeServer, Reply, Seen, fixture_mode, tls_server  # noqa: F401
+from cloud_fixture import (  # noqa: F401
+    FakeServer,
+    Reply,
+    Seen,
+    fixture_mode,
+    tls_server,
+)
+from cloud_fixture import (
+    unreachable as _unreachable,
+)
 from pydantic import SecretStr
 
 ASSET = "asset-azure"
@@ -38,7 +49,9 @@ class Azure:
         self.forms: list[dict[str, str]] = []
         self.gets: list[Seen] = []
         self.token_reply: dict[str, Reply] = {}
-        self.subscription_reply: Reply = _json(200, {"subscriptionId": SUBSCRIPTION})
+        self.subscription_reply: Reply = _json(
+            200, {"subscriptionId": SUBSCRIPTION, "tenantId": TENANT}
+        )
         server.route(f"/{tenant}/oauth2/v2.0/token", self._token)
         server.route(f"/subscriptions/{SUBSCRIPTION}", self._subscription)
 
@@ -140,7 +153,6 @@ def test_no_graph_token_is_requested_when_the_subscription_is_wrong(azure: Azure
     "reply",
     [
         _json(404, {}),
-        _json(403, {}),
         _json(200, {"subscriptionId": "99999999-9999-9999-9999-999999999999"}),
         _json(200, {}),
         _json(200, {"subscriptionId": 5}),
@@ -157,7 +169,9 @@ def test_another_subscription_is_an_identity_mismatch(azure: Azure, reply: Reply
 
 
 def test_the_subscription_id_matches_case_insensitively(azure: Azure) -> None:
-    azure.subscription_reply = _json(200, {"subscriptionId": SUBSCRIPTION.upper()})
+    azure.subscription_reply = _json(
+        200, {"subscriptionId": SUBSCRIPTION.upper(), "tenantId": TENANT.upper()}
+    )
 
     assert "azure_arm_token" in _mint("azure_arm_token", pinned=SUBSCRIPTION.upper())
 
@@ -167,6 +181,10 @@ def test_a_rejected_arm_token_is_an_auth_failure_and_a_provider_error_a_token_fa
 ) -> None:
     azure.subscription_reply = _json(401, {})
     with pytest.raises(CloudAuthFailed):
+        _mint("azure_arm_token")
+
+    azure.subscription_reply = _json(403, {})
+    with pytest.raises(CloudPermissionDenied):
         _mint("azure_arm_token")
 
     azure.subscription_reply = _json(503, {})
@@ -214,7 +232,7 @@ def test_a_string_lifetime_is_accepted(azure: Azure) -> None:
 def test_a_network_failure_is_a_token_failure(
     azure: Azure, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AUDIDASH_FIXTURE_BASE_URL", "https://127.0.0.1:1")
+    _unreachable(monkeypatch)
 
     with pytest.raises(CloudTokenFailed):
         _mint("azure_arm_token")
@@ -223,6 +241,8 @@ def test_a_network_failure_is_a_token_failure(
 def test_a_domain_tenant_is_accepted(fixture_mode: FakeServer) -> None:
     _store("contoso.onmicrosoft.com")
     fake = Azure(fixture_mode, "contoso.onmicrosoft.com")
+    claims = base64.urlsafe_b64encode(json.dumps({"tid": TENANT}).encode()).rstrip(b"=").decode()
+    fake.token_reply[ARM_SCOPE] = _json(200, {"access_token": f"h.{claims}.s", "expires_in": 3599})
 
     assert "azure_arm_token" in _mint("azure_arm_token")
     assert len(fake.forms) == 1

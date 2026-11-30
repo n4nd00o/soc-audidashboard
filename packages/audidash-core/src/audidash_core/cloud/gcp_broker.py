@@ -7,21 +7,21 @@ Google's token endpoint; the token is verified against the pinned project before
 
 import base64
 import json
+import os
 import stat
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
-from audidash_sdk.http import GCP_HOSTS, HttpClient
+from audidash_sdk.http import HttpClient
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from pydantic import SecretStr
 
 from audidash_core.cloud._common import (
-    TOKEN_TIMEOUT_S,
-    TOKEN_TOTAL_TIMEOUT_S,
+    Clock,
     bearer,
+    make_http,
     post_token_form,
     read_secret,
     read_token,
@@ -41,6 +41,8 @@ PROJECT_URL = "https://cloudresourcemanager.googleapis.com/v3/projects/{id}"
 JWT_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 MAX_KEY_FILE_BYTES = 64 * 1024
 ASSERTION_LIFETIME_S = 600
+CLOCK_SKEW_S = 30  # the assertion is issued in the past so a slow local clock is tolerated
+GCP_BROKER_HOSTS: tuple[str, ...] = ("oauth2.googleapis.com", "cloudresourcemanager.googleapis.com")
 
 
 @dataclass(frozen=True)
@@ -56,17 +58,36 @@ def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
+def _read_key_file(path: str) -> bytes:
+    """At most 64 KiB of a regular file, opened without following a final symlink or blocking
+    on a FIFO; the type and size are checked on the descriptor, not on the path."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags |= getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        raise CloudCredentialsMissing from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_KEY_FILE_BYTES:
+            raise CloudCredentialsMissing
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            raw = handle.read(MAX_KEY_FILE_BYTES + 1)
+    except OSError:
+        raise CloudCredentialsMissing from None
+    finally:
+        os.close(fd)
+    if len(raw) > MAX_KEY_FILE_BYTES:
+        raise CloudCredentialsMissing
+    return raw
+
+
 def _load_json(path: str) -> dict[str, object]:
     try:
-        file = Path(path)
-        if not stat.S_ISREG(file.stat().st_mode):
-            raise CloudCredentialsMissing
-        with file.open("rb") as handle:
-            raw = handle.read(MAX_KEY_FILE_BYTES + 1)
-        parsed = json.loads(raw)
-    except (OSError, ValueError):
+        parsed = json.loads(_read_key_file(path))
+    except (ValueError, RecursionError):
         raise CloudCredentialsMissing from None
-    if len(raw) > MAX_KEY_FILE_BYTES or not isinstance(parsed, dict):
+    if not isinstance(parsed, dict):
         raise CloudCredentialsMissing
     return parsed
 
@@ -97,19 +118,23 @@ def load_key(path: str) -> ServiceAccountKey:
 def sign_assertion(key: ServiceAccountKey, now: int) -> str:
     """The RS256 JWT bearer assertion for Google's token endpoint."""
     header = {"alg": "RS256", "typ": "JWT", "kid": key.private_key_id}
+    issued = now - CLOCK_SKEW_S
     claims = {
         "iss": key.client_email,
         "scope": SCOPE,
         "aud": TOKEN_URI,
-        "iat": now,
-        "exp": now + ASSERTION_LIFETIME_S,
+        "iat": issued,
+        "exp": issued + ASSERTION_LIFETIME_S,
     }
     signing_input = ".".join(
         _b64(json.dumps(part, separators=(",", ":")).encode("utf-8")) for part in (header, claims)
     )
-    signature = key.private_key.sign(
-        signing_input.encode("ascii"), padding.PKCS1v15(), hashes.SHA256()
-    )
+    try:
+        signature = key.private_key.sign(
+            signing_input.encode("ascii"), padding.PKCS1v15(), hashes.SHA256()
+        )
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        raise CloudAuthFailed from None
     return f"{signing_input}.{_b64(signature)}"
 
 
@@ -130,13 +155,13 @@ def _verify_project(http: HttpClient, access_token: str, pinned_id: str) -> None
     raise CloudTokenFailed
 
 
-def mint_token(asset_id: str, pinned_id: str) -> dict[str, SecretStr]:
+def mint_token(asset_id: str, pinned_id: str, now: Clock = time.time) -> dict[str, SecretStr]:
     """``{"gcp_token": ...}`` for the pinned project; the private key never leaves here."""
+    http = make_http(GCP_BROKER_HOSTS)
     key = load_key(read_secret(asset_id, "gcp_service_account_key"))
-    http = HttpClient(GCP_HOSTS, timeout=TOKEN_TIMEOUT_S, total_timeout=TOKEN_TOTAL_TIMEOUT_S)
-    assertion = sign_assertion(key, int(time.time()))
+    assertion = sign_assertion(key, int(now()))
     answer = post_token_form(http, TOKEN_URI, {"grant_type": JWT_GRANT, "assertion": assertion})
-    access_token, expires_at = read_token(answer)
+    access_token, expires_at = read_token(answer, now)
     _verify_project(http, access_token, pinned_id)
     document = {
         "access_token": access_token,

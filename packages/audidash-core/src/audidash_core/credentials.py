@@ -23,8 +23,6 @@ import keyring.errors
 from keyring.backends import fail, null
 from pydantic import SecretStr
 
-from audidash_core.manifest import BROKER_SECRET_NAMES as BROKER_SECRET_NAMES
-from audidash_core.manifest import EPHEMERAL_CREDENTIAL_NAMES as EPHEMERAL_CREDENTIAL_NAMES
 from audidash_core.runner_common import MIN_SECRET_CHARS as MIN_SECRET_CHARS
 
 _ASSET_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -32,6 +30,8 @@ _SECRET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _INDEX_ENTRY = "__index__"
 # Identifiers, not secrets: they may be short and may appear in messages.
 NON_SECRET_NAMES = frozenset({"aws_role_arn", "azure_tenant_id", "azure_client_id"})
+# Secrets whose provider accepts fewer characters than MIN_SECRET_CHARS (never in a payload).
+MIN_CHARS_BY_NAME = {"aws_external_id": 2}
 _LOCK = threading.RLock()
 
 
@@ -111,8 +111,9 @@ def set_credential(asset_id: str, name: str, value: SecretStr) -> None:
     """Store (or replace) secret ``name`` of ``asset_id``."""
     service, entry = service_name(asset_id), _check_name(name)
     secret = value.get_secret_value()
-    if entry not in NON_SECRET_NAMES and len(secret) < MIN_SECRET_CHARS:
-        raise SecretTooShort(f"credential value too short (minimum {MIN_SECRET_CHARS} characters)")
+    minimum = 0 if entry in NON_SECRET_NAMES else MIN_CHARS_BY_NAME.get(entry, MIN_SECRET_CHARS)
+    if len(secret) < minimum:
+        raise SecretTooShort(f"credential value too short (minimum {minimum} characters)")
 
     def action() -> None:
         names = _read_index(service)  # fails first on a corrupt index: nothing is written

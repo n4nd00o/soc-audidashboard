@@ -53,3 +53,7 @@ class CloudCredentialsMissing(BrokerError):
     """A stored credential the provider needs is absent or unusable."""
 
     reason = "cloud_credentials_missing"
+
+
+class UnsupportedCredential(ValueError):
+    """``broker`` was asked for a credential its provider does not mint (a caller bug)."""

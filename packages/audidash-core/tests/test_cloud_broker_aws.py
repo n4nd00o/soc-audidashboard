@@ -12,7 +12,16 @@ from audidash_core.cloud.errors import (
     CloudIdentityMismatch,
     CloudTokenFailed,
 )
-from cloud_fixture import FakeServer, Reply, Seen, fixture_mode, tls_server  # noqa: F401
+from cloud_fixture import (  # noqa: F401
+    FakeServer,
+    Reply,
+    Seen,
+    fixture_mode,
+    tls_server,
+)
+from cloud_fixture import (
+    unreachable as _unreachable,
+)
 from pydantic import SecretStr
 
 ASSET = "asset-aws"
@@ -209,8 +218,7 @@ def test_a_bad_expiration_is_a_token_failure(fixture_mode: FakeServer, stored: N
 def test_a_network_failure_is_a_token_failure(
     fixture_mode: FakeServer, stored: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AUDIDASH_FIXTURE_BASE_URL", "https://127.0.0.1:1")
-    monkeypatch.setattr("audidash_sdk.aws.MAX_ATTEMPTS", 1)
+    _unreachable(monkeypatch)
 
     with pytest.raises(CloudTokenFailed):
         _mint()
@@ -251,3 +259,26 @@ def test_no_secret_reaches_any_exception_text_or_repr(
             _mint()
         text = f"{raised.value!s} {raised.value!r} {raised.value.args!r}"
         assert not any(secret in text for secret in secrets)
+
+
+def test_every_request_is_signed_for_the_sts_scope_with_the_expected_headers(
+    fixture_mode: FakeServer, stored: None
+) -> None:
+    calls = _sts(fixture_mode)
+
+    _mint()
+
+    pattern = re.compile(
+        r"AWS4-HMAC-SHA256 Credential=(?P<key>\w+)/(?P<day>[0-9]{8})/us-east-1/sts/aws4_request, "
+        r"SignedHeaders=(?P<signed>[a-z0-9;-]+), Signature=[0-9a-f]{64}"
+    )
+    for position, (_action, _form, seen) in enumerate(calls):
+        match = pattern.fullmatch(seen.headers["authorization"])
+        assert match is not None
+        signed = match["signed"].split(";")
+        assert signed == sorted(signed)
+        assert {"host", "x-amz-date"} <= set(signed)
+        assert ("x-amz-security-token" in signed) is (position > 0)
+        stamp = seen.headers["x-amz-date"]
+        assert re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", stamp)
+        assert stamp.startswith(match["day"])
