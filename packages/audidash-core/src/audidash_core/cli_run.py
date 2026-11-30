@@ -200,5 +200,5 @@ def cmd_run(args: argparse.Namespace) -> int:
         parameters=params,
         credentials={},
     )
-    approved = cli_cloud_run.approved_credentials(entry, target_type) if is_cloud else frozenset()
+    approved = cli_cloud_run.approved_credentials(entry, plan) if is_cloud and plan else frozenset()
     return _finish(_execute(entry, run_input, plan, args, approved), plan, args)

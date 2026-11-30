@@ -237,7 +237,7 @@ def test_a_cloud_plugin_needs_an_asset(
 
     code, _, err = run_cli(argv, capsys)
 
-    assert code == 2 and "--asset" in err and broker.calls == []
+    assert code == 2 and "--asset" in err and "nuvem" in err and broker.calls == []
 
 
 def test_a_cloud_run_without_a_saved_target_is_blocked_with_the_reason(
@@ -261,3 +261,66 @@ def test_a_cloud_run_on_an_asset_of_another_provider_is_refused(
     code, _, err = run_cli(argv, capsys)
 
     assert code == 2 and "target types" in err and broker.calls == []
+
+
+def test_a_community_plugin_without_declared_tokens_asks_nothing(
+    cfg: Path,
+    tmp_path: Path,
+    broker: FakeBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pin(cfg, AWS_ID)
+    _skip_review(monkeypatch)
+    monkeypatch.setattr("builtins.input", no_prompt)
+
+    code, out, err = run_cli(_plugins(tmp_path, credentials=[]), capsys)
+
+    assert code == 0, err
+    assert "Permitir?" not in err and "Status: ok" in out
+
+
+def test_a_target_type_that_differs_from_the_asset_is_a_usage_error(
+    cfg: Path, tmp_path: Path, broker: FakeBroker, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = [*_plugins(tmp_path, official=True), "--target-type", "gcp"]
+
+    code, _, err = run_cli(argv, capsys)
+
+    assert code == 2 and "--target-type" in err and broker.calls == []
+
+
+@pytest.mark.parametrize("asset", ["prod-az", "prod-gcp", "srv-01"])
+def test_an_asset_of_a_type_the_plugin_does_not_list_is_a_usage_error(
+    cfg: Path, tmp_path: Path, broker: FakeBroker, capsys: pytest.CaptureFixture[str], asset: str
+) -> None:
+    argv = _plugins(tmp_path, official=True)
+    argv[argv.index("prod-aws")] = asset
+
+    code, _, err = run_cli(argv, capsys)
+
+    assert code == 2 and "supports target types: aws" in err and broker.calls == []
+
+
+@pytest.mark.parametrize(
+    ("saved", "label"),
+    [(None, "alvo de nuvem"), ("changed", "identificador da conta")],
+)
+def test_a_run_that_cannot_start_asks_for_no_consent(
+    cfg: Path,
+    tmp_path: Path,
+    broker: FakeBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    saved: str | None,
+    label: str,
+) -> None:
+    if saved:
+        pin(cfg, AWS_ID, pinned_id=OTHER_ACCOUNT)  # the asset address is ACCOUNT
+    _skip_review(monkeypatch)
+    monkeypatch.setattr("builtins.input", no_prompt)
+
+    code, out, err = run_cli(_plugins(tmp_path), capsys)
+
+    assert code == 1 and broker.calls == []
+    assert "Status: blocked" in out and label in out and "Permitir?" not in err

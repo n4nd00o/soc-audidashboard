@@ -26,7 +26,11 @@ from audidash_core.manifest import BROKER_SECRET_NAMES, TRANSPORT_SECRET_NAMES
 
 # Not secrets: a visible prompt (everything else in BROKER_SECRET_NAMES is hidden).
 VISIBLE_NAMES = frozenset({"aws_role_arn", "azure_tenant_id", "azure_client_id"})
-KEY_FILE_NAME = "gcp_service_account_key"
+KEY_FILE_PROMPTS = {
+    "ssh_key": "Caminho do arquivo da chave privada SSH: ",
+    "gcp_service_account_key": "Caminho do arquivo JSON da chave da conta de serviço GCP: ",
+}
+KEY_FILE_NAMES = frozenset(KEY_FILE_PROMPTS)
 CLOUD_TYPES = frozenset({"aws", "azure", "gcp"})
 
 
@@ -62,15 +66,12 @@ def _check_name(asset: AssetInfo | None, name: str) -> None:
 
 
 def _read_value(name: str) -> SecretStr:
-    if name == KEY_FILE_NAME:
-        prompt = "Caminho do arquivo JSON da chave da conta de serviço GCP: "
-        return SecretStr(cli_server._prompt(lambda: input(prompt)).strip())
-    if name == "ssh_key":  # a file path, not a secret: visible prompt
-        path = cli_server._prompt(lambda: input("Caminho do arquivo da chave privada SSH: "))
-        return SecretStr(path.strip())
+    if name in KEY_FILE_PROMPTS:  # a file path, not a secret: visible prompt
+        label = KEY_FILE_PROMPTS[name]
+        return SecretStr(cli_server.prompt(lambda: input(label)).strip())
     if name in VISIBLE_NAMES:
-        return SecretStr(cli_server._prompt(lambda: input(f"Valor de {name}: ")).strip())
-    return SecretStr(cli_server._read_secret(f"Valor de {name}"))
+        return SecretStr(cli_server.prompt(lambda: input(f"Valor de {name}: ")).strip())
+    return SecretStr(cli_server.read_secret(f"Valor de {name}"))
 
 
 @guarded
@@ -92,7 +93,9 @@ def cmd_creds_set(args: argparse.Namespace) -> int:
 
 @guarded
 def cmd_creds_rm(args: argparse.Namespace) -> int:
-    target = asset_id(args.asset)
+    asset = _lookup(args.asset)
+    _check_name(asset, args.name)
+    target = asset.id if asset is not None else args.asset
     delete = (
         cloud.delete_cloud_credential
         if args.name in BROKER_SECRET_NAMES

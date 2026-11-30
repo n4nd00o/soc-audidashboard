@@ -31,7 +31,10 @@ def _regions(raw: str | None) -> list[str] | None:
 def _confirm_repin(previous: CloudSettings, proposed: tuple[str, str], name: str) -> bool:
     """Show ``old → new`` and ask; only an interactive yes counts."""
     provider, pinned = proposed
-    say(f"ATENÇÃO: o id fixado de {name} vai mudar: {previous.pinned_id} {ARROW} {pinned}")
+    say(
+        f"ATENÇÃO: o id fixado de {name} vai mudar: {previous.pinned_id} {ARROW} {pinned}",
+        stderr=True,
+    )
     if previous.provider != provider:
         say(f"  Provedor: {previous.provider} {ARROW} {provider}", stderr=True)
     say(
@@ -55,7 +58,9 @@ def cmd_cloud_set(args: argparse.Namespace) -> int:
     ):
         say("Nada foi alterado.", stderr=True)
         return 1
-    change = cloud.set_cloud_target(directory(), asset, regions=_regions(args.regions))
+    change = cloud.set_cloud_target(
+        directory(), asset, regions=_regions(args.regions), expected_previous=previous
+    )
     current = change.current
     say(f"Alvo de nuvem salvo para {asset.name}: {current.provider}, id fixado {current.pinned_id}")
     if current.regions:

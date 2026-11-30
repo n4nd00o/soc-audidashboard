@@ -138,3 +138,15 @@ def test_creds_list_and_rm_work_for_cloud_names(
     assert run_cli(["creds", "rm", "prod-aws", "aws_access_key_id"], capsys)[0] == 0
     assert run_cli(["creds", "rm", "prod-aws", "aws_access_key_id"], capsys)[0] == 1
     assert credentials.list_credentials(AWS_ID) == []
+
+
+@pytest.mark.parametrize(
+    ("asset", "name"),
+    [("prod-aws", "azure_client_secret"), ("prod-aws", "ssh_password"), ("srv-01", "aws_role_arn")],
+)
+def test_creds_rm_validates_the_name_against_the_asset_type(
+    cfg: Path, capsys: pytest.CaptureFixture[str], asset: str, name: str
+) -> None:
+    code, _, err = run_cli(["creds", "rm", asset, name], capsys)
+
+    assert code == 2 and err.strip()

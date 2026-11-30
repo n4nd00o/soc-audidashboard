@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from audidash_core.client import cloud
 from audidash_core.cloud.targets import get_settings
 from cli_cloud_support import (  # noqa: F401 - fixtures and helpers
     ACCOUNT,
@@ -196,3 +197,52 @@ def test_cloud_show_with_a_damaged_file_is_a_one_line_error(
     code, _, err = run_cli(["cloud", "show", "prod-aws"], capsys)
 
     assert code == 1 and err.strip()
+
+
+def test_a_concurrent_repin_during_the_confirmation_changes_nothing(
+    cfg: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pin(cfg, AWS_ID, pinned_id=OTHER_ACCOUNT)
+    third = "111111111111"
+
+    def confirm_then_race(*_args: object) -> bool:
+        pin(cfg, AWS_ID, pinned_id=third)  # another process re-pins while the user decides
+        return True
+
+    monkeypatch.setattr("audidash_core.cli_cloud._confirm_repin", confirm_then_race)
+
+    code, _, err = run_cli(["cloud", "set", "prod-aws"], capsys)
+
+    settings = get_settings(cfg, AWS_ID)
+    assert code == 1 and "mudou desde a leitura" in err
+    assert settings is not None and settings.pinned_id == third
+
+
+def test_a_concurrent_first_save_is_not_overwritten(
+    cfg: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = cloud.get_cloud_target
+
+    def read_then_race(directory: Path, asset_id: str) -> object:
+        seen = real(directory, asset_id)
+        pin(cfg, AWS_ID, pinned_id=OTHER_ACCOUNT)  # saved by someone else after our read
+        return seen
+
+    monkeypatch.setattr(cloud, "get_cloud_target", read_then_race)
+
+    code, _, err = run_cli(["cloud", "set", "prod-aws"], capsys)
+
+    settings = get_settings(cfg, AWS_ID)
+    assert code == 1 and "mudou desde a leitura" in err
+    assert settings is not None and settings.pinned_id == OTHER_ACCOUNT
+
+
+def test_the_repin_warning_goes_to_stderr(
+    cfg: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pin(cfg, AWS_ID, pinned_id=OTHER_ACCOUNT)
+    monkeypatch.setattr("builtins.input", answers("n"))
+
+    _, out, err = run_cli(["cloud", "set", "prod-aws"], capsys)
+
+    assert "ATENÇÃO" in err and "ATENÇÃO" not in out

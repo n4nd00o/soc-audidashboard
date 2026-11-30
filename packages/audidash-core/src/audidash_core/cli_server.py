@@ -62,7 +62,7 @@ def _https_url(raw: str, option: str) -> str:
         raise ServerCliError(str(exc), usage=True) from None
 
 
-def _prompt(read: Callable[[], str]) -> str:
+def prompt(read: Callable[[], str]) -> str:
     """Run one interactive prompt; Ctrl-C / closed stdin become a clean one-line error."""
     try:
         return read()
@@ -70,8 +70,8 @@ def _prompt(read: Callable[[], str]) -> str:
         raise ServerCliError("input cancelled or closed; nothing was changed") from None
 
 
-def _read_secret(label: str) -> str:
-    """Hidden prompt for a secret. Deliberately separate from `_prompt`/`_say`: the value is
+def read_secret(label: str) -> str:
+    """Hidden prompt for a secret. Deliberately separate from `prompt`/`_say`: the value is
     returned to the caller only and never passes through any code path that prints."""
     try:
         return getpass.getpass(f"{label}: ")
@@ -104,7 +104,7 @@ def _confirm_insecure_ca(fingerprint: str) -> None:
         stderr=True,
     )
     _say(f"CA certificate SHA-256 fingerprint: {fingerprint}", stderr=True)
-    answer = _prompt(lambda: input("Trust this CA and send the enrolment token? [y/N] "))
+    answer = prompt(lambda: input("Trust this CA and send the enrolment token? [y/N] "))
     if answer.strip().lower() not in ("y", "yes"):
         raise ServerCliError("enrolment aborted: the CA fingerprint was not confirmed")
 
@@ -139,7 +139,7 @@ def cmd_enroll(args: argparse.Namespace) -> int:
 
     # 2. Only now ask for / send the token, always over TLS verified against that CA: checked
     #    against --ca-fingerprint, or confirmed by the user (explicit insecure opt-in, TOFU).
-    token = (args.token or _read_secret("Enrolment token")).strip()
+    token = (args.token or read_secret("Enrolment token")).strip()
     if not token:
         raise ServerCliError("an enrolment token is required", usage=True)
     try:
@@ -174,11 +174,11 @@ def cmd_login(args: argparse.Namespace) -> int:
     _load(directory)
     if args.password_stdin and not args.username:
         raise ServerCliError("--password-stdin needs --username", usage=True)
-    username = (args.username or _prompt(lambda: input("Username: "))).strip()
+    username = (args.username or prompt(lambda: input("Username: "))).strip()
     if not username:
         raise ServerCliError("username is required", usage=True)
-    password = _stdin_line("password") if args.password_stdin else _read_secret("Password")
-    totp = (args.totp_code or _prompt(lambda: input("TOTP code: "))).strip()
+    password = _stdin_line("password") if args.password_stdin else read_secret("Password")
+    totp = (args.totp_code or prompt(lambda: input("TOTP code: "))).strip()
     try:
         grant = service.login(
             username, password, totp, directory=directory, transport=make_transport(directory)
@@ -259,7 +259,7 @@ def prepare_upload(args: argparse.Namespace, *, remote: bool = False) -> UploadP
     decides whether the result is sent afterwards.
     """
     if remote and not args.asset:
-        raise ServerCliError("a remote plugin needs --asset NAME", usage=True)
+        raise ServerCliError("plugins remotos e de nuvem precisam de --asset NOME", usage=True)
     if not args.upload and not remote:
         if args.asset:
             raise ServerCliError("--asset needs --upload", usage=True)

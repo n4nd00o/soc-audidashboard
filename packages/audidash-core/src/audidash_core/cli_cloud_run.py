@@ -68,9 +68,15 @@ def consented_credentials(entry: CatalogEntry, kind: TargetType) -> frozenset[st
     return frozenset(name for name in declared if ask_yes(_prompt_for(entry, name, kind)))
 
 
-def approved_credentials(entry: CatalogEntry, kind: TargetType) -> frozenset[str]:
-    """What ``run_cloud_for_asset`` may mint: the façade's own policy over the consent."""
-    consented = consented_credentials(entry, kind)
+def approved_credentials(entry: CatalogEntry, plan: UploadPlan) -> frozenset[str]:
+    """What ``run_cloud_for_asset`` may mint: the façade's own policy over the consent.
+
+    A run that is going to be blocked anyway (no saved target, changed address, wrong asset)
+    asks for nothing: the façade then reports the reason.
+    """
+    if cloud.preflight_cloud(plan.asset, entry.manifest, plan.directory) is not None:
+        return frozenset()
+    consented = consented_credentials(entry, plan.asset.asset_type)
     return cloud.approved_for(entry.trust, entry.manifest.credentials, consented)
 
 
