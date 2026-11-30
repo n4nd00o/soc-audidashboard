@@ -18,7 +18,7 @@ ASSET = "asset-1"
 
 
 def test_the_name_sets_are_exactly_the_documented_ones() -> None:
-    assert BROKER_SECRET_NAMES == {
+    assert {
         "aws_access_key_id",
         "aws_secret_access_key",
         "aws_role_arn",
@@ -27,13 +27,13 @@ def test_the_name_sets_are_exactly_the_documented_ones() -> None:
         "azure_client_id",
         "azure_client_secret",
         "gcp_service_account_key",
-    }
-    assert EPHEMERAL_CREDENTIAL_NAMES == {
+    } == BROKER_SECRET_NAMES
+    assert {
         "aws_session",
         "azure_arm_token",
         "azure_graph_token",
         "gcp_token",
-    }
+    } == EPHEMERAL_CREDENTIAL_NAMES
     assert BROKER_SECRET_NAMES.isdisjoint(EPHEMERAL_CREDENTIAL_NAMES)
     assert credentials.BROKER_SECRET_NAMES is BROKER_SECRET_NAMES
 
