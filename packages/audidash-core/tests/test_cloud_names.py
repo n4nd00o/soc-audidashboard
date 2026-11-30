@@ -62,7 +62,7 @@ def test_a_broker_secret_never_reaches_a_plugin_payload(tmp_path: Path) -> None:
     }
     result = run_local(
         plugin,
-        RunInput(target="p", target_type="local", credentials=creds),  # type: ignore[arg-type]
+        RunInput(target="p", target_type="local", credentials=creds),
     )
     assert result.status is RunStatus.ok, result
     assert result.warnings == ["names:gcp_token"]

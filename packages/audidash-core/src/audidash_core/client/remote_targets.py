@@ -115,11 +115,11 @@ def get_settings(directory: Path, asset_id: str) -> RemoteSettings | None:
 
 
 @contextlib.contextmanager
-def _locked(directory: Path) -> Iterator[None]:
+def locked(directory: Path, lock_file: str = LOCK_FILE) -> Iterator[None]:
     """Serialise read-modify-write cycles: thread lock plus an OS lock on a lock file."""
     with _LOCK:
         ensure_private_dir(directory)
-        with open(directory / LOCK_FILE, "a+b") as handle:  # noqa: PTH123
+        with open(directory / lock_file, "a+b") as handle:  # noqa: PTH123
             _lock_file(handle.fileno())
             try:
                 yield
@@ -161,14 +161,14 @@ def _save(directory: Path, settings: dict[str, RemoteSettings]) -> None:
 def save_settings(directory: Path, asset_id: str, settings: RemoteSettings) -> None:
     if not credentials.is_valid_asset_id(asset_id):
         raise ClientError("invalid asset id")
-    with _locked(directory):
+    with locked(directory):
         current = load_settings(directory)
         _save(directory, {**current, asset_id: settings})
 
 
 def remove_settings(directory: Path, asset_id: str) -> bool:
     """Forget an asset's settings; False when it had none."""
-    with _locked(directory):
+    with locked(directory):
         current = load_settings(directory)
         if asset_id not in current:
             return False
