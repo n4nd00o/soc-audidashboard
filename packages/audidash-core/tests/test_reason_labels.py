@@ -18,11 +18,29 @@ REMOTE_REASONS = [
     "remote_not_configured",
 ]
 
+CLOUD_REASONS = [
+    "cloud_not_configured",
+    "cloud_address_changed",
+    "cloud_identity_mismatch",
+    "cloud_auth_failed",
+    "cloud_token_failed",
+    "cloud_permission_denied",
+    "cloud_provider_mismatch",
+    "cloud_credentials_missing",
+]
+
 
 @pytest.mark.parametrize("reason", REMOTE_REASONS)
 def test_every_remote_reason_has_a_portuguese_label(reason: str) -> None:
     assert reason in REASON_LABELS
     assert REASON_LABELS[reason] != reason
+
+
+@pytest.mark.parametrize("reason", CLOUD_REASONS)
+def test_every_cloud_reason_has_a_portuguese_label(reason: str) -> None:
+    assert reason in REASON_LABELS
+    assert REASON_LABELS[reason] != reason
+    assert "_" not in REASON_LABELS[reason]
 
 
 def test_unknown_reason_is_returned_with_control_characters_escaped() -> None:

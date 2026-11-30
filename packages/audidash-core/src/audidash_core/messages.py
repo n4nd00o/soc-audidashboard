@@ -24,6 +24,20 @@ REASON_LABELS: dict[str, str] = {
     "script_invalid_encoding": "script do plugin não está em UTF-8",
     "winrm_insecure_refused": "WinRM recusado: só HTTPS, certificado válido, Negotiate/Kerberos",
     "credentials_missing": "credencial do ativo não cadastrada no chaveiro do sistema",
+    "cloud_not_configured": "alvo de nuvem do ativo não configurado — configure o alvo de nuvem",
+    "cloud_address_changed": (
+        "o identificador da conta mudou no servidor; confira e salve o alvo de nuvem de novo"
+    ),
+    "cloud_identity_mismatch": (
+        "as credenciais pertencem a outra conta, assinatura ou projeto — nada foi executado"
+    ),
+    "cloud_auth_failed": "o provedor de nuvem recusou as credenciais cadastradas",
+    "cloud_token_failed": "não foi possível obter um token temporário do provedor de nuvem",
+    "cloud_permission_denied": "as credenciais não têm permissão para verificar a conta de nuvem",
+    "cloud_provider_mismatch": "o plugin ou o alvo não corresponde ao provedor de nuvem do ativo",
+    "cloud_credentials_missing": (
+        "credenciais de nuvem ausentes ou inválidas no chaveiro — cadastre-as de novo"
+    ),
 }
 
 
