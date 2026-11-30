@@ -1,7 +1,7 @@
-"""CLI for remote execution: the ``remote``, ``creds`` and ``hostkeys`` commands.
+"""CLI for remote execution: the ``remote`` and ``hostkeys`` commands.
 
-Secrets are read only through a hidden prompt (never argv or the environment); the prompts of
-``run`` itself live in ``cli_remote_run``.
+The ``creds`` commands live in ``cli_creds`` and the prompts of ``run`` itself in
+``cli_remote_run``.
 """
 
 import argparse
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 
 from audidash_core import cli_server
 from audidash_core.cli_format import table
@@ -28,14 +28,13 @@ from audidash_core.client.remote_targets import (
     save_settings,
     to_target,
 )
-from audidash_core.manifest import TRANSPORT_SECRET_NAMES
 from audidash_core.remote.hostkeys import DEFAULT_SSH_PORT
 
 MAX_PEM_BYTES = 256 * 1024
 Command = Callable[[argparse.Namespace], int]
 
 
-def _guarded(command: Command) -> Command:
+def guarded(command: Command) -> Command:
     """Turn the failures of the remote service into the CLI's one-line errors."""
 
     @wraps(command)
@@ -64,7 +63,7 @@ def find_asset(ref: str) -> AssetInfo:
         raise ServerCliError(str(exc), usage=bool(getattr(exc, "invalid_input", False))) from None
 
 
-def _offline_id(ref: str, failure: ServerCliError) -> str:
+def offline_id(ref: str, failure: ServerCliError) -> str:
     """``ref`` itself when it is a UUID (the server cannot be asked); else the failure."""
     try:
         uuid.UUID(ref)
@@ -78,7 +77,7 @@ def asset_id(ref: str) -> str:
     try:
         return find_asset(ref).id
     except ServerCliError as exc:
-        return _offline_id(ref, exc)
+        return offline_id(ref, exc)
 
 
 # ---------------------------------------------------------------- remote
@@ -121,7 +120,7 @@ def _endpoint(settings: RemoteSettings, address: str | None) -> str:
     return f"{target.host}:{target.port}"
 
 
-@_guarded
+@guarded
 def cmd_remote_set(args: argparse.Namespace) -> int:
     asset = find_asset(args.asset)
     connection = args.connection or default_connection(asset.asset_type)
@@ -138,9 +137,9 @@ def cmd_remote_set(args: argparse.Namespace) -> int:
     return 0
 
 
-@_guarded
+@guarded
 def cmd_remote_show(args: argparse.Namespace) -> int:
-    ref = _resolved(args.asset)
+    ref = resolve_ref(args.asset)
     settings = get_settings(directory(), ref.id)
     if settings is None:
         say(f"Conexão remota não configurada para {args.asset}", stderr=True)
@@ -157,7 +156,7 @@ def cmd_remote_show(args: argparse.Namespace) -> int:
     return 0
 
 
-@_guarded
+@guarded
 def cmd_remote_rm(args: argparse.Namespace) -> int:
     if remove_settings(directory(), asset_id(args.asset)):
         say(f"Conexão remota removida de {args.asset}")
@@ -167,55 +166,23 @@ def cmd_remote_rm(args: argparse.Namespace) -> int:
 
 
 @dataclass(frozen=True)
-class _Resolved:
+class Resolved:
     id: str
     address: str | None
 
 
-def _resolved(ref: str) -> _Resolved:
+def resolve_ref(ref: str) -> Resolved:
     try:
         asset = find_asset(ref)
     except ServerCliError as exc:
-        return _Resolved(_offline_id(ref, exc), None)
-    return _Resolved(asset.id, asset.address)
-
-
-# ---------------------------------------------------------------- creds
-
-
-@_guarded
-def cmd_creds_set(args: argparse.Namespace) -> int:
-    target = asset_id(args.asset)
-    if args.name == "ssh_key":  # a file path, not a secret: visible prompt
-        path = cli_server._prompt(lambda: input("Caminho do arquivo da chave privada SSH: "))
-        value = SecretStr(path.strip())
-    else:
-        value = SecretStr(cli_server._read_secret(f"Valor de {args.name}"))
-    remote.set_credential(target, args.name, value)
-    say(f"Credencial {args.name} salva no chaveiro para {args.asset}")
-    return 0
-
-
-@_guarded
-def cmd_creds_rm(args: argparse.Namespace) -> int:
-    if remote.delete_credential(asset_id(args.asset), args.name):
-        say(f"Credencial {args.name} removida de {args.asset}")
-        return 0
-    say(f"{args.asset} não tem a credencial {args.name}", stderr=True)
-    return 1
-
-
-@_guarded
-def cmd_creds_list(args: argparse.Namespace) -> int:
-    names = remote.list_credential_names(asset_id(args.asset))
-    say("\n".join(names) if names else "(nenhuma credencial cadastrada)")
-    return 0
+        return Resolved(offline_id(ref, exc), None)
+    return Resolved(asset.id, asset.address)
 
 
 # ---------------------------------------------------------------- hostkeys
 
 
-@_guarded
+@guarded
 def cmd_hostkeys_list(args: argparse.Namespace) -> int:
     views = remote.list_host_keys(store())
     if not views:
@@ -226,7 +193,7 @@ def cmd_hostkeys_list(args: argparse.Namespace) -> int:
     return 0
 
 
-@_guarded
+@guarded
 def cmd_hostkeys_forget(args: argparse.Namespace) -> int:
     if remote.forget_host_key(args.host, args.port, store=store()):
         say(f"Chave(s) de {args.host}:{args.port} removida(s)")
@@ -235,7 +202,7 @@ def cmd_hostkeys_forget(args: argparse.Namespace) -> int:
     return 1
 
 
-@_guarded
+@guarded
 def cmd_hostkeys_reset(args: argparse.Namespace) -> int:
     if not ask_yes("Remover TODAS as chaves de host confiáveis? [s/N] "):
         say("Nada foi alterado.", stderr=True)
@@ -275,28 +242,6 @@ def _register_remote(sub: "argparse._SubParsersAction[argparse.ArgumentParser]")
         parser.set_defaults(func=func)
 
 
-def _register_creds(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
-    creds = sub.add_parser(
-        "creds",
-        help="credenciais de login do ativo no chaveiro do sistema",
-        description="O valor é lido com prompt oculto (ou o CAMINHO da chave, para ssh_key): "
-        "nunca por argumento nem variável de ambiente.",
-    )
-    csub = creds.add_subparsers(dest="creds_command", required=True)
-    names = sorted(TRANSPORT_SECRET_NAMES)
-    for name, func, text in (
-        ("set", cmd_creds_set, "grava uma credencial (valor pedido de forma oculta)"),
-        ("rm", cmd_creds_rm, "apaga uma credencial"),
-    ):
-        parser = csub.add_parser(name, help=text)
-        _asset_arg(parser)
-        parser.add_argument("name", choices=names)
-        parser.set_defaults(func=func)
-    p_list = csub.add_parser("list", help="lista só os nomes das credenciais")
-    _asset_arg(p_list)
-    p_list.set_defaults(func=cmd_creds_list)
-
-
 def _register_hostkeys(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     hostkeys = sub.add_parser("hostkeys", help="chaves de host SSH confiáveis")
     hsub = hostkeys.add_subparsers(dest="hostkeys_command", required=True)
@@ -311,5 +256,4 @@ def _register_hostkeys(sub: "argparse._SubParsersAction[argparse.ArgumentParser]
 
 def register(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     _register_remote(sub)
-    _register_creds(sub)
     _register_hostkeys(sub)

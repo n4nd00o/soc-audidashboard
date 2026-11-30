@@ -3,7 +3,7 @@
 import argparse
 from collections.abc import Callable, Mapping
 
-from audidash_core import cli_remote, cli_server
+from audidash_core import cli_cloud, cli_creds, cli_remote, cli_server
 from audidash_core.cli_common import DEFAULT_PLUGINS_DIR
 from audidash_core.manifest import TargetType
 from audidash_core.scoring import Criticality
@@ -61,7 +61,7 @@ def _add_run(
     run = sub.add_parser(
         "run",
         parents=[common],
-        help="run a plugin: local with --target, or remote on a server asset with --asset",
+        help="run a plugin: local with --target, remote or cloud on a server asset with --asset",
     )
     run.add_argument("id")
     run.add_argument("--target", help="required for local plugins; remote ones use --asset")
@@ -77,7 +77,8 @@ def _add_run(
         "--yes",
         action="store_true",
         help="consent without prompting: community-plugin review and running as root (sudo -n) "
-        "on a remote target; it never trusts an unknown SSH host key",
+        "on a remote target; it never trusts an unknown SSH host key nor hands a cloud token "
+        "to a community plugin",
     )
     cli_server.add_upload_args(run)
     run.set_defaults(func=handler)
@@ -94,6 +95,8 @@ def build_parser(handlers: Mapping[str, Handler]) -> argparse.ArgumentParser:
     _add_run(sub, common, handlers["run"])
     cli_server.register(sub)
     cli_remote.register(sub)
+    cli_cloud.register(sub)
+    cli_creds.register(sub)
     demo_cmd = sub.add_parser(
         "demo",
         parents=[common],
