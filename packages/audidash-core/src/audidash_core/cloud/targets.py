@@ -23,6 +23,7 @@ from audidash_core.client.config import ClientError, ConfigError
 SETTINGS_FILE = "cloud_targets.json"
 LOCK_FILE = "cloud_targets.lock"
 Provider = Literal["aws", "azure", "gcp"]
+_PROVIDERS: tuple[Provider, ...] = ("aws", "azure", "gcp")
 DEFAULT_REGIONS = ("us-east-1",)
 MAX_REGIONS = 30
 _ID_PATTERNS: dict[str, re.Pattern[str]] = {
@@ -44,6 +45,21 @@ def normalize_pinned_id(provider: Provider, value: str) -> str:
     if pattern is None or not pattern.fullmatch(value):
         raise ValueError(f"invalid {provider} account identifier")
     return value.lower() if provider == "azure" else value
+
+
+def proposed_pin(asset_type: str, address: str | None) -> tuple[Provider, str] | None:
+    """The (provider, pinned id) that saving a target for such an asset would pin.
+
+    None when the asset is not an aws/azure/gcp one or its address is not a valid account id
+    (saving then fails with the precise message).
+    """
+    provider = next((p for p in _PROVIDERS if p == asset_type), None)
+    if provider is None or not address:
+        return None
+    try:
+        return provider, normalize_pinned_id(provider, address)
+    except ValueError:
+        return None
 
 
 class CloudSettings(BaseModel):
@@ -76,6 +92,13 @@ class CloudSettings(BaseModel):
             if len(region) > _MAX_REGION_CHARS or not _REGION.fullmatch(region):
                 raise ValueError("invalid AWS region")
         return self
+
+
+def repins(previous: "CloudSettings | None", proposed: tuple[Provider, str] | None) -> bool:
+    """True when saving ``proposed`` would replace a DIFFERENT pinned account (ask first)."""
+    if previous is None or proposed is None:
+        return False
+    return (previous.provider, previous.pinned_id) != proposed
 
 
 def check_address(settings: CloudSettings, address: str | None) -> None:

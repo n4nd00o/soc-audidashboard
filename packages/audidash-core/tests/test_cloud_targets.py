@@ -13,7 +13,9 @@ from audidash_core.cloud.targets import (
     get_settings,
     load_settings,
     normalize_pinned_id,
+    proposed_pin,
     remove_settings,
+    repins,
     save_settings,
 )
 from pydantic import ValidationError
@@ -168,3 +170,29 @@ def test_the_file_is_owner_only(tmp_path: Path) -> None:
     save_settings(tmp_path, ASSET, _aws())
     mode = stat.S_IMODE(os.stat(tmp_path / "cloud_targets.json").st_mode)
     assert mode == 0o600
+
+
+@pytest.mark.parametrize(
+    ("kind", "address", "expected"),
+    [
+        ("aws", "123456789012", ("aws", "123456789012")),
+        ("azure", SUBSCRIPTION.upper(), ("azure", SUBSCRIPTION)),
+        ("gcp", "my-project-123", ("gcp", "my-project-123")),
+        ("aws", "not-an-account", None),
+        ("aws", None, None),
+        ("aws", "", None),
+        ("linux", "123456789012", None),
+    ],
+)
+def test_proposed_pin_is_what_saving_would_pin(
+    kind: str, address: str | None, expected: tuple[str, str] | None
+) -> None:
+    assert proposed_pin(kind, address) == expected
+
+
+def test_repins_only_when_an_existing_pin_would_change() -> None:
+    assert not repins(None, ("aws", "123456789012"))
+    assert not repins(_aws(), None)
+    assert not repins(_aws(), ("aws", "123456789012"))
+    assert repins(_aws(), ("aws", "210987654321"))
+    assert repins(_aws(), ("azure", SUBSCRIPTION))
