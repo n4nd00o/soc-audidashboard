@@ -34,6 +34,7 @@ from audidash_core.runner_common import HostKeyInfo
 __all__ = [
     "HostKeyView",
     "RemoteServiceError",
+    "blocked_result",
     "delete_credential",
     "forget_host_key",
     "list_credential_names",
@@ -74,7 +75,7 @@ class HostKeyView:
 # ---------------------------------------------------------------- run
 
 
-def _blocked(manifest: PluginManifest, target: str, reason: str) -> RunResult:
+def blocked_result(manifest: PluginManifest, target: str, reason: str) -> RunResult:
     now = datetime.now(UTC)
     return RunResult(
         plugin_id=manifest.id,
@@ -114,16 +115,16 @@ def run_remote_for_asset(
     ``transport_builder`` is a test seam; production callers must not pass it.
     """
     if manifest.privilege == "root" and not root_confirmed:
-        return _blocked(manifest, run_input.target, ROOT_NOT_CONFIRMED)
+        return blocked_result(manifest, run_input.target, ROOT_NOT_CONFIRMED)
     settings = get_settings(directory, asset.id) if asset is not None else None
     if asset is None or settings is None:
-        return _blocked(manifest, run_input.target, NOT_CONFIGURED)
+        return blocked_result(manifest, run_input.target, NOT_CONFIGURED)
     try:
         target = to_target(settings, asset.address)
     except AddressChanged:
-        return _blocked(manifest, run_input.target, ADDRESS_CHANGED)
+        return blocked_result(manifest, run_input.target, ADDRESS_CHANGED)
     except ValueError:
-        return _blocked(manifest, run_input.target, NOT_CONFIGURED)
+        return blocked_result(manifest, run_input.target, NOT_CONFIGURED)
     factory = transport_builder(target, asset.id, store or HostKeyStore())
     return run_plugin(
         plugin_dir,
