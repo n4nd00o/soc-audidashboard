@@ -23,7 +23,7 @@ from audidash_core.findings import (
     PluginOutput,
 )
 from audidash_core.manifest import (
-    TRANSPORT_SECRET_NAMES,
+    RESERVED_SECRET_NAMES,
     ManifestError,
     PluginManifest,
     TargetType,
@@ -106,12 +106,12 @@ def _short(message: str) -> str:
 
 def _payload(run_input: RunInput, credential_names: Collection[str] | None = None) -> bytes:
     """JSON stdin payload. ``credential_names`` limits (None: no limit) the credentials sent;
-    the transport login secrets are never part of a plugin payload."""
+    the transport login and cloud broker secrets are never part of a plugin payload."""
     allowed = {
         name: secret.get_secret_value()
         for name, secret in run_input.credentials.items()
         if credential_names is None
-        or (name in credential_names and name not in TRANSPORT_SECRET_NAMES)
+        or (name in credential_names and name not in RESERVED_SECRET_NAMES)
     }
     return json.dumps(
         {
