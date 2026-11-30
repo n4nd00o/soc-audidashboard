@@ -180,7 +180,7 @@ class _Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def tls_server(tmp_path: Path) -> Iterator[FakeServer]:
     ca_file, cert_file, key_file = _mint(tmp_path)
-    handler = type("_ServerHandler", (_Handler,), {})
+    handler: type[_Handler] = type("_ServerHandler", (_Handler,), {})
     httpd = _QuietServer(("127.0.0.1", 0), handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(cert_file), str(key_file))

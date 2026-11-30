@@ -41,6 +41,7 @@ def botocore_headers(
     region: str,
     service: str,
     token: str | None,
+    *,
     unsigned_payload: bool = False,
 ) -> dict[str, str]:
     request = AWSRequest(method=method, url=url, data=body or None, headers=dict(headers))
@@ -61,6 +62,7 @@ def ours(
     region: str,
     service: str,
     token: str | None,
+    *,
     unsigned_payload: bool = False,
 ) -> dict[str, str]:
     sent = dict(headers)
