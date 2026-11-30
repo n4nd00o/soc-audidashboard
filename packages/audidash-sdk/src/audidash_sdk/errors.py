@@ -10,6 +10,7 @@ __all__ = [
     "CredentialError",
     "HostNotAllowed",
     "HttpError",
+    "PaginationLimit",
     "RedirectRefused",
     "ResponseTooLarge",
     "TransportError",
@@ -46,6 +47,10 @@ class HttpError(CloudHttpError):
 
 class CloudAccessDenied(HttpError):
     """The credentials were rejected (401) or lack permission (403)."""
+
+
+class PaginationLimit(CloudHttpError):
+    """A paginated listing hit a cap (pages, bytes) or looped: the inventory would be partial."""
 
 
 class CredentialError(ValueError):

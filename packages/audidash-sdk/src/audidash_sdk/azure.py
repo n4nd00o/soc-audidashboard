@@ -26,7 +26,10 @@ ARM_BASE = "https://management.azure.com"
 GRAPH_BASE = "https://graph.microsoft.com"
 _ARM_NAME = "azure_arm_token"
 _GRAPH_NAME = "azure_graph_token"
-_PATH = re.compile(r"/(?!/)[\x21-\x5b\x5d-\x7e]*")
+# A path, not a query or fragment: no ``?``, ``#``, backslash or leading ``//``.
+_PATH = re.compile(r"/(?!/)[\x21-\x22\x24-\x3e\x40-\x5b\x5d-\x7e]*")
+# The only POST endpoint that is a read-only query (Azure Resource Graph).
+_READ_ONLY_POSTS = frozenset({"/providers/Microsoft.ResourceGraph/resources"})
 
 
 def azure_arm_token_from_input(data: Mapping[str, Any]) -> CloudToken:
@@ -40,6 +43,8 @@ def azure_graph_token_from_input(data: Mapping[str, Any]) -> CloudToken:
 def _check_path(path: str) -> str:
     if not _PATH.fullmatch(path):
         raise ValueError("path must start with a single '/' and hold only printable ASCII")
+    if any(part in ("..", ".") or part.lower() in ("%2e%2e", "%2e") for part in path.split("/")):
+        raise ValueError("path must not contain dot segments")
     return path
 
 
@@ -87,19 +92,44 @@ class AzureClient:
         return self._arm.scope_id if self._arm else None
 
     def arm_get(
-        self, path: str, api_version: str, params: Mapping[str, str] | None = None
+        self,
+        path: str,
+        api_version: str,
+        params: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         """GET an ARM resource (``nextLink`` pages merged into ``value``)."""
         if self._arm is None:
             raise CredentialError(f"credential {_ARM_NAME} is not available")
-        url = with_query(
-            ARM_BASE + _check_path(path), {**(params or {}), "api-version": api_version}
-        )
-        return self._bearer.get_all(url, self._arm, _same_host_next_link("nextLink"))
+        query = {**(params or {}), "api-version": api_version}
+        url = with_query(ARM_BASE + _check_path(path), query)
+        return self._bearer.get_all(url, self._arm, _same_host_next_link("nextLink"), headers)
 
-    def graph_get(self, path: str, params: Mapping[str, str] | None = None) -> dict[str, Any]:
-        """GET a Microsoft Graph resource (``@odata.nextLink`` pages merged into ``value``)."""
+    def arm_post_json(
+        self, path: str, api_version: str, payload: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """POST a read-only ARM query. Only ``/providers/Microsoft.ResourceGraph/resources``
+        is on the allowlist; any other path raises ValueError. Not paginated: the caller
+        passes ``$skipToken`` in the payload options and loops itself."""
+        if self._arm is None:
+            raise CredentialError(f"credential {_ARM_NAME} is not available")
+        if _check_path(path) not in _READ_ONLY_POSTS:
+            raise ValueError("POST path is not on the read-only allowlist")
+        url = with_query(ARM_BASE + path, {"api-version": api_version})
+        return self._bearer.post_json(url, self._arm, payload)
+
+    def graph_get(
+        self,
+        path: str,
+        params: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """GET a Microsoft Graph resource (``@odata.nextLink`` pages merged into ``value``).
+
+        ``headers`` carries extras such as ``ConsistencyLevel: eventual``.
+        """
         if self._graph is None:
             raise CredentialError(f"credential {_GRAPH_NAME} is not available")
         url = with_query(GRAPH_BASE + _check_path(path), params or {})
-        return self._bearer.get_all(url, self._graph, _same_host_next_link("@odata.nextLink"))
+        advance = _same_host_next_link("@odata.nextLink")
+        return self._bearer.get_all(url, self._graph, advance, headers)

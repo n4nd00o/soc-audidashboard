@@ -12,7 +12,12 @@ from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from audidash_sdk._credentials import credential_dict, optional_string, string_field
+from audidash_sdk._credentials import (
+    check_not_expired,
+    credential_dict,
+    optional_string,
+    string_field,
+)
 from audidash_sdk._sigv4 import AwsSession, SigningSteps, sign, signing_steps
 from audidash_sdk.errors import CloudAccessDenied, CredentialError, HttpError
 from audidash_sdk.http import AWS_HOSTS, HttpClient, Response, json_object, safe_parse_xml
@@ -107,6 +112,11 @@ def aws_session_from_input(data: Mapping[str, Any]) -> AwsSession:
     """The ``aws_session`` credential of the run payload (dict or its JSON string)."""
     name = "aws_session"
     value = credential_dict(data, name)
+    expires = value.get("expires_at")
+    if expires is not None:
+        if isinstance(expires, bool) or not isinstance(expires, str | int | float):
+            raise CredentialError(f"credential {name}: field expires_at is invalid")
+        check_not_expired(expires, name)
     return AwsSession(
         string_field(value, "access_key_id", name),
         string_field(value, "secret_access_key", name),

@@ -5,14 +5,17 @@ a dict is accepted too. Error messages name the credential and never echo its co
 """
 
 import json
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from audidash_sdk.errors import CredentialError
 
 __all__ = [
     "CloudToken",
+    "check_not_expired",
     "credential_dict",
     "optional_string",
     "string_field",
@@ -34,12 +37,19 @@ def credential_dict(data: Mapping[str, Any], name: str) -> dict[str, Any]:
     return value
 
 
+def _clean(item: str, key: str, name: str) -> str:
+    """Refuse control characters: they would break (or inject into) HTTP headers."""
+    if any((ord(ch) < 32 and ch != "	") or ord(ch) == 127 for ch in item):
+        raise CredentialError(f"credential {name}: field {key} has control characters")
+    return item
+
+
 def string_field(value: Mapping[str, Any], key: str, name: str) -> str:
     """A required non-empty string field."""
     item = value.get(key)
     if not isinstance(item, str) or not item:
         raise CredentialError(f"credential {name}: field {key} is missing or not a string")
-    return item
+    return _clean(item, key, name)
 
 
 def optional_string(value: Mapping[str, Any], key: str, name: str) -> str | None:
@@ -49,7 +59,31 @@ def optional_string(value: Mapping[str, Any], key: str, name: str) -> str | None
         return None
     if not isinstance(item, str):
         raise CredentialError(f"credential {name}: field {key} is not a string")
-    return item
+    return _clean(item, key, name)
+
+
+def _expiry_epoch(expires: str | int | float, name: str) -> float:
+    if isinstance(expires, int | float):
+        return float(expires)
+    text = expires.strip()
+    if text.isascii() and text.replace(".", "", 1).isdigit():
+        return float(text)
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        raise CredentialError(f"credential {name}: field expires_at is not a date") from None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.timestamp()
+
+
+def check_not_expired(
+    expires: str | int | float, name: str, now: Callable[[], float] = time.time
+) -> None:
+    """Raise ``CredentialError("token expired")`` for an ``expires_at`` in the past (epoch
+    seconds or an ISO-8601 string), before any request is made with the token."""
+    if _expiry_epoch(expires, name) <= now():
+        raise CredentialError(f"credential {name}: token expired")
 
 
 @dataclass(frozen=True)
@@ -71,7 +105,13 @@ class CloudToken:
     __str__ = __repr__
 
 
-def token_from_input(data: Mapping[str, Any], name: str, id_key: str | None = None) -> CloudToken:
+def token_from_input(
+    data: Mapping[str, Any],
+    name: str,
+    id_key: str | None = None,
+    *,
+    now: Callable[[], float] = time.time,
+) -> CloudToken:
     """Parse ``azure_arm_token``, ``azure_graph_token`` or ``gcp_token`` (``id_key`` is
     ``subscription_id`` / ``project_id`` where the provider has one)."""
     value = credential_dict(data, name)
@@ -80,5 +120,6 @@ def token_from_input(data: Mapping[str, Any], name: str, id_key: str | None = No
     expires = value.get("expires_at")
     if isinstance(expires, bool) or not isinstance(expires, str | int | float):
         raise CredentialError(f"credential {name}: field expires_at is missing or invalid")
+    check_not_expired(expires, name, now)
     scope_id = string_field(value, id_key, name) if id_key else None
     return CloudToken(token, expires, scope, scope_id)

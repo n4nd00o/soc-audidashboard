@@ -14,11 +14,13 @@ from audidash_sdk.errors import (
     CredentialError,
     HostNotAllowed,
     HttpError,
+    PaginationLimit,
 )
 from audidash_sdk.gcp import GcpClient, gcp_token_from_input
 from audidash_sdk.http import AZURE_HOSTS, GCP_HOSTS
 from tls_fixture import FakeServer, Reply, Seen, fixture_mode, tls_server  # noqa: F401
 
+FUTURE = 4102444800  # year 2100
 ARM = CloudToken("ARMSECRETTOKEN", 1900000000, "https://management.azure.com/.default", "sub-1")
 GRAPH = CloudToken(
     "GRAPHSECRETTOKEN", "2030-01-01T00:00:00Z", "https://graph.microsoft.com/.default"
@@ -62,7 +64,7 @@ def test_azure_and_gcp_tokens_parse_from_dicts_and_json_strings() -> None:
         "subscription_id": "sub-1",
     }
     graph = {"access_token": "T2", "expires_at": "2030-01-01T00:00:00Z", "scope": "g"}
-    gcp = {"access_token": "T3", "expires_at": 1.5, "scope": "s", "project_id": "p"}
+    gcp = {"access_token": "T3", "expires_at": FUTURE + 0.5, "scope": "s", "project_id": "p"}
     data = {
         "credentials": {
             "azure_arm_token": json.dumps(arm),
@@ -74,7 +76,7 @@ def test_azure_and_gcp_tokens_parse_from_dicts_and_json_strings() -> None:
         "T1", 1900000000, "https://management.azure.com/.default", "sub-1"
     )
     assert azure_graph_token_from_input(data) == CloudToken("T2", graph["expires_at"], "g", None)
-    assert gcp_token_from_input(data) == CloudToken("T3", 1.5, "s", "p")
+    assert gcp_token_from_input(data) == CloudToken("T3", FUTURE + 0.5, "s", "p")
 
 
 @pytest.mark.parametrize(
@@ -88,9 +90,9 @@ def test_azure_and_gcp_tokens_parse_from_dicts_and_json_strings() -> None:
         {"access_token": "T", "scope": "s", "subscription_id": "x"},
         {"access_token": "T", "expires_at": True, "scope": "s", "subscription_id": "x"},
         {"access_token": "T", "expires_at": [1], "scope": "s", "subscription_id": "x"},
-        {"access_token": "", "expires_at": 1, "scope": "s", "subscription_id": "x"},
-        {"access_token": "T", "expires_at": 1, "subscription_id": "x"},
-        {"access_token": "T", "expires_at": 1, "scope": "s"},
+        {"access_token": "", "expires_at": FUTURE, "scope": "s", "subscription_id": "x"},
+        {"access_token": "T", "expires_at": FUTURE, "subscription_id": "x"},
+        {"access_token": "T", "expires_at": FUTURE, "scope": "s"},
     ],
 )
 def test_arm_token_rejects_missing_or_malformed_fields(value: object) -> None:
@@ -101,13 +103,13 @@ def test_arm_token_rejects_missing_or_malformed_fields(value: object) -> None:
 
 
 def test_gcp_token_requires_the_project_id() -> None:
-    value = {"access_token": "T", "expires_at": 1, "scope": "s"}
+    value = {"access_token": "T", "expires_at": FUTURE, "scope": "s"}
     with pytest.raises(CredentialError, match="project_id"):
         gcp_token_from_input({"credentials": {"gcp_token": value}})
 
 
 def test_token_from_input_without_id_key_ignores_extra_fields() -> None:
-    value = {"access_token": "T", "expires_at": 1, "scope": "s", "subscription_id": "ignored"}
+    value = {"access_token": "T", "expires_at": FUTURE, "scope": "s", "subscription_id": "ignored"}
     assert token_from_input({"credentials": {"t": value}}, "t").scope_id is None
 
 
@@ -223,7 +225,7 @@ def test_arm_get_adds_the_api_version_and_follows_next_link(fixture_mode: FakeSe
 
 def test_arm_get_returns_single_objects_untouched(fixture_mode: FakeServer) -> None:
     fixture_mode.route("/subscriptions/sub-1", js({"id": "x", "tags": ["a"]}))
-    out = AzureClient(arm=ARM).arm_get("/subscriptions/sub-1?foo=bar", "2022-12-01")
+    out = AzureClient(arm=ARM).arm_get("/subscriptions/sub-1", "2022-12-01", {"foo": "bar"})
     assert out == {"id": "x", "tags": ["a"]}
     assert query_of(fixture_mode.seen[0]) == {"foo": "bar", "api-version": "2022-12-01"}
 
@@ -258,8 +260,8 @@ def test_next_link_to_another_host_is_refused_and_never_gets_the_token(
 
 def test_next_link_loops_are_bounded(fixture_mode: FakeServer) -> None:
     fixture_mode.route("/loop", js({"value": [1], "nextLink": f"{MGMT}/loop?api-version=v"}))
-    out = AzureClient(arm=ARM, max_pages=4).arm_get("/loop", "v")
-    assert out["value"] == [1, 1, 1, 1]
+    with pytest.raises(PaginationLimit, match="loop"):
+        AzureClient(arm=ARM, max_pages=4).arm_get("/loop", "v")
 
 
 @pytest.mark.parametrize("path", ["", "no-slash", "//evil.com/x", "@evil.com/x", "/a\r\nb"])
@@ -278,7 +280,7 @@ def test_missing_token_is_a_credential_error() -> None:
 
 
 def test_azure_client_from_input_loads_only_the_tokens_present(fixture_mode: FakeServer) -> None:
-    arm = {"access_token": "T", "expires_at": 1, "scope": "s", "subscription_id": "sub-9"}
+    arm = {"access_token": "T", "expires_at": FUTURE, "scope": "s", "subscription_id": "sub-9"}
     client = AzureClient.from_input({"credentials": {"azure_arm_token": arm}})
     assert client.subscription_id == "sub-9"
     fixture_mode.route("/x", js({}))
@@ -324,13 +326,14 @@ def test_gcp_get_refuses_non_google_hosts_before_sending(fixture_mode: FakeServe
 
 def test_gcp_page_loops_are_bounded_and_errors_map(fixture_mode: FakeServer) -> None:
     fixture_mode.route("/loop", js({"items": [1], "nextPageToken": "again"}))
-    assert GcpClient(GCP, max_pages=3).gcp_get(f"{GOOGLE}/loop")["items"] == [1, 1, 1]
+    with pytest.raises(PaginationLimit):
+        GcpClient(GCP, max_pages=3).gcp_get(f"{GOOGLE}/loop")
     fixture_mode.route("/denied", js({"error": {"status": "PERMISSION_DENIED"}}, 403))
     with pytest.raises(CloudAccessDenied, match="PERMISSION_DENIED"):
         GcpClient(GCP).gcp_get(f"{GOOGLE}/denied")
 
 
 def test_gcp_client_from_input_exposes_the_project(fixture_mode: FakeServer) -> None:
-    value = {"access_token": "T", "expires_at": 1, "scope": "s", "project_id": "proj-7"}
+    value = {"access_token": "T", "expires_at": FUTURE, "scope": "s", "project_id": "proj-7"}
     client = GcpClient.from_input({"credentials": {"gcp_token": value}})
     assert client.project_id == "proj-7"
