@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "name": "good-bucket",
+      "iamConfiguration": {
+        "uniformBucketLevelAccess": {
+          "enabled": true
+        }
+      }
+    }
+  ]
+}

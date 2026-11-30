@@ -1,0 +1,56 @@
+{
+  "value": [
+    {
+      "id": "/subscriptions/s/providers/Microsoft.Network/networkSecurityGroups/nsg-ok",
+      "name": "nsg-ok",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "ssh-internal",
+            "properties": {
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "10.0.0.0/8",
+              "destinationPortRange": "22",
+              "priority": 100
+            }
+          },
+          {
+            "name": "ssh-deny",
+            "properties": {
+              "direction": "Inbound",
+              "access": "Deny",
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "*",
+              "destinationPortRange": "22",
+              "priority": 100
+            }
+          },
+          {
+            "name": "outbound",
+            "properties": {
+              "direction": "Outbound",
+              "access": "Allow",
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "*",
+              "destinationPortRange": "22",
+              "priority": 100
+            }
+          },
+          {
+            "name": "web",
+            "properties": {
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "*",
+              "destinationPortRange": "443",
+              "priority": 100
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

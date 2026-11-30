@@ -1,0 +1,86 @@
+{
+  "items": [
+    {
+      "name": "ssh-internal",
+      "network": "global/networks/default",
+      "direction": "INGRESS",
+      "disabled": false,
+      "sourceRanges": [
+        "10.0.0.0/8"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "tcp",
+          "ports": [
+            "22"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ssh-disabled",
+      "network": "global/networks/default",
+      "direction": "INGRESS",
+      "disabled": true,
+      "sourceRanges": [
+        "0.0.0.0/0"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "tcp",
+          "ports": [
+            "22"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "egress",
+      "network": "global/networks/default",
+      "direction": "EGRESS",
+      "disabled": false,
+      "sourceRanges": [
+        "0.0.0.0/0"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "tcp",
+          "ports": [
+            "22"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "web",
+      "network": "global/networks/default",
+      "direction": "INGRESS",
+      "disabled": false,
+      "sourceRanges": [
+        "0.0.0.0/0"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "tcp",
+          "ports": [
+            "443"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "icmp",
+      "network": "global/networks/default",
+      "direction": "INGRESS",
+      "disabled": false,
+      "sourceRanges": [
+        "0.0.0.0/0"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "icmp"
+        }
+      ]
+    }
+  ]
+}

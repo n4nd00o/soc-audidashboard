@@ -1,0 +1,35 @@
+{
+  "nextLink": "https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Network/networkSecurityGroups?api-version=2023-09-01&$skiptoken=p2",
+  "value": [
+    {
+      "id": "/subscriptions/s/providers/Microsoft.Network/networkSecurityGroups/nsg-ssh",
+      "name": "nsg-ssh",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "ssh",
+            "properties": {
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "Internet",
+              "destinationPortRange": "22",
+              "priority": 100
+            }
+          },
+          {
+            "name": "web",
+            "properties": {
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "*",
+              "destinationPortRange": "443",
+              "priority": 100
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

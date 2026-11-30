@@ -1,0 +1,18 @@
+{
+  "value": [
+    {
+      "id": "u3",
+      "userPrincipalName": "caio@example.test",
+      "userType": "member",
+      "isMfaRegistered": false,
+      "isAdmin": false
+    },
+    {
+      "id": "u4",
+      "userPrincipalName": "guest_ext#EXT#@example.test",
+      "userType": "guest",
+      "isMfaRegistered": false,
+      "isAdmin": false
+    }
+  ]
+}
