@@ -253,6 +253,24 @@ CASES: dict[str, tuple[Any, ...]] = {
         "service",
         None,
     ),
+    "get-empty-query-key": (
+        "GET",
+        "https://example.amazonaws.com/?=value1",
+        EMPTY,
+        b"",
+        "us-east-1",
+        "service",
+        None,
+    ),
+    "get-normalize-path": (
+        "GET",
+        "https://example.amazonaws.com/./foo/../bar//baz/./",
+        EMPTY,
+        b"",
+        "us-east-1",
+        "service",
+        None,
+    ),
     "get-header-inner-whitespace": (
         "GET",
         "https://example.amazonaws.com/",
@@ -455,3 +473,11 @@ def test_s3_fuzz_matches_botocore() -> None:
         sub = rng.choice(["", "?policy", "?acl", "?versioning", "?publicAccessBlock"])
         url = f"https://my-bucket.s3.us-east-1.amazonaws.com/{key}{sub}"
         assert_same("GET", url, {}, b"", "us-east-1", "s3", rng.choice([None, TOKEN]))
+
+
+def test_multiline_header_values_are_refused_unlike_botocore() -> None:
+    """Deliberate divergence (``get-header-value-multiline`` of the AWS suite): obs-fold
+    values contain CR/LF, which would allow header injection, so the signer refuses them."""
+    with pytest.raises(ValueError, match="control"):
+        ours("GET", "https://example.amazonaws.com/", {"My-Header1": "value1\n  value2"}, b"",
+             "us-east-1", "service", None)  # fmt: skip
