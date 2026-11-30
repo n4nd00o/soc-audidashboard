@@ -328,3 +328,26 @@ def test_s3_get_raises_the_parsed_xml_error(fixture_mode: FakeServer) -> None:
 def test_s3_get_rejects_invalid_bucket_names(bucket: str) -> None:
     with pytest.raises(ValueError, match="bucket"):
         aws().s3_get(bucket)
+
+
+def test_s3_list_buckets_gets_the_service_root_and_parses_the_xml(
+    fixture_mode: FakeServer,
+) -> None:
+    xml = b'<ListAllMyBucketsResult xmlns="x"><Buckets><Bucket><Name>b1</Name></Bucket></Buckets>'
+    fixture_mode.route("/", Reply(200, xml + b"</ListAllMyBucketsResult>"))
+    root = aws().s3_list_buckets()
+    assert [n.text for n in root.iter("Name")] == ["b1"]
+    seen = fixture_mode.seen[0]
+    assert (seen.method, seen.path) == ("GET", "/")
+    assert seen.headers["host"] == "s3.us-east-1.amazonaws.com"
+
+
+def test_s3_list_buckets_maps_access_denied_and_rejects_a_bad_region(
+    fixture_mode: FakeServer,
+) -> None:
+    denied = b"<Error><Code>AccessDenied</Code><Message>x</Message></Error>"
+    fixture_mode.route("/", Reply(403, denied))
+    with pytest.raises(AwsAccessDenied):
+        aws().s3_list_buckets()
+    with pytest.raises(ValueError):
+        aws().s3_list_buckets(region="not a region")

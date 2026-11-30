@@ -349,6 +349,14 @@ class AwsClient:
             raise parse_aws_error(response.status, response.body)
         return response
 
+    def s3_list_buckets(self, *, region: str = _GLOBAL_REGION) -> ET.Element:
+        """``ListBuckets`` (GET ``/`` on the regional S3 endpoint): the parsed XML root."""
+        _check_region(region)
+        response = self._exchange("GET", f"s3.{region}.amazonaws.com", "/", {}, b"", region, "s3")
+        if not 200 <= response.status < 300:
+            raise parse_aws_error(response.status, response.body)
+        return safe_parse_xml(response.body)
+
 
 def aws_query(
     session: AwsSession,
