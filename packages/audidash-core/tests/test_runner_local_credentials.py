@@ -68,3 +68,32 @@ def test_fields_of_a_json_credential_are_scrubbed_on_their_own(tmp_path: Path) -
     assert token not in result.model_dump_json()
     assert "[REDACTED:credential]" in result.findings[0].evidence
     assert "[REDACTED:credential]" in result.stderr_tail
+
+
+def test_only_the_secret_keys_of_a_json_credential_are_scrubbed(tmp_path: Path) -> None:
+    session = {
+        "access_key_id": "AKIDEXAMPLE1234",
+        "secret_access_key": "wJalrXUtnFEMI-secret-VALUE",
+        "session_token": "FwoGZXIvYXdz-session-VALUE",
+        "regions": ["us-east-1", "eu-west-1"],
+        "scope": "cloud-platform",
+        "subscription_id": "11111111-2222-3333-4444-555555555555",
+        "project_id": "my-project-123",
+        "private_key": "-----BEGIN KEY-----abcdef",
+        "client_secret": "client-secret-VALUE-99",
+    }
+    body = """    c = json.loads(payload["credentials"]["aws_session"])
+    seen = " | ".join(str(c[k]) for k in sorted(c))
+    emit([finding(evidence=seen)])
+    """
+    plugin = make_plugin(tmp_path, body, credentials=["aws_session"])
+    result = run_local(plugin, _input(credentials={"aws_session": json.dumps(session)}))
+    assert result.status is RunStatus.ok, result
+    evidence = result.findings[0].evidence
+    for survivor in ("us-east-1", "eu-west-1", "cloud-platform", "my-project-123",
+                     "11111111-2222-3333-4444-555555555555", "AKIDEXAMPLE1234"):  # fmt: skip
+        assert survivor in evidence
+    for secret in ("wJalrXUtnFEMI-secret-VALUE", "FwoGZXIvYXdz-session-VALUE",
+                   "-----BEGIN KEY-----abcdef", "client-secret-VALUE-99"):  # fmt: skip
+        assert secret not in result.model_dump_json()
+    assert evidence.count("[REDACTED:credential]") >= 4

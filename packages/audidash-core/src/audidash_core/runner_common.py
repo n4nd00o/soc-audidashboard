@@ -130,9 +130,16 @@ def _forms(value: str) -> set[str]:
     return {f for f in forms if len(f) >= _MIN_SCRUB_CHARS}
 
 
+_SECRET_JSON_KEYS = frozenset(
+    {"access_token", "secret_access_key", "session_token", "private_key", "client_secret"}
+)
+
+
 def _secret_leaves(secret: SecretStr) -> set[str]:
     """The value itself plus, when it is a JSON object (a broker token such as ``gcp_token``),
-    every string field of it: a plugin may echo just the ``access_token`` inside."""
+    the string values of its known secret keys: a plugin may echo just the ``access_token``
+    inside. Other fields (region, scope, subscription or project id) are not secret and
+    scrubbing them would corrupt legitimate evidence."""
     value = secret.get_secret_value()
     leaves = {value}
     if not value.startswith("{"):
@@ -144,10 +151,12 @@ def _secret_leaves(secret: SecretStr) -> set[str]:
     pending: list[object] = [parsed]
     while pending:
         item = pending.pop()
-        if isinstance(item, str):
-            leaves.add(item)
-        elif isinstance(item, dict):
-            pending.extend(item.values())
+        if isinstance(item, dict):
+            for key, child in item.items():
+                if key in _SECRET_JSON_KEYS and isinstance(child, str):
+                    leaves.add(child)
+                else:
+                    pending.append(child)
         elif isinstance(item, list):
             pending.extend(item)
     return leaves
