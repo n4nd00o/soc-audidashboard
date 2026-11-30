@@ -18,11 +18,16 @@ ASSET = "asset-1"
 
 
 def test_the_name_sets_are_exactly_the_documented_ones() -> None:
-    assert {"aws_access_key_id", "aws_secret_access_key", "aws_role_arn", "aws_external_id"} <= (
-        BROKER_SECRET_NAMES
-    )
-    assert {"azure_tenant_id", "azure_client_id", "azure_client_secret"} <= BROKER_SECRET_NAMES
-    assert "gcp_service_account_key" in BROKER_SECRET_NAMES
+    assert BROKER_SECRET_NAMES == {
+        "aws_access_key_id",
+        "aws_secret_access_key",
+        "aws_role_arn",
+        "aws_external_id",
+        "azure_tenant_id",
+        "azure_client_id",
+        "azure_client_secret",
+        "gcp_service_account_key",
+    }
     assert EPHEMERAL_CREDENTIAL_NAMES == {
         "aws_session",
         "azure_arm_token",
