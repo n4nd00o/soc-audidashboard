@@ -119,7 +119,7 @@ class CloudServiceError(RemoteServiceError):
 
 
 def _broker() -> CloudBroker:
-    """The token broker (a seam for the tests; the façade has no public override)."""
+    """The token broker (a seam for the tests only)."""
     return broker
 
 
@@ -143,7 +143,7 @@ def approved_for(
 
 @dataclass(frozen=True)
 class _Plan:
-    """What a run may do: a ``reason`` means it must be blocked, else ``settings`` and ``needs``."""
+    """A ``reason`` means the run must be blocked; else ``settings`` and ``needs`` apply."""
 
     reason: str | None = None
     settings: CloudSettings | None = None
@@ -181,8 +181,7 @@ def _plan(
 
 
 def _pin_reason(plugin_dir: Path, manifest: PluginManifest, digest: str) -> str | None:
-    """A blocking reason when ``plugin.yaml`` is not the reviewed one (checked BEFORE minting,
-    so a swapped manifest makes no provider call)."""
+    """A blocking reason when ``plugin.yaml`` is not the reviewed one (checked before minting)."""
     try:
         data = read_manifest_bytes(plugin_dir)
         if manifest_sha256(data) != digest:
@@ -208,7 +207,7 @@ def _earliest_expiry(minted: dict[str, SecretStr]) -> int | None:
 
 
 def _mint(plan: _Plan, asset: AssetInfo, approved: frozenset[str]) -> dict[str, SecretStr] | str:
-    """The minted credentials, or the reason the run must be blocked."""
+    """The minted credentials, or the reason to block."""
     settings = plan.settings
     if settings is None or not plan.needs <= approved:
         return NOT_APPROVED
