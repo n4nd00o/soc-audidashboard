@@ -33,6 +33,7 @@ dev = [
     "bandit>=1.7",
     "pip-audit>=2.7",
     "types-paramiko>=5.1.0.20261125",
+    "botocore>=1.44.13",
 ]
 
 [tool.pytest.ini_options]

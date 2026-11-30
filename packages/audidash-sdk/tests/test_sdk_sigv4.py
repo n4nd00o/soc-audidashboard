@@ -1,14 +1,15 @@
-"""SigV4 against the AWS vectors.
+"""SigV4 against AWS vectors.
 
-OFFICIAL vectors: the ``get-vanilla``, ``get-vanilla-query-order-key-case`` and
-``post-x-www-form-urlencoded`` cases of the AWS Signature V4 test suite, and the two S3 examples
-("GET Object" with a Range header and "GET Bucket lifecycle") of the S3 documentation, all
-recalled from the published suite; a recalled value that the implementation reproduces cannot
-match by chance, because every digit depends on the whole chain.
+AWS test-suite values (recalled; cross-checked by the botocore differential test in
+``test_sdk_sigv4_botocore.py``): ``get-vanilla``, ``get-vanilla-query-order-key-case`` and
+``post-x-www-form-urlencoded`` of the AWS Signature V4 test suite, and the two S3 documentation
+examples ("GET Object" with a Range header and "GET Bucket lifecycle"). They were written from
+memory of the published vectors and the implementation reproduces them, which is strong
+evidence (every digit depends on the whole chain) but not a copy of the AWS files.
 
-DERIVED vectors: session token, ``UNSIGNED-PAYLOAD``, path encoding, query normalisation and
-header normalisation. Their expected strings are written by hand from the specification and the
-signatures come from an independent reference chain (``_reference_signature``) in this file.
+Derived vectors (session token, ``UNSIGNED-PAYLOAD``, path encoding, query and header
+normalisation): expected strings are written by hand from the specification and the signatures
+come from an independent reference chain (``_reference_signature``) in this file.
 """
 
 import hashlib
@@ -43,7 +44,7 @@ def _reference_signature(
 
 def test_get_vanilla_matches_the_official_vector() -> None:
     steps = signing_steps(
-        "GET", "https://example.amazonaws.com/", {"Host": "example.amazonaws.com"}, b"",
+        "GET", "https://example.amazonaws.com/", {}, b"",
         "us-east-1", "service", SUITE_KEY, SUITE_NOW,
     )  # fmt: skip
     assert steps.canonical_request == (
@@ -77,7 +78,7 @@ def test_get_vanilla_adds_the_host_header_when_missing() -> None:
 def test_get_vanilla_query_order_key_case_matches_the_official_vector() -> None:
     steps = signing_steps(
         "GET", "https://example.amazonaws.com/?Param2=value2&Param1=value1",
-        {"Host": "example.amazonaws.com"}, b"", "us-east-1", "service", SUITE_KEY, SUITE_NOW,
+        {}, b"", "us-east-1", "service", SUITE_KEY, SUITE_NOW,
     )  # fmt: skip
     assert steps.canonical_request.splitlines()[2] == "Param1=value1&Param2=value2"
     assert steps.signature == "b97d918cfa904a5beff61c982a1b6f458b799221646efd99d3219ec94cdf2500"
@@ -86,7 +87,7 @@ def test_get_vanilla_query_order_key_case_matches_the_official_vector() -> None:
 def test_post_x_www_form_urlencoded_matches_the_official_vector() -> None:
     steps = signing_steps(
         "POST", "https://example.amazonaws.com/",
-        {"Content-Type": "application/x-www-form-urlencoded", "Host": "example.amazonaws.com"},
+        {"Content-Type": "application/x-www-form-urlencoded"},
         b"Param1=value1", "us-east-1", "service", SUITE_KEY, SUITE_NOW,
     )  # fmt: skip
     payload_hash = hashlib.sha256(b"Param1=value1").hexdigest()
@@ -104,7 +105,7 @@ def test_post_x_www_form_urlencoded_matches_the_official_vector() -> None:
 def test_s3_get_object_with_range_matches_the_documented_example() -> None:
     steps = signing_steps(
         "GET", "https://examplebucket.s3.amazonaws.com/test.txt",
-        {"Host": "examplebucket.s3.amazonaws.com", "Range": "bytes=0-9"}, b"",
+        {"Range": "bytes=0-9"}, b"",
         "us-east-1", "s3", S3_KEY, S3_NOW,
     )  # fmt: skip
     assert steps.canonical_request == (
@@ -119,7 +120,7 @@ def test_s3_get_object_with_range_matches_the_documented_example() -> None:
 def test_s3_get_bucket_lifecycle_matches_the_documented_example() -> None:
     steps = signing_steps(
         "GET", "https://examplebucket.s3.amazonaws.com/?lifecycle",
-        {"Host": "examplebucket.s3.amazonaws.com"}, b"", "us-east-1", "s3", S3_KEY, S3_NOW,
+        {}, b"", "us-east-1", "s3", S3_KEY, S3_NOW,
     )  # fmt: skip
     assert steps.canonical_request.splitlines()[2] == "lifecycle="
     assert steps.signature == "fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543"
@@ -131,7 +132,7 @@ def test_s3_get_bucket_lifecycle_matches_the_documented_example() -> None:
 def test_session_token_is_added_and_signed() -> None:
     session = AwsSession("AKIDEXAMPLE", SUITE_KEY.secret_access_key, "TOKEN/+=")
     steps = signing_steps(
-        "GET", "https://example.amazonaws.com/", {"Host": "example.amazonaws.com"}, b"",
+        "GET", "https://example.amazonaws.com/", {}, b"",
         "us-east-1", "service", session, SUITE_NOW,
     )  # fmt: skip
     assert steps.headers["X-Amz-Security-Token"] == "TOKEN/+="
@@ -150,7 +151,7 @@ def test_session_token_is_added_and_signed() -> None:
 def test_unsigned_payload_header_is_used_as_the_payload_hash() -> None:
     steps = signing_steps(
         "GET", "https://examplebucket.s3.amazonaws.com/?policy",
-        {"Host": "examplebucket.s3.amazonaws.com", "x-amz-content-sha256": "UNSIGNED-PAYLOAD"},
+        {"x-amz-content-sha256": "UNSIGNED-PAYLOAD"},
         b"", "us-east-1", "s3", S3_KEY, S3_NOW,
     )  # fmt: skip
     assert steps.canonical_request == (
@@ -191,7 +192,7 @@ def test_query_is_decoded_reencoded_and_sorted_by_name_then_value() -> None:
         "GET", "https://h.amazonaws.com/?b=2&a=z%20y&a=a&c&d=%7Ex+y", {}, b"", "r", "service",
         SUITE_KEY, SUITE_NOW,
     )  # fmt: skip
-    assert steps.canonical_request.splitlines()[2] == "a=a&a=z%20y&b=2&c=&d=~x%2By"
+    assert steps.canonical_request.splitlines()[2] == "a=a&a=z%20y&b=2&c=&d=~x%20y"
 
 
 def test_header_values_are_trimmed_and_inner_spaces_collapsed() -> None:
@@ -221,3 +222,46 @@ def test_session_repr_never_shows_secrets() -> None:
     assert "SECRETKEYVALUE" not in text
     assert "SESSIONTOKENVALUE" not in text
     assert "AKIDEXAMPLE" in text
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Host": "evil.example.com"},
+        {"host": "evil.example.com"},
+        {"X-Amz-Date": "20200101T000000Z"},
+        {"x-amz-security-token": "X"},
+        {"Authorization": "AWS4-HMAC-SHA256 forged"},
+        {"x-amz-content-sha256": "0" * 64},
+        {"X-A": "a", "x-a": "b"},
+        {"X-A": "line\r\nInjected: yes"},
+        {"X-A": "nul\x00"},
+    ],
+)
+def test_headers_the_signer_owns_or_that_are_ambiguous_are_rejected(
+    headers: dict[str, str],
+) -> None:
+    with pytest.raises(ValueError, match="header|control") as caught:
+        sign("GET", "https://h.amazonaws.com/", headers, b"", "r", "service", SUITE_KEY, SUITE_NOW)
+    assert "Injected" not in str(caught.value)
+
+
+def test_payload_hash_is_always_computed_from_the_body() -> None:
+    steps = signing_steps(
+        "POST", "https://h.amazonaws.com/", {}, b"abc", "r", "service", SUITE_KEY, SUITE_NOW
+    )
+    assert steps.canonical_request.splitlines()[-1] == hashlib.sha256(b"abc").hexdigest()
+
+
+def test_tab_in_a_header_value_is_allowed_and_collapsed() -> None:
+    steps = signing_steps(
+        "GET",
+        "https://h.amazonaws.com/",
+        {"X-A": "a\tb"},
+        b"",
+        "r",
+        "service",
+        SUITE_KEY,
+        SUITE_NOW,
+    )
+    assert "x-a:a b\n" in steps.canonical_request

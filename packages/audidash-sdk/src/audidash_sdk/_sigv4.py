@@ -7,12 +7,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-__all__ = ["AwsSession", "SigningSteps", "sign", "signing_steps"]
+__all__ = ["UNSIGNED_PAYLOAD", "AwsSession", "SigningSteps", "sign", "signing_steps"]
 
 _ALGORITHM = "AWS4-HMAC-SHA256"
 _UNRESERVED = "-_.~"
-_EXCLUDED_HEADERS = frozenset({"authorization"})
 _PAYLOAD_HEADER = "x-amz-content-sha256"
+UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"
+# Set by the signer itself: a caller-supplied value could contradict what is signed.
+_SIGNER_HEADERS = frozenset({"host", "x-amz-date", "x-amz-security-token", "authorization"})
 
 
 @dataclass(frozen=True)
@@ -57,8 +59,9 @@ def _encode(text: str) -> str:
 
 
 def _canonical_path(raw_path: str, service: str) -> str:
-    if service == "s3":  # S3 is encoded once and the path is not normalised
-        return urllib.parse.quote(urllib.parse.unquote(raw_path or "/"), safe="/" + _UNRESERVED)
+    if service == "s3":  # S3 is encoded once, segment by segment, and not normalised
+        segments = (_encode(urllib.parse.unquote(part)) for part in (raw_path or "/").split("/"))
+        return "/".join(segments)
     kept: list[str] = []
     for segment in raw_path.split("/"):
         if segment in ("", "."):
@@ -80,7 +83,12 @@ def _canonical_query(raw_query: str) -> str:
         if not item:
             continue
         name, _, value = item.partition("=")
-        pairs.append((_encode(urllib.parse.unquote(name)), _encode(urllib.parse.unquote(value))))
+        pairs.append(
+            (
+                _encode(urllib.parse.unquote_plus(name)),
+                _encode(urllib.parse.unquote_plus(value)),
+            )
+        )
     return "&".join(f"{name}={value}" for name, value in sorted(pairs))
 
 
@@ -91,6 +99,25 @@ def _host_header(parts: urllib.parse.SplitResult) -> str:
 
 def _collapse(value: str) -> str:
     return " ".join(value.split())
+
+
+def _checked_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    """A copy of the caller's headers, refusing what the signer sets and ambiguous input."""
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+    for key, value in headers.items():
+        name = key.lower()
+        if name in seen:
+            raise ValueError("duplicate header (names differ only in case)")
+        seen.add(name)
+        if name in _SIGNER_HEADERS:
+            raise ValueError(f"header {name} is set by the signer")
+        if name == _PAYLOAD_HEADER and value != UNSIGNED_PAYLOAD:
+            raise ValueError(f"header {_PAYLOAD_HEADER} may only be {UNSIGNED_PAYLOAD}")
+        if any((ord(ch) < 32 and ch != "	") or ord(ch) == 127 for ch in key + value):
+            raise ValueError("control character in a header")
+        out[key] = value
+    return out
 
 
 def signing_steps(
@@ -111,24 +138,21 @@ def signing_steps(
     date = amz_date[:8]
     parts = urllib.parse.urlsplit(url)
 
-    out = dict(headers)
+    out = _checked_headers(headers)
     lowered = {key.lower() for key in out}
-    if "host" not in lowered:
-        out["Host"] = _host_header(parts)
+    out["Host"] = _host_header(parts)
     out["X-Amz-Date"] = amz_date
     if creds.session_token:
         out["X-Amz-Security-Token"] = creds.session_token
-    if service == "s3" and _PAYLOAD_HEADER not in lowered:
-        out[_PAYLOAD_HEADER] = _sha256_hex(body)
-    payload_hash = next(
-        (value for key, value in out.items() if key.lower() == _PAYLOAD_HEADER), _sha256_hex(body)
-    )
+    if _PAYLOAD_HEADER in lowered:
+        payload_hash = UNSIGNED_PAYLOAD
+    else:
+        payload_hash = _sha256_hex(body)
+        if service == "s3":
+            out[_PAYLOAD_HEADER] = payload_hash
 
-    canonical = {
-        key.lower(): _collapse(value)
-        for key, value in out.items()
-        if key.lower() not in _EXCLUDED_HEADERS
-    }
+    canonical = {key.lower(): _collapse(value) for key, value in out.items()}
+    canonical.pop("authorization", None)
     names = sorted(canonical)
     signed_headers = ";".join(names)
     canonical_request = "\n".join(
