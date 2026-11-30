@@ -11,7 +11,9 @@
 
 Test hook, honoured only when ``AUDIDASH_FIXTURE_MODE=1``: ``AUDIDASH_FIXTURE_BASE_URL``
 (``https://127.0.0.1:<port>``) redirects the connection of every request to that loopback
-server while the allowlist and the Host header still use the logical host, and
+server: the allowlist check and the Host header still use the logical host, but the TLS
+handshake (SNI and certificate name check) targets 127.0.0.1, so the fixture certificate must
+cover that IP address. Also
 ``AUDIDASH_FIXTURE_CA`` (a PEM path) adds a CA to the trust store. Fixture mode also allows IP
 literals and explicit ports. Without ``AUDIDASH_FIXTURE_MODE=1`` all three are ignored.
 """
@@ -71,7 +73,10 @@ DEFAULT_TIMEOUT_S = 20.0
 DEFAULT_TOTAL_TIMEOUT_S = 60.0
 DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 MAX_REDIRECTS = 3
-_CHUNK = 64 * 1024
+_CHUNK = 8 * 1024
+_MIN_SOCKET_TIMEOUT_S = 0.1
+_BODY_HEADERS = frozenset({"content-type", "content-length", "transfer-encoding"})
+_BODILESS_STATUSES = frozenset({204, 304})
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _KEEP_METHOD_STATUSES = frozenset({307, 308})
 _FIXTURE_HOST = "127.0.0.1"
@@ -145,6 +150,13 @@ def host_allowed(host: str, patterns: Collection[str]) -> bool:
         elif name == pat:
             return True
     return False
+
+
+def _check_headers(headers: Mapping[str, str]) -> None:
+    """Refuse control characters (header injection); the value is never put in the message."""
+    for key, value in headers.items():
+        if any((ord(ch) < 32 and ch != "\t") or ord(ch) == 127 for ch in key + value):
+            raise TransportError("invalid header: control character")
 
 
 def _is_ip_literal(host: str) -> bool:
@@ -246,8 +258,8 @@ class HttpClient:
                 raise RedirectRefused(f"more than {MAX_REDIRECTS} redirects")
             target = _redirect_target(target, location, hosts, origin)
             if response.status not in _KEEP_METHOD_STATUSES:
-                method, body = "GET", None
-                sent = {k: v for k, v in sent.items() if k.lower() != "content-type"}
+                method, body = ("HEAD" if method == "HEAD" else "GET"), None
+                sent = {k: v for k, v in sent.items() if k.lower() not in _BODY_HEADERS}
         raise RedirectRefused("redirect loop")  # pragma: no cover - the loop returns or raises
 
     def _once(
@@ -258,40 +270,65 @@ class HttpClient:
         body: bytes | None,
         deadline: float,
     ) -> Response:
+        _check_headers(headers)
         connect_host, connect_port = fixture_target() or (target.host, target.port or 443)
         sent = dict(headers)
         if not any(key.lower() == "host" for key in sent):
             suffix = f":{target.port}" if target.port not in (None, 443) else ""
             sent["Host"] = f"{target.host}{suffix}"
         connection = http.client.HTTPSConnection(
-            connect_host, connect_port, timeout=self.timeout, context=tls_context()
+            connect_host, connect_port, timeout=self._budget(deadline), context=tls_context()
         )
         try:
             connection.request(method, target.path_query, body=body, headers=sent)
+            self._arm_socket(connection, deadline)
             raw = connection.getresponse()
-            data = self._read(raw, deadline)
+            data = self._read(raw, connection, method, deadline)
             return Response(raw.status, _lower_headers(raw.getheaders()), data)
         except (OSError, http.client.HTTPException) as exc:
             raise TransportError(f"request to {target.host} failed: {type(exc).__name__}") from None
+        except ValueError:  # http.client's message would echo the offending header value
+            raise TransportError("invalid header or request") from None
         finally:
             connection.close()
 
-    def _read(self, raw: http.client.HTTPResponse, deadline: float) -> bytes:
-        declared = raw.getheader("Content-Length")
-        if declared is not None and declared.isdigit() and int(declared) > self.max_bytes:
+    def _budget(self, deadline: float) -> float:
+        """The socket timeout for the next blocking call: bounded by what is left overall."""
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TransportError("overall deadline exceeded")
+        return max(_MIN_SOCKET_TIMEOUT_S, min(self.timeout, remaining))
+
+    def _arm_socket(self, connection: http.client.HTTPSConnection, deadline: float) -> None:
+        if connection.sock is not None:
+            connection.sock.settimeout(self._budget(deadline))
+
+    def _read(
+        self,
+        raw: http.client.HTTPResponse,
+        connection: http.client.HTTPSConnection,
+        method: str,
+        deadline: float,
+    ) -> bytes:
+        declared_text = raw.getheader("Content-Length")
+        declared = int(declared_text) if declared_text and declared_text.isdigit() else None
+        if declared is not None and declared > self.max_bytes:
             raise ResponseTooLarge(f"response is larger than {self.max_bytes} bytes")
         chunks: list[bytes] = []
         size = 0
         while True:
-            chunk = raw.read(min(_CHUNK, self.max_bytes + 1 - size))
+            self._arm_socket(connection, deadline)
+            chunk = raw.read1(min(_CHUNK, self.max_bytes + 1 - size))
             if not chunk:
-                return b"".join(chunks)
+                break
             size += len(chunk)
             if size > self.max_bytes:
                 raise ResponseTooLarge(f"response is larger than {self.max_bytes} bytes")
             chunks.append(chunk)
-            if time.monotonic() > deadline:
-                raise TransportError("response took too long")
+        bodiless = method == "HEAD" or raw.status in _BODILESS_STATUSES
+        if declared is not None and not bodiless and size != declared:
+            raise TransportError("truncated response")
+        return b"".join(chunks)
 
     def _checked(self, response: Response) -> Response:
         if not 200 <= response.status < 300:

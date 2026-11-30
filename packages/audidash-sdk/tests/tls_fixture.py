@@ -4,6 +4,7 @@ import datetime
 import ipaddress
 import ssl
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +30,11 @@ class Reply:
     status: int = 200
     body: bytes = b""
     headers: dict[str, str] = field(default_factory=dict)
+    # Misbehaviours for the negative tests (all off by default):
+    declared_length: int | None = None  # Content-Length to announce instead of len(body)
+    chunked: bool = False  # Transfer-Encoding: chunked, no Content-Length
+    drip_s: float = 0.0  # seconds to wait between body bytes (sent one byte at a time)
+    header_delay_s: float = 0.0  # seconds to wait before answering at all
 
 
 Route = Callable[[Seen], Reply]
@@ -136,25 +142,51 @@ class _Handler(BaseHTTPRequestHandler):
         self.fake.seen.append(seen)
         route = self.fake.routes.get(self.path.split("?")[0])
         reply = route(seen) if route else Reply(404, b"no route")
+        time.sleep(reply.header_delay_s)
         self.send_response(reply.status)
         for key, value in reply.headers.items():
             self.send_header(key, value)
-        self.send_header("Content-Length", str(len(reply.body)))
+        if reply.chunked:
+            self.send_header("Transfer-Encoding", "chunked")
+        else:
+            declared = len(reply.body) if reply.declared_length is None else reply.declared_length
+            self.send_header("Content-Length", str(declared))
         self.end_headers()
-        self.wfile.write(reply.body)
+        if self.command == "HEAD":
+            return
+        self._write_body(reply)
 
-    do_GET = do_POST = _serve  # noqa: N815
+    def _write_body(self, reply: Reply) -> None:
+        pieces = (
+            [reply.body[i : i + 1] for i in range(len(reply.body))]
+            if reply.drip_s
+            else [reply.body]
+        )
+        for piece in pieces:
+            if reply.chunked:
+                self.wfile.write(f"{len(piece):x}\r\n".encode() + piece + b"\r\n")
+            else:
+                self.wfile.write(piece)
+            self.wfile.flush()
+            time.sleep(reply.drip_s)
+        if reply.chunked:
+            self.wfile.write(b"0\r\n\r\n")
+        if reply.declared_length is not None and not reply.chunked:
+            self.close_connection = True  # a body shorter than announced ends with the socket
+
+    do_GET = do_POST = do_HEAD = _serve  # noqa: N815
 
 
 @pytest.fixture
 def tls_server(tmp_path: Path) -> Iterator[FakeServer]:
     ca_file, cert_file, key_file = _mint(tmp_path)
-    httpd = _QuietServer(("127.0.0.1", 0), _Handler)
+    handler = type("_ServerHandler", (_Handler,), {})
+    httpd = _QuietServer(("127.0.0.1", 0), handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(cert_file), str(key_file))
     httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
     fake = FakeServer(httpd, ca_file)
-    _Handler.fake = fake
+    handler.fake = fake
     thread = threading.Thread(
         target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
     )
