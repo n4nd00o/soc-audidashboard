@@ -1,0 +1,1 @@
+<GenerateCredentialReportResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><GenerateCredentialReportResult><State>COMPLETE</State></GenerateCredentialReportResult><ResponseMetadata><RequestId>r1</RequestId></ResponseMetadata></GenerateCredentialReportResponse>

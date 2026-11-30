@@ -1,0 +1,23 @@
+id: aws-root-account
+name: AWS root account
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Checks the root user for MFA, active access keys and recent use."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "50c069d9543bb189b24a229705480c431991bd16b882006d02abbf0b4326bd0e"
+targets: [aws]
+connection: cloud_api
+credentials: [aws_session]
+permissions:
+  - "iam:GenerateCredentialReport (refreshes the report; creates no resource), iam:GetCredentialReport and iam:GetAccountSummary"
+  - "Minimum AWS permissions: managed policy SecurityAudit; read-only, changes nothing"
+references:
+  - "CIS AWS Foundations 1.4"
+  - "CIS AWS Foundations 1.5"
+  - "CIS AWS Foundations 1.7"
+  - "ISO27002:2022 8.2"
+  - "ISO27002:2022 8.5"

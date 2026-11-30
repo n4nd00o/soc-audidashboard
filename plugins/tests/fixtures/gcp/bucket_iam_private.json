@@ -1,0 +1,10 @@
+{
+  "bindings": [
+    {
+      "role": "roles/storage.admin",
+      "members": [
+        "user:admin@example.test"
+      ]
+    }
+  ]
+}

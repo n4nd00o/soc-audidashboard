@@ -1,0 +1,24 @@
+id: aws-iam-mfa-and-keys
+name: AWS IAM MFA and access keys
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Finds IAM console users without MFA, access keys older than 90 days and credentials unused for 45 days."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "d3705d57cda66fed75e25c1688b22e4f9cf536b71b7f4a650e9009f147bae443"
+targets: [aws]
+connection: cloud_api
+credentials: [aws_session]
+permissions:
+  - "iam:GenerateCredentialReport (refreshes the report; creates no resource) and iam:GetCredentialReport"
+  - "Minimum AWS permissions: managed policy SecurityAudit; read-only, changes nothing"
+references:
+  - "CIS AWS Foundations 1.10"
+  - "CIS AWS Foundations 1.12"
+  - "CIS AWS Foundations 1.13"
+  - "CIS AWS Foundations 1.14"
+  - "ISO27002:2022 5.17"
+  - "ISO27002:2022 8.5"

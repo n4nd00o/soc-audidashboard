@@ -1,0 +1,13 @@
+{
+  "nextPageToken": "b2",
+  "items": [
+    {
+      "name": "weak-bucket",
+      "iamConfiguration": {
+        "uniformBucketLevelAccess": {
+          "enabled": false
+        }
+      }
+    }
+  ]
+}

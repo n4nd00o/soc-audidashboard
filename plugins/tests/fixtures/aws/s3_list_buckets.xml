@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ListAllMyBucketsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Owner><ID>owner1</ID></Owner>
+<Buckets>
+<Bucket><Name>weak-public-bucket</Name><CreationDate>2020-01-01T00:00:00.000Z</CreationDate></Bucket>
+<Bucket><Name>hardened-bucket</Name><CreationDate>2020-01-01T00:00:00.000Z</CreationDate></Bucket>
+</Buckets></ListAllMyBucketsResult>

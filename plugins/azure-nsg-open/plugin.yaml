@@ -1,0 +1,21 @@
+id: azure-nsg-open
+name: Azure open network security groups
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Finds inbound Allow rules open to the Internet on SSH, RDP, other administration ports or all ports."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "1324dcfceb0111b46681c087e2d95ec41f7850e1d0d5bef147fd1a8740077de3"
+targets: [azure]
+connection: cloud_api
+credentials: [azure_arm_token]
+permissions:
+  - "ARM GET Microsoft.Network/networkSecurityGroups (list)"
+  - "Minimum Azure role: Reader on the subscription; read-only"
+references:
+  - "CIS Azure Foundations 6.1"
+  - "CIS Azure Foundations 6.2"
+  - "ISO27002:2022 8.20"

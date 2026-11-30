@@ -1,0 +1,3 @@
+<GetAccountSummaryResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><GetAccountSummaryResult><SummaryMap>
+<entry><key>AccountMFAEnabled</key><value>0</value></entry><entry><key>Users</key><value>3</value></entry>
+</SummaryMap></GetAccountSummaryResult></GetAccountSummaryResponse>

@@ -1,0 +1,21 @@
+id: aws-s3-public-buckets
+name: AWS S3 public buckets
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Finds S3 buckets reachable by the public: missing Block Public Access, public policies and ACL grants to AllUsers or AuthenticatedUsers."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "4f73667d1f2738e0799041f7d108d0f363c58c3d04b70128d6b0293ba769f8eb"
+targets: [aws]
+connection: cloud_api
+credentials: [aws_session]
+permissions:
+  - "s3:ListAllMyBuckets (GET /)"
+  - "s3:GetBucketPublicAccessBlock, s3:GetBucketPolicyStatus, s3:GetBucketAcl (GET bucket subresources)"
+  - "Minimum AWS permissions: managed policy SecurityAudit; read-only, changes nothing"
+references:
+  - "CIS AWS Foundations 2.1.4"
+  - "ISO27002:2022 8.3"

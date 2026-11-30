@@ -1,0 +1,16 @@
+{
+  "value": [
+    {
+      "name": "VirtualMachines",
+      "properties": {
+        "pricingTier": "Standard"
+      }
+    },
+    {
+      "name": "KeyVaults",
+      "properties": {
+        "pricingTier": "Standard"
+      }
+    }
+  ]
+}

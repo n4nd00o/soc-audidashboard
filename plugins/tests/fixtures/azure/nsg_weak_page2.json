@@ -1,0 +1,40 @@
+{
+  "value": [
+    {
+      "id": "/subscriptions/s/providers/Microsoft.Network/networkSecurityGroups/nsg-rdp",
+      "name": "nsg-rdp",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "range",
+            "properties": {
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "",
+              "destinationPortRange": "",
+              "priority": 100,
+              "destinationPortRanges": [
+                "3380-3400"
+              ],
+              "sourceAddressPrefixes": [
+                "0.0.0.0/0"
+              ]
+            }
+          },
+          {
+            "name": "all",
+            "properties": {
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "Tcp",
+              "sourceAddressPrefix": "*",
+              "destinationPortRange": "*",
+              "priority": 200
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

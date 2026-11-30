@@ -1,0 +1,49 @@
+{
+  "items": [
+    {
+      "name": "allow-rdp",
+      "network": "global/networks/default",
+      "direction": "INGRESS",
+      "disabled": false,
+      "sourceRanges": [
+        "0.0.0.0/0"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "tcp",
+          "ports": [
+            "3380-3400"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "allow-everything",
+      "network": "global/networks/default",
+      "direction": "INGRESS",
+      "disabled": false,
+      "sourceRanges": [
+        "0.0.0.0/0"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "all"
+        }
+      ]
+    },
+    {
+      "name": "allow-tcp-any",
+      "network": "global/networks/default",
+      "direction": "INGRESS",
+      "disabled": false,
+      "sourceRanges": [
+        "0.0.0.0/0"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "tcp"
+        }
+      ]
+    }
+  ]
+}

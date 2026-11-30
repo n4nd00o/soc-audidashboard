@@ -1,0 +1,19 @@
+{
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/reports/authenticationMethods/userRegistrationDetails?$skiptoken=p2",
+  "value": [
+    {
+      "id": "u1",
+      "userPrincipalName": "ana@example.test",
+      "userType": "member",
+      "isMfaRegistered": false,
+      "isAdmin": true
+    },
+    {
+      "id": "u2",
+      "userPrincipalName": "bia@example.test",
+      "userType": "member",
+      "isMfaRegistered": true,
+      "isAdmin": false
+    }
+  ]
+}
