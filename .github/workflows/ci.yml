@@ -164,6 +164,30 @@ jobs:
         working-directory: deploy
         run: docker compose --profile lab down -v
 
+  aws-moto:
+    name: aws plugins (moto_server over self-signed TLS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AUDIDASH_AWS_MOTO: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install (locked; moto and boto3 are dev-only)
+        run: uv sync --locked
+
+      # The test mints a throwaway CA and certificate (tls_fixture), starts moto_server on
+      # 127.0.0.1 with them, seeds a weak account with boto3 (public bucket, open security
+      # group, console user without MFA, unencrypted RDS instance) and runs the AWS plugins
+      # through the SDK in fixture mode. No real AWS credential is involved.
+      - name: AWS plugins against moto (marker aws_moto)
+        run: uv run pytest -m aws_moto -p no:pytest-qt plugins/tests/cloud/test_cloud_aws_moto.py -q
+
   powershell-fixtures:
     name: powershell plugins (pwsh, recorded fixtures)
     runs-on: ubuntu-latest
