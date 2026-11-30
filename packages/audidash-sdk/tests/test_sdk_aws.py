@@ -12,7 +12,7 @@ from audidash_sdk.aws import (
     endpoint_host,
     parse_aws_error,
 )
-from audidash_sdk.errors import CloudAccessDenied, CredentialError, HttpError
+from audidash_sdk.errors import CloudAccessDenied, CredentialError, HttpError, PaginationLimit
 from tls_fixture import FakeServer, Reply, Seen, fixture_mode, tls_server  # noqa: F401
 
 NOW = datetime(2026, 11, 29, 12, 0, 0, tzinfo=UTC)
@@ -161,15 +161,30 @@ def test_query_api_pages_without_truncation_flag_use_marker_like_rds(
     assert len(list(aws().query_api_pages("rds", "us-east-1", "DescribeDBInstances", {}, "v"))) == 2
 
 
-def test_query_api_pages_stop_on_a_repeated_token_and_at_max_pages(
+def test_query_api_pages_raise_on_a_repeated_token(fixture_mode: FakeServer) -> None:
+    fixture_mode.route("/", Reply(200, iam_page(["a"], "same")))
+    pages = aws().query_api_pages("iam", "us-east-1", "ListUsers", {}, "v")
+    with pytest.raises(PaginationLimit, match="loop"):
+        list(pages)
+
+
+def test_query_api_pages_raise_instead_of_returning_a_partial_listing(
     fixture_mode: FakeServer,
 ) -> None:
-    fixture_mode.route("/", Reply(200, iam_page(["a"], "same")))
-    assert len(list(aws().query_api_pages("iam", "us-east-1", "ListUsers", {}, "v"))) == 2
     counter = iter(range(100))
     fixture_mode.route("/", lambda _s: Reply(200, iam_page(["a"], f"m{next(counter)}")))
     limited = aws().query_api_pages("iam", "us-east-1", "ListUsers", {}, "v", max_pages=3)
-    assert len(list(limited)) == 3
+    with pytest.raises(PaginationLimit, match="3 pages"):
+        list(limited)
+    assert len(fixture_mode.seen) == 3
+
+
+def test_query_api_pages_cap_the_aggregate_bytes(fixture_mode: FakeServer) -> None:
+    counter = iter(range(100))
+    fixture_mode.route("/", lambda _s: Reply(200, iam_page(["a" * 300], f"m{next(counter)}")))
+    pages = aws().query_api_pages("iam", "us-east-1", "ListUsers", {}, "v", max_total_bytes=1000)
+    with pytest.raises(PaginationLimit, match="bytes"):
+        list(pages)
 
 
 # ---- errors ---------------------------------------------------------------------------------
@@ -267,18 +282,20 @@ def test_json_api_maps_errors_and_rejects_non_objects(fixture_mode: FakeServer) 
 # ---- S3 -------------------------------------------------------------------------------------
 
 
-def test_s3_get_uses_virtual_host_style_for_plain_bucket_names(fixture_mode: FakeServer) -> None:
-    fixture_mode.route("/", Reply(200, b"<Policy/>"))
+def test_s3_get_always_uses_path_style_so_bucket_names_never_become_hostnames(
+    fixture_mode: FakeServer,
+) -> None:
+    fixture_mode.route("/my-bucket", Reply(200, b"<Policy/>"))
     response = aws().s3_get("my-bucket", "policyStatus")
     assert response.body == b"<Policy/>"
     seen = fixture_mode.seen[0]
-    assert (seen.method, seen.path) == ("GET", "/?policyStatus")
-    assert seen.headers["host"] == "my-bucket.s3.us-east-1.amazonaws.com"
+    assert (seen.method, seen.path) == ("GET", "/my-bucket?policyStatus")
+    assert seen.headers["host"] == "s3.us-east-1.amazonaws.com"
     assert seen.headers["x-amz-content-sha256"].startswith("e3b0c442")
     assert "/us-east-1/s3/aws4_request" in seen.headers["authorization"]
 
 
-def test_s3_get_uses_path_style_for_dotted_or_unsafe_bucket_names(fixture_mode: FakeServer) -> None:
+def test_s3_get_dotted_bucket_and_regional_host(fixture_mode: FakeServer) -> None:
     fixture_mode.route("/my.dotted.bucket", Reply(200, b"x"))
     aws().s3_get("my.dotted.bucket", "acl", region="eu-west-1")
     seen = fixture_mode.seen[0]
@@ -287,20 +304,21 @@ def test_s3_get_uses_path_style_for_dotted_or_unsafe_bucket_names(fixture_mode: 
 
 
 def test_s3_get_without_subresource_and_with_a_key(fixture_mode: FakeServer) -> None:
-    fixture_mode.route("/folder/a%20b.txt", Reply(200, b"x"))
+    fixture_mode.route("/my-bucket/folder/a%20b.txt", Reply(200, b"x"))
     aws().s3_get("my-bucket", key="folder/a b.txt")
-    assert fixture_mode.seen[0].path == "/folder/a%20b.txt"
+    assert fixture_mode.seen[0].path == "/my-bucket/folder/a%20b.txt"
 
 
 def test_s3_get_raises_the_parsed_xml_error(fixture_mode: FakeServer) -> None:
     fixture_mode.route(
-        "/", Reply(404, b"<Error><Code>NoSuchBucketPolicy</Code><Message>none</Message></Error>")
+        "/my-bucket",
+        Reply(404, b"<Error><Code>NoSuchBucketPolicy</Code><Message>none</Message></Error>"),
     )
     with pytest.raises(AwsError) as caught:
         aws().s3_get("my-bucket", "policy")
     assert caught.value.code == "NoSuchBucketPolicy"
     fixture_mode.route(
-        "/", Reply(403, b"<Error><Code>AccessDenied</Code><Message>m</Message></Error>")
+        "/my-bucket", Reply(403, b"<Error><Code>AccessDenied</Code><Message>m</Message></Error>")
     )
     with pytest.raises(AwsAccessDenied):
         aws().s3_get("my-bucket", "policy")
