@@ -19,8 +19,8 @@ from typing import Any
 from pydantic import SecretStr
 
 from audidash_core import credentials
+from audidash_core.client._secrets import ServiceError, keyring_call, resolve_key_file
 from audidash_core.client.api import AssetInfo
-from audidash_core.client.config import ClientError
 from audidash_core.client.remote_targets import AddressChanged, get_settings, to_target
 from audidash_core.manifest import TRANSPORT_SECRET_NAMES, PluginManifest
 from audidash_core.remote import RemoteError
@@ -53,15 +53,8 @@ TransportBuilder = Callable[[RemoteTarget, str, HostKeyStore], Any]
 HostKeyFetcher = Callable[[str, int], HostKey]
 
 
-class RemoteServiceError(ClientError):
-    """A remote-path refusal with a one-line, secret-free PT-BR message.
-
-    ``invalid_input`` marks a refusal caused by what the user supplied (CLI usage error).
-    """
-
-    def __init__(self, message: str, *, invalid_input: bool = False) -> None:
-        super().__init__(message)
-        self.invalid_input = invalid_input
+class RemoteServiceError(ServiceError):
+    """A remote-path refusal with a one-line, secret-free PT-BR message."""
 
 
 @dataclass(frozen=True)
@@ -76,6 +69,7 @@ class HostKeyView:
 
 
 def blocked_result(manifest: PluginManifest, target: str, reason: str) -> RunResult:
+    """A ``blocked`` result for a run refused before anything was executed or connected."""
     now = datetime.now(UTC)
     return RunResult(
         plugin_id=manifest.id,
@@ -235,27 +229,22 @@ def reset_host_keys(*, store: HostKeyStore | None = None) -> None:
 # ---------------------------------------------------------------- credentials
 
 
-def _check_secret(name: str, value: SecretStr) -> None:
+def set_credential(asset_id: str, name: str, value: SecretStr) -> None:
+    """Store a login secret of the asset in the OS keyring (``ssh_key`` holds a file path)."""
     if name not in TRANSPORT_SECRET_NAMES:
         allowed = ", ".join(sorted(TRANSPORT_SECRET_NAMES))
         raise RemoteServiceError(
             f"nome de credencial desconhecido; use um de: {allowed}", invalid_input=True
         )
-    if name == "ssh_key" and not Path(value.get_secret_value()).expanduser().is_file():
-        raise RemoteServiceError(
-            "ssh_key deve ser o caminho de um arquivo de chave existente", invalid_input=True
-        )
-
-
-def set_credential(asset_id: str, name: str, value: SecretStr) -> None:
-    """Store a login secret of the asset in the OS keyring (``ssh_key`` holds a file path)."""
-    _check_secret(name, value)
     if name == "ssh_key":
-        value = SecretStr(str(Path(value.get_secret_value()).expanduser().resolve()))
+        value = resolve_key_file(
+            value, name, "um arquivo de chave existente", error=RemoteServiceError
+        )
     _keyring(lambda: credentials.set_credential(asset_id, name, value))
 
 
 def delete_credential(asset_id: str, name: str) -> bool:
+    """Remove a stored login secret; False when there was none."""
     return _keyring(lambda: credentials.delete_credential(asset_id, name))
 
 
@@ -265,16 +254,4 @@ def list_credential_names(asset_id: str) -> list[str]:
 
 
 def _keyring[T](action: Callable[[], T]) -> T:
-    try:
-        return action()
-    except credentials.CredentialsBackendUnavailable:
-        raise RemoteServiceError("chaveiro do sistema indisponível ou bloqueado") from None
-    except credentials.SecretTooShort:
-        raise RemoteServiceError(
-            f"valor curto demais (mínimo {credentials.MIN_SECRET_CHARS} caracteres)",
-            invalid_input=True,
-        ) from None
-    except ValueError:
-        raise RemoteServiceError(
-            "ativo ou nome de credencial inválido", invalid_input=True
-        ) from None
+    return keyring_call(action, RemoteServiceError)
