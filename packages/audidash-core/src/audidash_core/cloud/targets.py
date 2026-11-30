@@ -17,8 +17,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from audidash_core import credentials
-from audidash_core.client.config import ClientError, ConfigError, ensure_private_dir, write_private
-from audidash_core.client.remote_targets import locked
+from audidash_core.client._fsutil import ensure_private_dir, locked, write_private
+from audidash_core.client.config import ClientError, ConfigError
 
 SETTINGS_FILE = "cloud_targets.json"
 LOCK_FILE = "cloud_targets.lock"

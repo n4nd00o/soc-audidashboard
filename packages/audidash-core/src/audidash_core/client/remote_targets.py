@@ -12,19 +12,15 @@ is refused (``AddressChanged``) until the user saves the connection again. Read-
 cycles hold an in-process lock plus a lock file, so two processes do not lose each other's edits.
 """
 
-import contextlib
 import json
-import os
-import sys
-import threading
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, StrictInt, ValidationError, model_validator
 
 from audidash_core import credentials
-from audidash_core.client.config import ClientError, ConfigError, ensure_private_dir, write_private
+from audidash_core.client._fsutil import ensure_private_dir, locked, write_private
+from audidash_core.client.config import ClientError, ConfigError
 from audidash_core.manifest import TargetType
 from audidash_core.remote.hostkeys import normalize_endpoint
 from audidash_core.remote.target import DEFAULT_PORTS, RemoteTarget
@@ -32,7 +28,6 @@ from audidash_core.remote.target import DEFAULT_PORTS, RemoteTarget
 SETTINGS_FILE = "remote_targets.json"
 LOCK_FILE = "remote_targets.lock"
 Connection = Literal["ssh", "winrm"]
-_LOCK = threading.RLock()
 
 
 class AddressChanged(ValueError):
@@ -112,44 +107,6 @@ def load_settings(directory: Path) -> dict[str, RemoteSettings]:
 
 def get_settings(directory: Path, asset_id: str) -> RemoteSettings | None:
     return load_settings(directory).get(asset_id)
-
-
-@contextlib.contextmanager
-def locked(directory: Path, lock_file: str = LOCK_FILE) -> Iterator[None]:
-    """Serialise read-modify-write cycles: thread lock plus an OS lock on a lock file."""
-    with _LOCK:
-        ensure_private_dir(directory)
-        with open(directory / lock_file, "a+b") as handle:  # noqa: PTH123
-            _lock_file(handle.fileno())
-            try:
-                yield
-            finally:
-                _unlock_file(handle.fileno())
-
-
-def _lock_file(fd: int) -> None:
-    if sys.platform == "win32":
-        import msvcrt
-
-        os.lseek(fd, 0, os.SEEK_SET)
-        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)  # blocks for ~10 s, then raises OSError
-    else:
-        import fcntl
-
-        fcntl.flock(fd, fcntl.LOCK_EX)
-
-
-def _unlock_file(fd: int) -> None:
-    if sys.platform == "win32":
-        import msvcrt
-
-        os.lseek(fd, 0, os.SEEK_SET)
-        with contextlib.suppress(OSError):
-            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-
-        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 def _save(directory: Path, settings: dict[str, RemoteSettings]) -> None:

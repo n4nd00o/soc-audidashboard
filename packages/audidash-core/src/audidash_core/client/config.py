@@ -9,15 +9,16 @@ inside a 0700 directory on POSIX; on Windows the files inherit the user-profile 
 from __future__ import annotations
 
 import json
-import os
 import re
-import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from platformdirs import user_config_dir
+
+from audidash_core.client._fsutil import ensure_private_dir as ensure_private_dir
+from audidash_core.client._fsutil import write_private as write_private
 
 APP_NAME = "audidash"
 
@@ -67,24 +68,6 @@ class ClientConfig:
     @property
     def token_path(self) -> Path:
         return self.directory / "token.json"
-
-
-def ensure_private_dir(directory: Path) -> None:
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if sys.platform != "win32":
-        os.chmod(directory, 0o700)
-
-
-def write_private(path: Path, data: bytes) -> None:
-    """Atomically (re)write `path`, created owner-only (0600 on POSIX)."""
-    temp = path.with_name(path.name + ".tmp")
-    temp.unlink(missing_ok=True)
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(data)
-    if sys.platform != "win32":
-        os.chmod(temp, 0o600)
-    os.replace(temp, path)
 
 
 def is_enrolled(directory: Path) -> bool:
