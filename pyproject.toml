@@ -73,6 +73,8 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 # the broker tests import the SDK TLS fixtures (via cloud_fixture.py) by name and use them
 "packages/audidash-core/tests/test_cloud_broker_*.py" = ["S101", "F811"]
 "packages/audidash-core/tests/test_cloud_facade.py" = ["S101", "F811"]
+# the cloud CLI tests import the shared fixtures (cli_cloud_support.py) by name and use them
+"packages/audidash-core/tests/test_cli_*cloud*.py" = ["S101", "F811"]
 
 [tool.mypy]
 strict = true
