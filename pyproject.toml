@@ -34,6 +34,8 @@ dev = [
     "pip-audit>=2.7",
     "types-paramiko>=5.1.0.20261125",
     "botocore>=1.44.13",
+    "moto[server]>=5",
+    "boto3>=1.44.15",
 ]
 
 [tool.pytest.ini_options]
@@ -45,6 +47,7 @@ filterwarnings = [
 markers = [
     "e2e: drives the real docker compose stack (needs AUDIDASH_E2E=1; run by the CI compose-smoke job)",
     "ssh_lab: runs the Linux plugins through SshTransport against lab/ssh-target (needs AUDIDASH_SSH_LAB=1; run by the CI ssh-lab job)",
+    "aws_moto: runs the AWS plugins against moto_server over TLS (needs AUDIDASH_AWS_MOTO=1; run by the CI aws-moto job)",
     "network_blackhole: needs 10.255.255.1 to silently drop packets (skip with AUDIDASH_SKIP_BLACKHOLE=1)",
 ]
 
