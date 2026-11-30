@@ -10,10 +10,16 @@ are in the credentials dialog and the OS keyring).
 from pathlib import Path
 
 from audidash_core.cli_format import clean_line
-from audidash_core.client import cloud
+from audidash_core.client import cloud, service
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientError
-from audidash_core.cloud.targets import CloudSettings, proposed_pin, repins
+from audidash_core.cloud.targets import (
+    UNCHECKED,
+    CloudSettings,
+    Unchecked,
+    proposed_pin,
+    repins,
+)
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
@@ -29,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from audidash_desktop.dialogs.common import ERROR_STYLE, plain_label
 from audidash_desktop.messages import client_error_text
+from audidash_desktop.workers import run_in_thread
 
 PROVIDER_LABELS = {"aws": "AWS", "azure": "Azure", "gcp": "GCP"}
 NO_PIN_TEXT = (
@@ -56,6 +63,8 @@ class CloudTargetDialog(QDialog):
         self._dir = directory
         self._pin = proposed_pin(asset.asset_type.value, asset.address)
         self.confirm_box: QMessageBox | None = None
+        self._fresh = asset  # the asset as the server lists it when the user saves
+        self._previous: CloudSettings | None = None
         self.setWindowTitle("Conexão de nuvem")
         self._build_ui()
         self._load()
@@ -104,35 +113,66 @@ class CloudTargetDialog(QDialog):
         self.status_label.setText(text)
         self.status_label.setStyleSheet(ERROR_STYLE)
 
-    def _current(self) -> CloudSettings | None:
+    def _read_previous(self) -> CloudSettings | None | Unchecked:
+        """The saved target, None when there is none, or ``UNCHECKED`` after a shown failure."""
         try:
             return cloud.get_cloud_target(self._dir, self._asset.id)
         except ClientError as exc:
             self._status(client_error_text(exc))
-            return None
+            return UNCHECKED
 
     def _load(self) -> None:
         is_aws = self._asset.asset_type.value == "aws"
         self.regions_edit.setVisible(is_aws)
         self._regions_row.setVisible(is_aws)
-        current = self._current()
-        self.remove_button.setEnabled(current is not None)
+        current = self._read_previous()
+        shown = current if isinstance(current, CloudSettings) else None
+        self.remove_button.setEnabled(shown is not None)
         if is_aws:
-            self.regions_edit.setText(", ".join(current.regions if current else ("us-east-1",)))
+            self.regions_edit.setText(", ".join(shown.regions if shown else ("us-east-1",)))
         if self._pin is None:
             self.save_button.setEnabled(False)
             self._status(NO_PIN_TEXT)
 
     # ------------------------------------------------------------------ actions
 
+    def _fetch_fresh(self) -> AssetInfo:
+        """The asset as the server lists it NOW (runs in a worker thread)."""
+        assets = service.list_assets(directory=self._dir)
+        return cloud.resolve_asset(assets, self._asset.id)
+
     def save(self) -> None:
-        previous = self._current()
-        if previous is not None and repins(previous, self._pin) and self._pin is not None:
+        """Refresh the asset (its address may have changed since the list was loaded), then pin."""
+        self.save_button.setEnabled(False)
+        run_in_thread(self._fetch_fresh, on_ok=self._on_fresh, on_err=self._on_refresh_failed)
+
+    def _on_refresh_failed(self, message: str) -> None:
+        self.save_button.setEnabled(True)
+        self._status(message)
+
+    def _on_fresh(self, fresh: object) -> None:
+        if not isinstance(fresh, AssetInfo):
+            self._on_refresh_failed("Resposta inesperada do servidor.")
+            return
+        self.save_button.setEnabled(True)
+        self._fresh = fresh
+        self._pin = proposed_pin(fresh.asset_type.value, fresh.address)
+        if self._pin is None:
+            self.pinned_label.setText("-")
+            self._status(NO_PIN_TEXT)
+            return
+        self.pinned_label.setText(self._pin[1])
+        previous = self._read_previous()
+        if isinstance(previous, Unchecked):
+            return  # a damaged file: the message is shown and nothing is committed
+        self._previous = previous
+        if previous is not None and repins(previous, self._pin):
             self._ask_repin(previous, self._pin[1])
             return
         self._commit()
 
     def _ask_repin(self, previous: CloudSettings, new_pin: str) -> None:
+        self.save_button.setEnabled(False)
         text = f"{previous.pinned_id} → {new_pin}\n\n{REPIN_NOTE}"
         box = QMessageBox(QMessageBox.Icon.Warning, REPIN_TITLE, text, parent=self)
         box.setTextFormat(Qt.TextFormat.PlainText)
@@ -149,12 +189,15 @@ class CloudTargetDialog(QDialog):
 
     def _repin_finished(self, _code: int) -> None:
         self.confirm_box = None
+        self.save_button.setEnabled(self._pin is not None)
 
     def _commit(self) -> None:
         is_aws = self._asset.asset_type.value == "aws"
         regions = _split_regions(self.regions_edit.text()) if is_aws else None
         try:
-            cloud.set_cloud_target(self._dir, self._asset, regions=regions)
+            cloud.set_cloud_target(
+                self._dir, self._fresh, regions=regions, expected_previous=self._previous
+            )
         except ClientError as exc:
             self._status(client_error_text(exc))
             return

@@ -11,7 +11,7 @@ keyring call runs in a worker thread.
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
 from audidash_core.cli_format import clean_line
 from audidash_core.client import cloud, remote
@@ -62,9 +62,9 @@ class _Backend(NamedTuple):
     """The service calls (and the names a form offers) for one kind of asset."""
 
     names: list[str]
-    list_names: Callable[..., Any]
-    store: Callable[..., Any]
-    delete: Callable[..., Any]
+    list_names: Callable[[str], list[str]]
+    store: Callable[[str, str, SecretStr], str | None]  # returns an advice to show, if any
+    delete: Callable[[str, str], bool]
 
 
 def _backend(asset: AssetInfo) -> _Backend:
@@ -118,7 +118,7 @@ class CredentialsDialog(QDialog):
         form.addRow(plain_label("Credencial"), self.name_combo)
         form.addRow(plain_label("Valor"), value_row)
         layout = QVBoxLayout(self)
-        layout.addWidget(plain_label(f"Ativo: {self._asset.name}"))
+        layout.addWidget(plain_label(clean_line(f"Ativo: {self._asset.name}")))
         layout.addWidget(plain_label("Credenciais cadastradas (os valores nunca são exibidos):"))
         layout.addLayout(self.names_layout)
         layout.addWidget(self.empty_label)
@@ -152,13 +152,20 @@ class CredentialsDialog(QDialog):
         for name in shown:
             self.names_layout.addWidget(self._row(name))
 
+    def _on_delete_clicked(self) -> None:
+        button = self.sender()
+        name = button.property("credential") if button is not None else None
+        if isinstance(name, str):
+            self.delete(name)
+
     def _row(self, name: str) -> QWidget:
         row = QWidget()
-        label = plain_label(name)
+        label = plain_label(clean_line(name))
         label.setObjectName("credentialName")
         delete = QPushButton("Excluir")
-        delete.setAccessibleName(f"Excluir {name}")
-        delete.clicked.connect(lambda: self.delete(name))
+        delete.setAccessibleName(clean_line(f"Excluir {name}"))
+        delete.setProperty("credential", name)
+        delete.clicked.connect(self._on_delete_clicked)  # bound slot: no closure over self
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(label, 1)

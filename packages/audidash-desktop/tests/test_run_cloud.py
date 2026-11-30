@@ -14,7 +14,8 @@ from audidash_core.runner import RunResult, RunStatus
 from audidash_core.scoring import Criticality
 from audidash_desktop.dialogs.cloud_consent import CloudConsentDialog
 from audidash_desktop.pages.run import CLOUD_NEEDS_ASSET, RunPage
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QCheckBox
 from pytestqt.qtbot import QtBot
 from test_run_page import confirm, load_assets, logged_in, make_page, make_plugin, sign_all
@@ -105,9 +106,12 @@ def _page(
     *,
     official: bool = False,
     asset_row: int = 1,
+    configured: bool = True,
     **over: Any,
 ) -> RunPage:
     logged_in(monkeypatch)
+    if configured:
+        save_settings(isolated, AWS_ID, CloudSettings(provider="aws", pinned_id=ACCOUNT))
     fields: dict[str, Any] = {
         "runtime": "python",
         "execution": "local",
@@ -263,7 +267,48 @@ def test_allowing_a_checked_credential_runs_with_exactly_that_approval(
     assert fake.calls[0]["approved_credentials"] == APPROVED
 
 
-def test_allowing_with_nothing_checked_approves_nothing(
+def test_allow_stays_disabled_until_a_token_is_ticked(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page, dialog = _community_dialog(qtbot, settings, tmp_path, isolated, monkeypatch, FakeCloud())
+    assert not dialog.allow_button.isEnabled()
+
+    dialog.checks["aws_session"].setChecked(True)
+    assert dialog.allow_button.isEnabled()
+    dialog.checks["aws_session"].setChecked(False)
+    assert not dialog.allow_button.isEnabled()
+    dialog.reject()
+
+
+@pytest.mark.parametrize("how", ["escape", "window_close", "enter"])
+def test_escape_the_window_x_and_enter_never_accept_the_consent(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+) -> None:
+    fake = FakeCloud()
+    page, dialog = _community_dialog(qtbot, settings, tmp_path, isolated, monkeypatch, fake)
+    dialog.checks["aws_session"].setChecked(True)  # even with a box ticked
+
+    if how == "escape":
+        QTest.keyClick(dialog, Qt.Key.Key_Escape)
+    elif how == "enter":
+        QTest.keyClick(dialog, Qt.Key.Key_Return)
+    else:
+        dialog.close()
+
+    qtbot.waitUntil(lambda: page.cloud.dialog is None, timeout=2000)
+    assert fake.calls == [] and page.worker is None
+
+
+def test_a_community_plugin_without_declared_tokens_asks_nothing(
     qtbot: QtBot,
     settings: QSettings,
     tmp_path: Path,
@@ -271,39 +316,63 @@ def test_allowing_with_nothing_checked_approves_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = FakeCloud()
-    page, dialog = _community_dialog(qtbot, settings, tmp_path, isolated, monkeypatch, fake)
+    _install(monkeypatch, fake)
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch, credentials=[])
+    dialog = confirm(qtbot, page)
 
     with qtbot.waitSignal(page.run_finished, timeout=RUN_TIMEOUT_MS):
-        dialog.allow_button.click()
+        dialog.run_button.click()
 
+    assert page.cloud.dialog is None
     assert fake.calls[0]["approved_credentials"] == frozenset()
 
 
-def test_without_consent_the_real_facade_blocks_before_minting(
+@pytest.mark.parametrize(
+    ("setup", "reason"),
+    [("none", "cloud_not_configured"), ("moved", "cloud_address_changed")],
+)
+def test_a_run_that_cannot_start_asks_for_no_consent(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    setup: str,
+    reason: str,
+) -> None:
+    if setup == "moved":
+        save_settings(isolated, AWS_ID, CloudSettings(provider="aws", pinned_id="210987654321"))
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch, configured=False)
+    dialog = confirm(qtbot, page)
+
+    with qtbot.waitSignal(page.run_finished, timeout=RUN_TIMEOUT_MS) as blocker:
+        dialog.run_button.click()
+
+    assert page.cloud.dialog is None  # the real façade reported it, nothing was asked
+    assert blocker.args[0].reason == reason
+    assert REASON_LABELS[reason] in page.status_label.text()
+
+
+def test_closing_the_page_during_a_cloud_run_drops_the_late_signals(
     qtbot: QtBot,
     settings: QSettings,
     tmp_path: Path,
     isolated: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    minted: list[object] = []
-
-    def broker(*args: object) -> dict[str, object]:
-        minted.append(args)
-        return {}
-
-    monkeypatch.setattr(cloud, "_broker", lambda: broker)
-    save_settings(isolated, AWS_ID, CloudSettings(provider="aws", pinned_id=ACCOUNT))
-    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch)
+    fake = FakeCloud(block=True)
+    _install(monkeypatch, fake)
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch, official=True)
+    finished: list[object] = []
+    page.run_finished.connect(lambda *args: finished.append(args))
     confirm(qtbot, page).run_button.click()
-    dialog = _consent(page)
+    qtbot.waitUntil(fake.started.is_set, timeout=5000)
 
-    with qtbot.waitSignal(page.run_finished, timeout=RUN_TIMEOUT_MS) as blocker:
-        dialog.allow_button.click()
+    page.shutdown()  # cancels and waits for the worker
+    qtbot.wait(300)  # let any queued signal arrive
 
-    result = blocker.args[0]
-    assert result.reason == "cloud_credentials_not_approved" and minted == []
-    assert REASON_LABELS["cloud_credentials_not_approved"] in page.status_label.text()
+    assert fake.cancel_seen
+    assert finished == []
 
 
 def test_closing_the_page_closes_a_pending_consent(
@@ -329,7 +398,6 @@ def test_the_consent_texts_are_plain(
     isolated: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QLabel
 
     page, dialog = _community_dialog(qtbot, settings, tmp_path, isolated, monkeypatch, FakeCloud())

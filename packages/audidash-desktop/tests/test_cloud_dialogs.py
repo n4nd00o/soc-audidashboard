@@ -4,7 +4,9 @@ from pathlib import Path
 import keyring
 import pytest
 from audidash_core import credentials
+from audidash_core.client import service
 from audidash_core.client.api import AssetInfo
+from audidash_core.client.config import ClientError
 from audidash_core.cloud.targets import CloudSettings, get_settings, save_settings
 from audidash_core.manifest import TargetType
 from audidash_core.scoring import Criticality
@@ -28,6 +30,14 @@ def _asset(
     return AssetInfo(
         id=ASSET_ID, name=name, address=address, asset_type=kind, criticality=Criticality.medium
     )
+
+
+@pytest.fixture(autouse=True)
+def server(monkeypatch: pytest.MonkeyPatch) -> list[AssetInfo]:
+    """What the server lists when a dialog refreshes its asset (tests may change it)."""
+    assets = [_asset()]
+    monkeypatch.setattr(service, "list_assets", lambda *_a, **_k: list(assets))
+    return assets
 
 
 @pytest.fixture
@@ -88,7 +98,7 @@ def test_an_invalid_region_shows_a_message_and_saves_nothing(qtbot: QtBot, tmp_p
 
     dialog.save_button.click()
 
-    assert "região" in dialog.status_label.text()
+    qtbot.waitUntil(lambda: "região" in dialog.status_label.text(), timeout=3000)
     assert get_settings(tmp_path, ASSET_ID) is None
 
 
@@ -128,6 +138,7 @@ def test_a_changed_pin_asks_with_old_and_new_and_defaults_to_cancel(
 
     dialog.save_button.click()
 
+    qtbot.waitUntil(lambda: dialog.confirm_box is not None, timeout=3000)
     box = dialog.confirm_box
     assert box is not None
     assert f"{OTHER_ACCOUNT} → {ACCOUNT}" in box.text()
@@ -141,10 +152,12 @@ def test_a_changed_pin_asks_with_old_and_new_and_defaults_to_cancel(
 def test_cancelling_the_repin_keeps_the_old_pin(qtbot: QtBot, tmp_path: Path) -> None:
     dialog = _repin_dialog(qtbot, tmp_path)
     dialog.save_button.click()
+    qtbot.waitUntil(lambda: dialog.confirm_box is not None, timeout=3000)
     box = dialog.confirm_box
     assert box is not None
+    cancel = next(b for b in box.buttons() if b.text() == "Cancelar")
 
-    box.escapeButton().click()
+    cancel.click()  # the real button, not the escape shortcut
 
     settings = get_settings(tmp_path, ASSET_ID)
     assert settings is not None and settings.pinned_id == OTHER_ACCOUNT
@@ -153,6 +166,7 @@ def test_cancelling_the_repin_keeps_the_old_pin(qtbot: QtBot, tmp_path: Path) ->
 def test_confirming_the_repin_saves_the_new_pin(qtbot: QtBot, tmp_path: Path) -> None:
     dialog = _repin_dialog(qtbot, tmp_path)
     dialog.save_button.click()
+    qtbot.waitUntil(lambda: dialog.confirm_box is not None, timeout=3000)
     box = dialog.confirm_box
     assert box is not None
     accept = next(
@@ -185,6 +199,69 @@ def test_the_asset_name_is_shown_as_plain_text(qtbot: QtBot, tmp_path: Path) -> 
 
     assert all(label.textFormat() == Qt.TextFormat.PlainText for label in labels)
     assert any("<b>x</b>" in label.text() for label in labels)
+
+
+def test_the_pin_comes_from_a_fresh_address_of_the_server(
+    qtbot: QtBot, tmp_path: Path, server: list[AssetInfo]
+) -> None:
+    dialog = CloudTargetDialog(_asset(), tmp_path)  # the list still showed ACCOUNT
+    qtbot.addWidget(dialog)
+    server[:] = [_asset(address=OTHER_ACCOUNT)]  # the server changed it meanwhile
+
+    with qtbot.waitSignal(dialog.saved, timeout=3000):
+        dialog.save_button.click()
+
+    settings = get_settings(tmp_path, ASSET_ID)
+    assert settings is not None and settings.pinned_id == OTHER_ACCOUNT
+
+
+def test_a_failed_refresh_saves_nothing(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(*_a: object, **_k: object) -> list[AssetInfo]:
+        raise ClientError("sem rede")
+
+    monkeypatch.setattr(service, "list_assets", down)
+    dialog = CloudTargetDialog(_asset(), tmp_path)
+    qtbot.addWidget(dialog)
+
+    dialog.save_button.click()
+
+    qtbot.waitUntil(lambda: "sem rede" in dialog.status_label.text(), timeout=3000)
+    assert get_settings(tmp_path, ASSET_ID) is None
+    assert dialog.save_button.isEnabled()
+
+
+def test_a_concurrent_change_during_the_confirmation_is_not_overwritten(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    dialog = _repin_dialog(qtbot, tmp_path)
+    dialog.save_button.click()
+    qtbot.waitUntil(lambda: dialog.confirm_box is not None, timeout=3000)
+    box = dialog.confirm_box
+    assert box is not None
+    third = CloudSettings(provider="aws", pinned_id="111111111111")
+    save_settings(tmp_path, ASSET_ID, third)  # someone else re-pins while the box is open
+    accept = next(
+        b for b in box.buttons() if box.buttonRole(b) == QMessageBox.ButtonRole.AcceptRole
+    )
+
+    accept.click()
+
+    assert "mudou desde a leitura" in dialog.status_label.text()
+    assert get_settings(tmp_path, ASSET_ID) == third
+
+
+def test_a_damaged_targets_file_aborts_the_save(qtbot: QtBot, tmp_path: Path) -> None:
+    (tmp_path / "cloud_targets.json").write_text("garbage", encoding="utf-8")
+    dialog = CloudTargetDialog(_asset(), tmp_path)
+    qtbot.addWidget(dialog)
+
+    dialog.save_button.click()
+
+    qtbot.waitUntil(lambda: bool(dialog.status_label.text()), timeout=3000)
+    assert (tmp_path / "cloud_targets.json").read_text(encoding="utf-8") == "garbage"
+    assert dialog.confirm_box is None
 
 
 # ------------------------------------------------------------------ credentials dialog (cloud)
@@ -332,3 +409,14 @@ def test_cloud_names_are_listed_and_deleted(qtbot: QtBot, backend: InMemoryKeyri
 
     qtbot.waitUntil(lambda: _names_shown(dialog) == [], timeout=3000)
     assert credentials.list_credentials(ASSET_ID) == []
+
+
+def test_server_supplied_texts_are_cleaned(qtbot: QtBot, backend: InMemoryKeyring) -> None:
+    dialog = CredentialsDialog(_asset(name="prod[31m"))
+    qtbot.addWidget(dialog)
+
+    dialog._show_names(["badname"])
+
+    texts = [label.text() for label in dialog.findChildren(QLabel)]
+    assert not any("" in text for text in texts)
+    assert "bad\x1bname" in " ".join(texts) or "bad" in " ".join(texts)

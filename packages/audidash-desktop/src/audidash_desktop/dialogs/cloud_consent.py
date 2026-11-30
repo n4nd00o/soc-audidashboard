@@ -46,10 +46,14 @@ class CloudConsentDialog(QDialog):
             for name in names
         }
         self.allow_button = QPushButton("Permitir e executar")
+        self.allow_button.setEnabled(False)  # until at least one token is ticked
+        self.allow_button.setAutoDefault(False)
         self.cancel_button = QPushButton("Cancelar")
         self.allow_button.clicked.connect(self.accept)
         self.cancel_button.clicked.connect(self.reject)
         self.cancel_button.setDefault(True)
+        for box in self.checks.values():
+            box.toggled.connect(self._update_allow)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -61,6 +65,9 @@ class CloudConsentDialog(QDialog):
             layout.addWidget(box)
         layout.addWidget(plain_label(NOTE))
         layout.addLayout(buttons)
+
+    def _update_allow(self) -> None:
+        self.allow_button.setEnabled(bool(self.consented()))
 
     def consented(self) -> frozenset[str]:
         return frozenset(name for name, box in self.checks.items() if box.isChecked())

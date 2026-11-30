@@ -7,6 +7,7 @@ community plugin ``CloudFlow`` first asks which of them to allow (all unchecked,
 """
 
 from collections.abc import Callable
+from pathlib import Path
 
 from audidash_core.catalog import CatalogEntry, Trust
 from audidash_core.client import cloud
@@ -43,9 +44,10 @@ def asset_problem(entry: CatalogEntry, asset: AssetInfo | None) -> str:
 class CloudFlow:
     """The consent dialog and the launch that follows it (bound methods only, no closures)."""
 
-    def __init__(self, parent: QWidget, launch: Launch) -> None:
+    def __init__(self, parent: QWidget, launch: Launch, directory: Path) -> None:
         self._parent = parent
         self._launch = launch
+        self._dir = directory
         self.dialog: CloudConsentDialog | None = None
         self._pending: tuple[CatalogEntry, RunInput, AssetInfo | None, bool] | None = None
 
@@ -53,12 +55,16 @@ class CloudFlow:
         self, entry: CatalogEntry, run_input: RunInput, asset: AssetInfo | None, upload: bool
     ) -> None:
         """After the run confirmation: launch at once, or ask first (community plugins)."""
+        if not is_cloud(entry):
+            self._launch(entry, run_input, asset, upload, frozenset())
+            return
         names = declared_tokens(entry)
-        if not is_cloud(entry) or entry.trust is not Trust.community or not names:
-            official = cloud.approved_for(entry.trust, entry.manifest.credentials, ())
-            self._launch(
-                entry, run_input, asset, upload, official if is_cloud(entry) else frozenset()
-            )
+        # A run that is going to be blocked anyway asks for nothing: the façade reports why.
+        blocked = cloud.preflight_cloud(asset, entry.manifest, self._dir) is not None
+        if blocked or entry.trust is not Trust.community or not names:
+            declared = entry.manifest.credentials
+            approved = frozenset() if blocked else cloud.approved_for(entry.trust, declared, ())
+            self._launch(entry, run_input, asset, upload, approved)
             return
         self.close()
         dialog = CloudConsentDialog(entry, names, run_input.target_type, self._parent)

@@ -122,12 +122,12 @@ class RunPage(QWidget):
         self._pending: tuple[AssetInfo | None, bool] = (None, False)
         self._last_run: tuple[CatalogEntry, RunInput] | None = None
         self.host_keys = HostKeyFlow(self)
-        self.cloud = CloudFlow(self, self._launch)
+        self.cloud = CloudFlow(self, self._launch, self._dir)
         self._approved: frozenset[str] = frozenset()  # the cloud tokens this run may mint
         self.root_box: QMessageBox | None = None
         self._root_ok = False
         self._entries: list[CatalogEntry] = []
-        self._asset_list: list[AssetInfo] = []
+        self.asset_list: list[AssetInfo] = []
         build_ui(self)
         self.catalog.changed.connect(self._on_catalog_changed)
         self.assets.changed.connect(self._on_assets_changed)
@@ -163,7 +163,7 @@ class RunPage(QWidget):
 
     def current_asset(self) -> AssetInfo | None:
         index = self.asset_combo.currentIndex() - 1  # row 0 is the free target
-        return self._asset_list[index] if 0 <= index < len(self._asset_list) else None
+        return self.asset_list[index] if 0 <= index < len(self.asset_list) else None
 
     def _on_catalog_changed(self) -> None:
         previous = self.current_entry()
