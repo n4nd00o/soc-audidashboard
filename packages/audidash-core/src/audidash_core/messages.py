@@ -32,7 +32,9 @@ REASON_LABELS: dict[str, str] = {
         "as credenciais pertencem a outra conta, assinatura ou projeto — nada foi executado"
     ),
     "cloud_auth_failed": "o provedor de nuvem recusou as credenciais cadastradas",
-    "cloud_token_failed": "não foi possível obter um token temporário do provedor de nuvem",
+    "cloud_token_failed": (  # nosec B105 - a reason label, not a secret
+        "não foi possível obter um token temporário do provedor de nuvem"
+    ),
     "cloud_permission_denied": "as credenciais não têm permissão para verificar a conta de nuvem",
     "cloud_provider_mismatch": "o plugin ou o alvo não corresponde ao provedor de nuvem do ativo",
     "cloud_credentials_missing": (

@@ -35,7 +35,7 @@ from audidash_core.cloud.errors import (
     CloudTokenFailed,
 )
 
-TOKEN_URI = "https://oauth2.googleapis.com/token"  # noqa: S105 - public endpoint, not a secret
+TOKEN_URI = "https://oauth2.googleapis.com/token"  # noqa: S105  # nosec B105 - public endpoint, not a secret
 SCOPE = "https://www.googleapis.com/auth/cloud-platform.read-only"
 PROJECT_URL = "https://cloudresourcemanager.googleapis.com/v3/projects/{id}"
 JWT_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer"
