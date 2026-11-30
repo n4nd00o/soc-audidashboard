@@ -70,12 +70,15 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 "packages/audidash-core/tests/test_demo.py" = ["S101", "F811"]
 # the SDK tests import the TLS fixtures (tls_fixture.py) by name and then use them as arguments
 "packages/audidash-sdk/tests/test_sdk_*.py" = ["S101", "F811"]
+# the broker tests import the SDK TLS fixtures (via cloud_fixture.py) by name and use them
+"packages/audidash-core/tests/test_cloud_broker_*.py" = ["S101", "F811"]
+"packages/audidash-core/tests/test_cloud_facade.py" = ["S101", "F811"]
 
 [tool.mypy]
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-mypy_path = ["packages/audidash-core/src", "packages/audidash-sdk/src", "packages/audidash-server/src", "packages/audidash-desktop/src"]
+mypy_path = ["packages/audidash-sdk/tests", "packages/audidash-core/src", "packages/audidash-sdk/src", "packages/audidash-server/src", "packages/audidash-desktop/src"]
 explicit_package_bases = true
 # several packages ship a tests/conftest.py; mypy rejects duplicate module names
 exclude = ['packages/audidash-desktop/tests/conftest.py', 'packages/audidash-core/tests/conftest.py']
