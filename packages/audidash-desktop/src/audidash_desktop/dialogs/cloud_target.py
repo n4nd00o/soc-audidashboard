@@ -42,6 +42,9 @@ NO_PIN_TEXT = (
     "O endereço do ativo não é um id de conta válido (AWS: 12 dígitos; Azure: GUID da "
     "assinatura; GCP: id do projeto). Corrija o endereço no servidor."
 )
+CHANGED_TEXT = (
+    "O ativo mudou no servidor. Confira o provedor e o id fixado e clique em Salvar de novo."
+)
 REGIONS_HINT = "Regiões separadas por vírgula (exemplo: us-east-1, eu-west-1)"
 REPIN_TITLE = "Trocar o id fixado"
 REPIN_NOTE = (
@@ -63,16 +66,15 @@ class CloudTargetDialog(QDialog):
         self._dir = directory
         self._pin = proposed_pin(asset.asset_type.value, asset.address)
         self.confirm_box: QMessageBox | None = None
-        self._fresh = asset  # the asset as the server lists it when the user saves
         self._previous: CloudSettings | None = None
+        self._closed = False
         self.setWindowTitle("Conexão de nuvem")
         self._build_ui()
         self._load()
 
     def _build_ui(self) -> None:
-        provider = self._pin[0] if self._pin else self._asset.asset_type.value
-        self.provider_label = plain_label(PROVIDER_LABELS.get(provider, provider))
-        self.pinned_label = plain_label(self._pin[1] if self._pin else "-")
+        self.provider_label = plain_label()
+        self.pinned_label = plain_label()
         self.pinned_label.setWordWrap(False)
         self.pinned_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         mono = QFont("monospace")
@@ -121,15 +123,24 @@ class CloudTargetDialog(QDialog):
             self._status(client_error_text(exc))
             return UNCHECKED
 
+    def _is_aws(self) -> bool:
+        return self._asset.asset_type.value == "aws"
+
+    def _show_asset(self) -> None:
+        """Put the provider and the account that "Salvar" would pin on screen."""
+        provider = self._asset.asset_type.value
+        self.provider_label.setText(PROVIDER_LABELS.get(provider, clean_line(provider)))
+        self.pinned_label.setText(self._pin[1] if self._pin else "-")
+        self.regions_edit.setVisible(self._is_aws())
+        self._regions_row.setVisible(self._is_aws())
+
     def _load(self) -> None:
-        is_aws = self._asset.asset_type.value == "aws"
-        self.regions_edit.setVisible(is_aws)
-        self._regions_row.setVisible(is_aws)
+        self._show_asset()
         current = self._read_previous()
         shown = current if isinstance(current, CloudSettings) else None
         self.remove_button.setEnabled(shown is not None)
-        if is_aws:
-            self.regions_edit.setText(", ".join(shown.regions if shown else ("us-east-1",)))
+        regions = shown.regions if shown and shown.regions else ("us-east-1",)
+        self.regions_edit.setText(", ".join(regions))
         if self._pin is None:
             self.save_button.setEnabled(False)
             self._status(NO_PIN_TEXT)
@@ -141,6 +152,10 @@ class CloudTargetDialog(QDialog):
         assets = service.list_assets(directory=self._dir)
         return cloud.resolve_asset(assets, self._asset.id)
 
+    def done(self, result: int) -> None:
+        self._closed = True  # a refresh still in flight must not save anything
+        super().done(result)
+
     def save(self) -> None:
         """Refresh the asset (its address may have changed since the list was loaded), then pin."""
         self.save_button.setEnabled(False)
@@ -151,29 +166,38 @@ class CloudTargetDialog(QDialog):
         self._status(message)
 
     def _on_fresh(self, fresh: object) -> None:
+        if self._closed:
+            return
         if not isinstance(fresh, AssetInfo):
             self._on_refresh_failed("Resposta inesperada do servidor.")
             return
         self.save_button.setEnabled(True)
-        self._fresh = fresh
+        shown = (self._asset.asset_type, self._pin)
+        self._asset = fresh
         self._pin = proposed_pin(fresh.asset_type.value, fresh.address)
+        if (fresh.asset_type, self._pin) != shown:  # never pin what the user has not seen
+            self._show_asset()
+            self._status(CHANGED_TEXT if self._pin else NO_PIN_TEXT)
+            return
         if self._pin is None:
-            self.pinned_label.setText("-")
             self._status(NO_PIN_TEXT)
             return
-        self.pinned_label.setText(self._pin[1])
         previous = self._read_previous()
         if isinstance(previous, Unchecked):
             return  # a damaged file: the message is shown and nothing is committed
         self._previous = previous
         if previous is not None and repins(previous, self._pin):
-            self._ask_repin(previous, self._pin[1])
+            self._ask_repin(previous, self._pin)
             return
         self._commit()
 
-    def _ask_repin(self, previous: CloudSettings, new_pin: str) -> None:
+    def _ask_repin(self, previous: CloudSettings, proposed: tuple[str, str]) -> None:
         self.save_button.setEnabled(False)
+        provider, new_pin = proposed
         text = f"{previous.pinned_id} → {new_pin}\n\n{REPIN_NOTE}"
+        if previous.provider != provider:
+            old, new = PROVIDER_LABELS[previous.provider], PROVIDER_LABELS[provider]
+            text = f"Provedor: {old} → {new}\n{text}"
         box = QMessageBox(QMessageBox.Icon.Warning, REPIN_TITLE, text, parent=self)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -192,11 +216,10 @@ class CloudTargetDialog(QDialog):
         self.save_button.setEnabled(self._pin is not None)
 
     def _commit(self) -> None:
-        is_aws = self._asset.asset_type.value == "aws"
-        regions = _split_regions(self.regions_edit.text()) if is_aws else None
+        regions = _split_regions(self.regions_edit.text()) if self._is_aws() else None
         try:
             cloud.set_cloud_target(
-                self._dir, self._fresh, regions=regions, expected_previous=self._previous
+                self._dir, self._asset, regions=regions, expected_previous=self._previous
             )
         except ClientError as exc:
             self._status(client_error_text(exc))
