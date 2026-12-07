@@ -11,7 +11,7 @@ Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 uv sync
 uv run pytest -q
 uv run ruff check .
-uv run mypy packages
+uv run mypy packages tools
 ```
 
 ## Workflow
@@ -28,7 +28,7 @@ Code, commits and docstrings are in English. README and docs are provided in PT-
 
 ## Plugins
 
-See `docs/plugins.md` (added in a later milestone) for the plugin manifest and contract.
+See [docs/plugins.en.md](docs/plugins.en.md) for the plugin manifest and contract.
 Plugins must never exfiltrate data, must keep their source readable, and must only audit
 systems the user is authorized to test.
 
