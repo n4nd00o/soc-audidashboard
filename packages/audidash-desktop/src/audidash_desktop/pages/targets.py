@@ -1,9 +1,11 @@
 """Alvos page: the server's assets (loaded off the GUI thread), shown as plain text."""
 
 from audidash_core.cli_format import clean_line
+from audidash_core.client import cloud
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientError
 from audidash_core.client.remote_targets import get_settings
+from audidash_core.cloud.targets import CloudAddressChanged, check_address
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
@@ -18,11 +20,13 @@ from PySide6.QtWidgets import (
 )
 
 from audidash_desktop.assets_model import AssetsModel
+from audidash_desktop.dialogs.cloud_target import CloudTargetDialog
 from audidash_desktop.dialogs.common import plain_label
 from audidash_desktop.dialogs.credentials import CredentialsDialog
 from audidash_desktop.dialogs.remote_target import RemoteTargetDialog
 
 HEADERS = ["Nome", "Endereço", "Tipo", "Criticidade"]
+CLOUD_TYPES = frozenset({"aws", "azure", "gcp"})
 CRITICALITY_LABELS = {"low": "Baixa", "medium": "Média", "high": "Alta"}
 
 
@@ -43,6 +47,7 @@ class TargetsPage(QWidget):
         self.refresh_button.clicked.connect(self.model.refresh)
         self.message_label = plain_label()
         self.remote_button = QPushButton("Conexão remota…")
+        self.cloud_button = QPushButton("Conexão de nuvem…")
         self.credentials_button = QPushButton("Credenciais…")
         self.remote_label = plain_label()
         self.table = QTableWidget(0, len(HEADERS))
@@ -64,10 +69,12 @@ class TargetsPage(QWidget):
         actions = QHBoxLayout()
         actions.addWidget(self.remote_label, 1)
         actions.addWidget(self.remote_button)
+        actions.addWidget(self.cloud_button)
         actions.addWidget(self.credentials_button)
         layout.addLayout(actions)
         self.table.itemSelectionChanged.connect(self._on_selection)
         self.remote_button.clicked.connect(self._open_remote)
+        self.cloud_button.clicked.connect(self._open_cloud)
         self.credentials_button.clicked.connect(self._open_credentials)
         self.model.changed.connect(self._render)
         self._render()
@@ -103,13 +110,31 @@ class TargetsPage(QWidget):
 
     def _on_selection(self) -> None:
         asset = self.selected_asset()
-        self.remote_button.setEnabled(asset is not None)
+        is_cloud = asset is not None and asset.asset_type.value in CLOUD_TYPES
+        self.remote_button.setEnabled(asset is not None and not is_cloud)
+        self.cloud_button.setEnabled(is_cloud)
         self.credentials_button.setEnabled(asset is not None)
         self.remote_label.setText(self._remote_summary(asset))
+
+    def _cloud_summary(self, asset: AssetInfo) -> str:
+        try:
+            settings = cloud.get_cloud_target(self.model.directory, asset.id)
+        except ClientError:
+            return "Conexão de nuvem: arquivo de configuração danificado"
+        if settings is None:
+            return "Conexão de nuvem: não configurada"
+        text = f"Conexão de nuvem: {settings.provider}, id fixado {settings.pinned_id}"
+        try:
+            check_address(settings, asset.address)
+        except (CloudAddressChanged, ValueError):
+            text += " — o endereço do ativo é diferente do id fixado: salve de novo"
+        return clean_line(text)
 
     def _remote_summary(self, asset: AssetInfo | None) -> str:
         if asset is None:
             return ""
+        if asset.asset_type.value in CLOUD_TYPES:
+            return self._cloud_summary(asset)
         try:
             settings = get_settings(self.model.directory, asset.id)
         except ClientError:
@@ -126,6 +151,14 @@ class TargetsPage(QWidget):
         if asset is None:
             return
         dialog = RemoteTargetDialog(asset, self.model.directory, self)
+        dialog.saved.connect(self._on_selection)
+        self._show(dialog)
+
+    def _open_cloud(self) -> None:
+        asset = self.selected_asset()
+        if asset is None:
+            return
+        dialog = CloudTargetDialog(asset, self.model.directory, self)
         dialog.saved.connect(self._on_selection)
         self._show(dialog)
 

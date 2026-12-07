@@ -23,7 +23,7 @@ from audidash_core.findings import (
     PluginOutput,
 )
 from audidash_core.manifest import (
-    TRANSPORT_SECRET_NAMES,
+    RESERVED_SECRET_NAMES,
     ManifestError,
     PluginManifest,
     TargetType,
@@ -106,12 +106,12 @@ def _short(message: str) -> str:
 
 def _payload(run_input: RunInput, credential_names: Collection[str] | None = None) -> bytes:
     """JSON stdin payload. ``credential_names`` limits (None: no limit) the credentials sent;
-    the transport login secrets are never part of a plugin payload."""
+    the transport login and cloud broker secrets are never part of a plugin payload."""
     allowed = {
         name: secret.get_secret_value()
         for name, secret in run_input.credentials.items()
         if credential_names is None
-        or (name in credential_names and name not in TRANSPORT_SECRET_NAMES)
+        or (name in credential_names and name not in RESERVED_SECRET_NAMES)
     }
     return json.dumps(
         {
@@ -130,6 +130,38 @@ def _forms(value: str) -> set[str]:
     return {f for f in forms if len(f) >= _MIN_SCRUB_CHARS}
 
 
+_SECRET_JSON_KEYS = frozenset(
+    {"access_token", "secret_access_key", "session_token", "private_key", "client_secret"}
+)
+
+
+def _secret_leaves(secret: SecretStr) -> set[str]:
+    """The value itself plus, when it is a JSON object (a broker token such as ``gcp_token``),
+    the string values of its known secret keys: a plugin may echo just the ``access_token``
+    inside. Other fields (region, scope, subscription or project id) are not secret and
+    scrubbing them would corrupt legitimate evidence."""
+    value = secret.get_secret_value()
+    leaves = {value}
+    if not value.startswith("{"):
+        return leaves
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        return leaves
+    pending: list[object] = [parsed]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            for key, child in item.items():
+                if key in _SECRET_JSON_KEYS and isinstance(child, str):
+                    leaves.add(child)
+                else:
+                    pending.append(child)
+        elif isinstance(item, list):
+            pending.extend(item)
+    return leaves
+
+
 class _Scrubber:
     """Replaces known plaintext credential values (after pattern redaction).
 
@@ -138,7 +170,7 @@ class _Scrubber:
     """
 
     def __init__(self, credentials: dict[str, SecretStr], extra: Iterable[str] = ()) -> None:
-        values = {v.get_secret_value() for v in credentials.values()}
+        values = {leaf for v in credentials.values() for leaf in _secret_leaves(v)}
         found = {form for v in values if len(v) >= _MIN_SCRUB_CHARS for form in _forms(v)}
         found.update(e for e in extra if len(e) >= _MIN_SCRUB_CHARS)
         self._values = sorted(found, key=len, reverse=True)

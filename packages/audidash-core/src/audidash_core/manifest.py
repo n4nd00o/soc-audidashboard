@@ -20,6 +20,25 @@ _CREDENTIAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 TRANSPORT_SECRET_NAMES = frozenset(
     {"ssh_password", "ssh_key", "ssh_key_passphrase", "winrm_password"}
 )
+# Long-lived cloud secrets of the token broker: it reads them to mint short-lived tokens, and
+# they are never handed to a plugin script.
+BROKER_SECRET_NAMES = frozenset(
+    {
+        "aws_access_key_id",
+        "aws_secret_access_key",
+        "aws_role_arn",
+        "aws_external_id",
+        "azure_tenant_id",
+        "azure_client_id",
+        "azure_client_secret",
+        "gcp_service_account_key",
+    }
+)
+# What the broker mints: the only cloud credentials a manifest may list.
+EPHEMERAL_CREDENTIAL_NAMES = frozenset(
+    {"aws_session", "azure_arm_token", "azure_graph_token", "gcp_token"}
+)
+RESERVED_SECRET_NAMES = TRANSPORT_SECRET_NAMES | BROKER_SECRET_NAMES
 
 
 class Runtime(StrEnum):
@@ -138,6 +157,8 @@ class PluginManifest(BaseModel):
                 raise ValueError(f"credentials: invalid name {name!r}")
             if name in TRANSPORT_SECRET_NAMES:
                 raise ValueError(f"credentials: {name!r} is reserved for the transport login")
+            if name in BROKER_SECRET_NAMES:
+                raise ValueError(f"credentials: {name!r} is reserved for the cloud token broker")
         if len(set(value)) != len(value):
             raise ValueError("credentials: duplicate names")
         return value

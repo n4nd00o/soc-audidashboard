@@ -33,6 +33,11 @@ NOT_UPLOADED = "Não enviado: a execução não terminou com sucesso."
 REMOTE_NEEDS_ASSET = (
     "Plugins remotos precisam de um alvo do servidor (aba Alvos): escolha um ativo na lista."
 )
+CLOUD_NEEDS_ASSET = (
+    "Plugins de nuvem precisam de um ativo do servidor (aba Alvos) com a conexão de nuvem "
+    "configurada: escolha um ativo na lista."
+)
+CLOUD_WRONG_ASSET = "Este plugin de nuvem só audita ativos do tipo: {types}. Escolha outro ativo."
 CHANGED_SINCE_REVIEW = (
     "O plugin mudou desde a revisão (confiança, manifesto ou arquivos) — o plugin não será "
     "executado. Revise-o novamente."

@@ -6,6 +6,19 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Cloud connection for `aws`, `azure` and `gcp` assets: `audidash cloud set|show|rm` and
+  "Conexão de nuvem…" in the desktop app pin the account a run may audit. Changing a pinned
+  account needs an interactive confirmation that shows the old and the new one.
+- Long-lived provider credentials stay in the operating system keyring (`audidash creds`). A
+  token broker exchanges them for short-lived tokens, after checking that they belong to the
+  pinned account. Only those tokens are sent to a plugin.
+- A community plugin receives a cloud token only after consent for each one, in the CLI and in
+  the desktop app. `--yes` never grants it.
+- Plugin SDK helpers (standard library only) for AWS (SigV4), Azure and GCP.
+
+No cloud plugin is in the catalog yet.
+
 ## [0.4.0-alpha.1] - 2026-11-29
 
 Fourth alpha: remote execution over SSH and WinRM (Plan 4), and the first wave of plugins for

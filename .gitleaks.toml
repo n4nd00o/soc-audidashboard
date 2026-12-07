@@ -20,4 +20,8 @@ regexes = [
   '''AKIAIOSFODNN7EXAMPLE''',
   # Shared fake password used across server and client test suites.
   '''Corr3ct-Horse-Battery-Staple''',
+  # Invented AWS key id of the cloud broker tests.
+  '''^AKIALONGTERM00000001$''',
+  # Name of a SigV4 test case, taken for an API key because the previous one ends in "token".
+  '''^s3-put-body-signed$''',
 ]

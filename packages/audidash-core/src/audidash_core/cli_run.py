@@ -4,7 +4,7 @@ import argparse
 import sys
 from typing import TextIO
 
-from audidash_core import cli_remote_run, cli_server
+from audidash_core import cli_cloud_run, cli_remote_run, cli_server
 from audidash_core.catalog import CatalogEntry, Trust
 from audidash_core.cli_common import (
     ETHICAL_NOTICE,
@@ -123,9 +123,12 @@ def _execute(
     run_input: RunInput,
     plan: cli_server.UploadPlan | None,
     args: argparse.Namespace,
+    approved: frozenset[str] = frozenset(),
 ) -> RunResult:
-    """Run the plugin pinned to what was reviewed; remote plugins use the asset's connection."""
-    if plan and entry.manifest.execution is Execution.remote:
+    """Run the plugin pinned to what was reviewed; remote and cloud plugins use the asset."""
+    if plan and cli_cloud_run.is_cloud(entry.manifest):
+        result = cli_cloud_run.run_cloud_plugin(entry, run_input, plan, approved)
+    elif plan and entry.manifest.execution is Execution.remote:
         result = cli_remote_run.run_remote_plugin(entry, run_input, plan, assume_yes=args.yes)
     else:
         result = run_local(
@@ -146,6 +149,15 @@ def _target_type(args: argparse.Namespace, manifest: PluginManifest) -> TargetTy
     return target_type
 
 
+def _asset_target_type(
+    args: argparse.Namespace, manifest: PluginManifest, plan: cli_server.UploadPlan | None
+) -> TargetType:
+    """The target type of a cloud plugin: the one of its asset."""
+    if plan is None:
+        raise UsageError("a cloud plugin needs --asset NAME")
+    return cli_cloud_run.cloud_target_type(args, manifest, plan)
+
+
 def _finish(result: RunResult, plan: cli_server.UploadPlan | None, args: argparse.Namespace) -> int:
     if args.json:
         print(result.model_dump_json())
@@ -163,13 +175,15 @@ def _finish(result: RunResult, plan: cli_server.UploadPlan | None, args: argpars
 def cmd_run(args: argparse.Namespace) -> int:
     entry = find(args, args.id, cli_server.cached_verified())
     manifest = entry.manifest
-    target_type = _target_type(args, manifest)
+    is_cloud = cli_cloud_run.is_cloud(manifest)
+    early_type = None if is_cloud else _target_type(args, manifest)
     params = parse_params(manifest, args.param)
-    is_remote = manifest.execution is Execution.remote
-    if not is_remote and not args.target:
+    needs_asset = is_cloud or manifest.execution is Execution.remote
+    if not needs_asset and not args.target:
         raise UsageError("--target is required for a local plugin")
-    # Validates --upload/--asset before anything runs (a remote plugin always needs its asset).
-    plan = cli_server.prepare_upload(args, remote=is_remote)
+    # Validates --upload/--asset before anything runs (remote and cloud plugins need an asset).
+    plan = cli_server.prepare_upload(args, remote=needs_asset)
+    target_type = early_type or _asset_target_type(args, manifest, plan)
     err(ETHICAL_NOTICE)
     files = _reviewed_sources(entry)
     if files is None:
@@ -186,4 +200,5 @@ def cmd_run(args: argparse.Namespace) -> int:
         parameters=params,
         credentials={},
     )
-    return _finish(_execute(entry, run_input, plan, args), plan, args)
+    approved = cli_cloud_run.approved_credentials(entry, plan) if is_cloud and plan else frozenset()
+    return _finish(_execute(entry, run_input, plan, args, approved), plan, args)
