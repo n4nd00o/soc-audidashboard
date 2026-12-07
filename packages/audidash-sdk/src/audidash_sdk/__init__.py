@@ -5,6 +5,7 @@ isolated interpreter where only the standard library and this package are import
 runner remains the real validator of the output; this module only gives authors fast feedback.
 """
 
+import hashlib
 import json
 import sys
 from collections.abc import Callable
@@ -14,7 +15,21 @@ __all__ = ["Reporter", "read_input", "run"]
 
 _SEVERITIES = ("critical", "high", "medium", "low", "info")  # worst first
 _PARTIAL_SUFFIX = "-PARTIAL-CHECK"
+# Limits of the output contract: one finding over them makes the runner reject all of them.
+_MAX_TITLE = 200
+_MAX_KEY = 255
 _CATEGORIES = frozenset({"misconfiguration", "vulnerability", "suspicious", "compliance"})
+
+
+def _fit_title(title: str) -> str:
+    return title if len(title) <= _MAX_TITLE else title[: _MAX_TITLE - 1] + "…"
+
+
+def _fit_key(key: str | None) -> str | None:
+    """A long key is cut and given a digest, so that two long keys never become the same."""
+    if key is None or len(key) <= _MAX_KEY:
+        return key
+    return f"{key[:200]}-{hashlib.sha256(key.encode('utf-8', 'replace')).hexdigest()[:32]}"
 
 
 def read_input() -> dict[str, Any]:
@@ -60,14 +75,14 @@ class Reporter:
         self._findings.append(
             {
                 "id": id,
-                "title": title,
+                "title": _fit_title(title),
                 "severity": severity,
                 "category": category,
                 "target": self.target,
                 "evidence": evidence,
                 "recommendation": recommendation,
                 "references": list(references or []),
-                "item_key": item_key,
+                "item_key": _fit_key(item_key),
             }
         )
 

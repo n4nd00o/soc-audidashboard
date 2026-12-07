@@ -4,6 +4,7 @@ A failed region, bucket or account becomes one ``*-PARTIAL-CHECK`` info finding 
 server relies on that suffix: a run that reports one never auto-resolves other findings.
 """
 
+import hashlib
 import time
 from collections.abc import Callable
 from types import TracebackType
@@ -20,7 +21,7 @@ from audidash_sdk.errors import (
     TransportError,
 )
 
-__all__ = ["DENIED", "PartialChecks", "dicts", "section"]
+__all__ = ["DENIED", "PartialChecks", "dicts", "masked", "section", "stable_key"]
 
 # Below the runner's 300 s timeout, with room for one slow call that is already running.
 DEFAULT_BUDGET_S = 200.0
@@ -41,6 +42,20 @@ def section(item: dict[str, Any], key: str) -> dict[str, Any]:
     """The JSON object under ``key``, or an empty one."""
     value = item.get(key)
     return value if isinstance(value, dict) else {}
+
+
+def masked(name: str) -> str:
+    """``j***@domain`` for a name that is an e-mail: recognisable, but not personal data."""
+    local, at, domain = name.rpartition("@")
+    return f"{local[:1]}***@{domain}" if at else name or "?"
+
+
+def stable_key(name: str) -> str:
+    """An ``item_key`` part for ``name``. The sanitizer redacts e-mails, which would give every
+    user the same key (and merge their findings), so those become a digest."""
+    if "@" not in name:
+        return name
+    return f"id-{hashlib.sha256(name.encode('utf-8', 'replace')).hexdigest()[:16]}"
 
 
 def _credential_rejected(exc: CloudHttpError) -> bool:
@@ -83,6 +98,8 @@ class PartialChecks:
         self._clock = clock
         self._deadline = clock() + budget_s
         self._failures: dict[str, list[tuple[str, str]]] = {}
+        self._any_success = False
+        self._refused: AwsError | None = None
 
     def __enter__(self) -> "PartialChecks":
         return self
@@ -91,6 +108,8 @@ class PartialChecks:
         self, kind: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None
     ) -> None:
         if kind is None:
+            if self._refused is not None and not self._any_success:
+                raise self._refused  # refused in every region: the credential itself is bad
             for action, failures in self._failures.items():
                 self._add(action, failures)
 
@@ -107,8 +126,11 @@ class PartialChecks:
         except CloudHttpError as exc:
             if _credential_rejected(exc):
                 raise
+            if isinstance(exc, AwsError) and exc.code in _REGION_CODES:
+                self._refused = exc
             self.note(action, scope, _reason(exc))
             return False
+        self._any_success = True
         return True
 
     def note(self, action: str, scope: str, reason: str) -> None:

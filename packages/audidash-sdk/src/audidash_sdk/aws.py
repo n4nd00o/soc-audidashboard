@@ -52,6 +52,7 @@ __all__ = [
     "aws_query",
     "aws_session_from_input",
     "endpoint_host",
+    "is_bucket_name",
     "parse_aws_error",
     "sign",
     "signing_steps",
@@ -95,6 +96,11 @@ def _check_region(region: str) -> str:
     if not _REGION.fullmatch(region):
         raise ValueError("invalid AWS region")
     return region
+
+
+def is_bucket_name(name: str) -> bool:
+    """True for a name ``s3_get`` accepts."""
+    return _BUCKET.fullmatch(name) is not None
 
 
 def endpoint_host(service: str, region: str) -> tuple[str, str]:
@@ -340,7 +346,7 @@ class AwsClient:
         Always path-style (``s3.{region}.amazonaws.com/{bucket}``). A bucket in another region
         answers 301 with ``x-amz-bucket-region``: the call is retried once there.
         """
-        if not _BUCKET.fullmatch(bucket):
+        if not is_bucket_name(bucket):
             raise ValueError("invalid bucket name")
         if subresource not in _S3_SUBRESOURCES:
             raise ValueError("S3 subresource is not on the read-only allowlist")

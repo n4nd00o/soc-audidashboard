@@ -42,7 +42,7 @@ ALLOWED_MODULES = frozenset(
 )
 ALLOWED_SDK_NAMES = {
     "audidash_sdk": {"Reporter", "run"},
-    "audidash_sdk.aws": {"AwsClient", "AwsError", "AwsSession", "aws_session_from_input"},
+    "audidash_sdk.aws": {"AwsClient", "AwsError", "aws_session_from_input", "is_bucket_name"},
     "audidash_sdk.aws_iam": {"credential_report"},
     "audidash_sdk.azure": {"AzureClient"},
     "audidash_sdk.checks": {"PartialChecks", "dicts", "masked", "section", "stable_key"},

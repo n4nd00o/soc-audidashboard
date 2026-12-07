@@ -10,7 +10,7 @@ from typing import Any
 from audidash_sdk import Reporter, run
 from audidash_sdk.aws import AwsClient, aws_session_from_input
 from audidash_sdk.aws_iam import credential_report
-from audidash_sdk.checks import PartialChecks
+from audidash_sdk.checks import PartialChecks, masked, stable_key
 
 REFERENCES = [
     "CIS AWS Foundations 1.10",
@@ -41,7 +41,7 @@ def days_since(value: str | None, now: datetime) -> int | None:
 
 
 def check_user(row: dict[str, str], report: Reporter, now: datetime) -> None:
-    user = row.get("user", "")
+    user = masked(row["user"])
 
     def add(finding_id: str, title: str, severity: str, evidence: str, fix: str) -> None:
         report.add(
@@ -52,7 +52,7 @@ def check_user(row: dict[str, str], report: Reporter, now: datetime) -> None:
             evidence=f"user={user}; {evidence}",
             recommendation=fix,
             references=REFERENCES,
-            item_key=user,
+            item_key=stable_key(row["user"]),
         )
 
     console = row.get("password_enabled") == "true"

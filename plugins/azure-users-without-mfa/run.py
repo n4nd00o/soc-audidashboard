@@ -9,7 +9,7 @@ from typing import Any
 
 from audidash_sdk import Reporter, run
 from audidash_sdk.azure import AzureClient
-from audidash_sdk.checks import PartialChecks, dicts
+from audidash_sdk.checks import PartialChecks, dicts, masked
 
 REFERENCES = ["CIS Azure Foundations 1.1", "ISO27002:2022 5.17", "ISO27002:2022 8.5"]
 REPORT_PATH = "/v1.0/reports/authenticationMethods/userRegistrationDetails"
@@ -20,21 +20,12 @@ ADVICE = (
 )
 
 
-def masked(user: dict[str, Any]) -> str:
-    """``j***@domain``: enough to find the user, without storing a personal e-mail."""
-    name = str(user.get("userPrincipalName") or "")
-    if not name:
-        return str(user.get("id") or "?")
-    local, at, domain = name.rpartition("@")
-    return f"{(local or name)[:1]}***{at}{domain if at else ''}"
-
-
 def check_users(client: AzureClient, report: Reporter) -> None:
     page = client.graph_get(REPORT_PATH, params={"$filter": "userType eq 'member'"})
     for user in dicts(page.get("value")):
         if user.get("userType") == "guest" or user.get("isMfaRegistered") is True:
             continue
-        shown = masked(user)
+        shown = masked(str(user.get("userPrincipalName") or user.get("id") or "?"))
         admin = user.get("isAdmin") is True
         kind = "Administrador" if admin else "Usuário"
         report.add(

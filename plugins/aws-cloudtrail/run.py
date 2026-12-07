@@ -30,10 +30,12 @@ def trail_status(
         status.update(
             client.json_api("cloudtrail", home, TARGET_PREFIX + "GetTrailStatus", {"Name": key})
         )
+        if "IsLogging" not in status:
+            partial.note("cloudtrail:GetTrailStatus", key, "resposta inesperada do provedor")
 
     if not partial.attempt("cloudtrail:GetTrailStatus", key, read):
         return None
-    return bool(status.get("IsLogging"))
+    return bool(status["IsLogging"]) if "IsLogging" in status else None
 
 
 def check_trails(client: AwsClient, region: str, report: Reporter, partial: PartialChecks) -> None:

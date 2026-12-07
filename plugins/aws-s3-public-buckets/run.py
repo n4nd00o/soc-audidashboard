@@ -3,7 +3,7 @@
 from typing import Any
 
 from audidash_sdk import Reporter, run
-from audidash_sdk.aws import AwsClient, AwsError, aws_session_from_input
+from audidash_sdk.aws import AwsClient, AwsError, aws_session_from_input, is_bucket_name
 from audidash_sdk.checks import PartialChecks
 from audidash_sdk.errors import CloudAccessDenied
 from audidash_sdk.http import safe_parse_xml
@@ -118,6 +118,9 @@ def check_buckets(client: AwsClient, report: Reporter, partial: PartialChecks) -
     if len(names) > MAX_BUCKETS:
         partial.note(LIST_ACTION, "", f"só os primeiros {MAX_BUCKETS} de {len(names)} buckets")
     for name in names[:MAX_BUCKETS]:
+        if not is_bucket_name(name):
+            partial.note(LIST_ACTION, name, "nome de bucket inválido")
+            continue
         for action, check in CHECKS:
             partial.attempt(action, name, check_existing, check, client, name, report)
 

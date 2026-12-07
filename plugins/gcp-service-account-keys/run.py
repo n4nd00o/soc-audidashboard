@@ -40,7 +40,8 @@ def usable(key: dict[str, Any], now: datetime) -> bool:
 
 
 def short_name(email: str) -> str:
-    """The account name: the sanitizer would redact the full address as an e-mail."""
+    """The account name: the sanitizer would redact the full address as an e-mail, in the title
+    and in the key (which would merge the findings of every account)."""
     return email.partition("@")[0]
 
 
@@ -66,7 +67,7 @@ def check_keys(client: GcpClient, project: str, account: str, report: Reporter) 
         evidence=f"service_account={name}; user_managed_keys={len(keys)}",
         recommendation="Prefira identidade de carga de trabalho ou personificação a chaves.",
         references=REFERENCES,
-        item_key=account,
+        item_key=name,
     )
     for key in keys:
         created = parse_time(key.get("validAfterTime"))
@@ -81,7 +82,7 @@ def check_keys(client: GcpClient, project: str, account: str, report: Reporter) 
                 evidence=f"service_account={name}; key={key_id}; age_days={age}",
                 recommendation="Crie uma nova chave, atualize os clientes e exclua a antiga.",
                 references=REFERENCES,
-                item_key=f"{account}:{key_id}",
+                item_key=f"{name}:{key_id}",
             )
 
 
@@ -107,7 +108,7 @@ def check_policy(client: GcpClient, project: str, report: Reporter) -> None:
                 evidence=f"service_account={short_name(email)}; role={role}",
                 recommendation="Substitua por funções de menor privilégio.",
                 references=REFERENCES,
-                item_key=f"{email}:{role}",
+                item_key=f"{short_name(email)}:{role}",
             )
 
 
