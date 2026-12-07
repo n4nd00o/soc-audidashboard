@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from pytestqt.qtbot import QtBot
 ASSET_ID = "0b9f3c1e-1111-4222-8333-444455556666"
 ACCOUNT = "123456789012"
 OTHER_ACCOUNT = "210987654321"
+SUBSCRIPTION = "1111aaaa-2222-3333-4444-55555555bbbb"
 SECRET = "AKIA-very-secret-access-key-value"  # noqa: S105 - test fixture value
 
 
@@ -201,18 +203,81 @@ def test_the_asset_name_is_shown_as_plain_text(qtbot: QtBot, tmp_path: Path) -> 
     assert any("<b>x</b>" in label.text() for label in labels)
 
 
-def test_the_pin_comes_from_a_fresh_address_of_the_server(
+def test_an_account_that_was_not_on_screen_is_shown_before_it_is_pinned(
     qtbot: QtBot, tmp_path: Path, server: list[AssetInfo]
 ) -> None:
     dialog = CloudTargetDialog(_asset(), tmp_path)  # the list still showed ACCOUNT
     qtbot.addWidget(dialog)
     server[:] = [_asset(address=OTHER_ACCOUNT)]  # the server changed it meanwhile
 
-    with qtbot.waitSignal(dialog.saved, timeout=3000):
-        dialog.save_button.click()
+    dialog.save_button.click()
 
+    qtbot.waitUntil(lambda: dialog.pinned_label.text() == OTHER_ACCOUNT, timeout=3000)
+    assert get_settings(tmp_path, ASSET_ID) is None  # nothing is pinned unseen
+    assert "mudou no servidor" in dialog.status_label.text()
+
+    with qtbot.waitSignal(dialog.saved, timeout=3000):
+        dialog.save_button.click()  # now the user has seen it
     settings = get_settings(tmp_path, ASSET_ID)
     assert settings is not None and settings.pinned_id == OTHER_ACCOUNT
+
+
+def test_a_changed_asset_type_updates_the_screen_before_it_is_pinned(
+    qtbot: QtBot, tmp_path: Path, server: list[AssetInfo]
+) -> None:
+    dialog = CloudTargetDialog(_asset(), tmp_path)
+    qtbot.addWidget(dialog)
+    server[:] = [_asset(TargetType.azure, SUBSCRIPTION)]
+
+    dialog.save_button.click()
+
+    qtbot.waitUntil(lambda: dialog.provider_label.text() == "Azure", timeout=3000)
+    assert dialog.pinned_label.text() == SUBSCRIPTION
+    assert not dialog.regions_edit.isVisibleTo(dialog)
+    assert get_settings(tmp_path, ASSET_ID) is None
+
+    with qtbot.waitSignal(dialog.saved, timeout=3000):
+        dialog.save_button.click()
+    settings = get_settings(tmp_path, ASSET_ID)
+    assert settings is not None and settings.provider == "azure"
+
+
+def test_the_repin_confirmation_shows_a_changed_provider(
+    qtbot: QtBot, tmp_path: Path, server: list[AssetInfo]
+) -> None:
+    save_settings(tmp_path, ASSET_ID, CloudSettings(provider="aws", pinned_id=ACCOUNT))
+    server[:] = [_asset(TargetType.azure, SUBSCRIPTION)]
+    dialog = CloudTargetDialog(server[0], tmp_path)
+    qtbot.addWidget(dialog)
+
+    dialog.save_button.click()
+
+    qtbot.waitUntil(lambda: dialog.confirm_box is not None, timeout=3000)
+    box = dialog.confirm_box
+    assert box is not None
+    assert "AWS → Azure" in box.text() and f"{ACCOUNT} → {SUBSCRIPTION}" in box.text()
+    box.close()
+
+
+def test_closing_the_dialog_during_the_refresh_pins_nothing(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+
+    def slow(*_a: object, **_k: object) -> list[AssetInfo]:
+        release.wait(5)
+        return [_asset()]
+
+    monkeypatch.setattr(service, "list_assets", slow)
+    dialog = CloudTargetDialog(_asset(), tmp_path)
+    qtbot.addWidget(dialog)
+    dialog.save_button.click()
+
+    dialog.cancel_button.click()
+    release.set()
+    qtbot.wait(300)  # let the late answer arrive
+
+    assert get_settings(tmp_path, ASSET_ID) is None
 
 
 def test_a_failed_refresh_saves_nothing(
