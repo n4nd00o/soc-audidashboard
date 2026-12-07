@@ -3,6 +3,14 @@
 from audidash_core.cli_format import clean_line
 from audidash_core.runner_common import CANCELLED_REASON
 
+# Shown before a community plugin may receive a cloud token. A token reaches whatever the stored
+# identity reaches: the pinned account only decides which account is verified and audited.
+CLOUD_CONSENT_NOTE = (
+    "Os tokens são temporários, mas dão acesso a tudo que a identidade configurada alcança, "
+    "não só à conta fixada. O plugin roda com o seu usuário, sem isolamento. "
+    "Use uma identidade só de leitura."
+)
+
 REASON_LABELS: dict[str, str] = {
     CANCELLED_REASON: "cancelado pelo usuário",
     "timeout": "tempo limite atingido",

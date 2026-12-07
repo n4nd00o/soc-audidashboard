@@ -8,16 +8,14 @@ shown: the dialog names the credentials, never a value.
 from audidash_core.catalog import CatalogEntry
 from audidash_core.cli_format import clean_line
 from audidash_core.manifest import TargetType
+from audidash_core.messages import CLOUD_CONSENT_NOTE
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from audidash_desktop.dialogs.common import plain_label
 
 PROVIDER_LABELS = {"aws": "AWS", "azure": "Azure", "gcp": "GCP"}
 TITLE = "Credenciais de nuvem"
-NOTE = (
-    "O plugin só recebe o que você marcar. Os tokens são temporários e valem apenas para a "
-    "conta fixada deste ativo; as chaves de longa duração nunca são entregues ao plugin."
-)
+NOTE = f"O plugin só recebe os tokens que você marcar. {CLOUD_CONSENT_NOTE}"
 CHECK_TEXT = "Permitir {name} (token temporário de {provider})"
 
 

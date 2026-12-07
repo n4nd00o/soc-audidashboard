@@ -21,6 +21,7 @@ from audidash_core.manifest import (
     PluginManifest,
     TargetType,
 )
+from audidash_core.messages import CLOUD_CONSENT_NOTE
 from audidash_core.runner_common import RunInput, RunResult
 
 PROVIDER_LABELS = {"aws": "AWS", "azure": "Azure", "gcp": "GCP"}
@@ -65,6 +66,7 @@ def consented_credentials(entry: CatalogEntry, kind: TargetType) -> frozenset[st
     if not sys.stdin.isatty():
         say(NO_TERMINAL, stderr=True)
         return frozenset()
+    say(CLOUD_CONSENT_NOTE, stderr=True)
     return frozenset(name for name in declared if ask_yes(_prompt_for(entry, name, kind)))
 
 
