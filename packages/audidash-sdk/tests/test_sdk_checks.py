@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from audidash_sdk import Reporter
 from audidash_sdk.aws import AwsAccessDenied, AwsError, AwsExpiredToken
-from audidash_sdk.checks import PartialChecks, dicts, section
+from audidash_sdk.checks import PartialChecks, dicts, masked, section, stable_key
 from audidash_sdk.errors import (
     CloudAccessDenied,
     CredentialError,
@@ -123,3 +123,34 @@ def test_malformed_items_are_skipped() -> None:
     assert dicts(None) == dicts("x") == dicts({"a": 1}) == []
     assert section({"p": {"a": 1}}, "p") == {"a": 1}
     assert section({"p": "x"}, "p") == section({}, "p") == {}
+
+
+def test_long_titles_and_keys_fit_the_output_contract(capsys: pytest.CaptureFixture[str]) -> None:
+    """One oversized finding would make the runner reject the whole output."""
+    report = Reporter("t")
+    for last in "ab":
+        report.add("F-1", "x" * 300, "low", "misconfiguration", item_key="k" * 300 + last)
+    first, second = output(report, capsys)["findings"]
+    assert len(first["title"]) == 200
+    assert len(first["item_key"]) <= 255 and first["item_key"] != second["item_key"]
+
+
+def test_a_credential_refused_everywhere_fails_the_run() -> None:
+    error = AwsAccessDenied("InvalidClientTokenId", "no", 403)
+    with pytest.raises(AwsAccessDenied), checks(Reporter("t")) as partial:
+        partial.attempt("svc:Read", "r1", failing(error))
+        partial.attempt("svc:Read", "r2", failing(error))
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [("ana@corp.com", "a***@corp.com"), ("deploy", "deploy"), ("", "?")],
+)
+def test_names_that_are_emails_are_masked(name: str, shown: str) -> None:
+    assert masked(name) == shown
+
+
+def test_keys_of_masked_names_stay_distinct() -> None:
+    assert stable_key("deploy") == "deploy"
+    keys = {stable_key("ana@corp.com"), stable_key("alex@corp.com")}
+    assert len(keys) == 2 and not any("@" in key for key in keys)

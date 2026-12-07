@@ -45,7 +45,7 @@ ALLOWED_SDK_NAMES = {
     "audidash_sdk.aws": {"AwsClient", "AwsError", "AwsSession", "aws_session_from_input"},
     "audidash_sdk.aws_iam": {"credential_report"},
     "audidash_sdk.azure": {"AzureClient"},
-    "audidash_sdk.checks": {"PartialChecks", "dicts", "section"},
+    "audidash_sdk.checks": {"PartialChecks", "dicts", "masked", "section", "stable_key"},
     "audidash_sdk.errors": {"CloudAccessDenied", "HttpError"},
     "audidash_sdk.gcp": {"GcpClient"},
     "audidash_sdk.http": {"safe_parse_xml"},

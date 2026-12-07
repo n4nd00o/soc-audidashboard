@@ -243,9 +243,9 @@ def test_service_account_keys_flags_old_keys_and_admin_roles(fixture_mode: FakeS
     result = execute("gcp-service-account-keys", fixture_mode, gcp_payload())
     assert sorted(result.ids) == ["SA-ADMIN-ROLE"] * 3 + ["SA-KEY-OLD", "SA-USER-MANAGED-KEY"]
     old = result.by_id("SA-KEY-OLD")
-    assert [f.item_key for f in old] == [f"{DEPLOY}:oldkey1"]
+    assert [f.item_key for f in old] == ["deploy:oldkey1"]
     members = {f.item_key.split(":")[0] for f in result.by_id("SA-ADMIN-ROLE")}
-    assert members == {DEPLOY, "123-compute@developer.gserviceaccount.com", CLEAN}
+    assert members == {"deploy", "123-compute", "clean"}
     assert "cloudservices" not in result.stdout
     assert {(s.method, s.path.split("?")[0]) for s in stub.requests if s.method != "GET"} == {
         ("POST", f"/v1/projects/{PROJECT}:getIamPolicy")
