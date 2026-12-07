@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from audidash_core.client import service
 from audidash_core.client.api import AssetInfo
 from audidash_core.cloud.targets import CloudSettings, save_settings
 from audidash_core.manifest import TargetType
@@ -88,14 +89,18 @@ def test_a_host_asset_still_opens_the_remote_dialog(qtbot: QtBot, tmp_path: Path
     page.dialog.close()
 
 
-def test_the_summary_shows_the_pinned_id_after_saving(qtbot: QtBot, tmp_path: Path) -> None:
+def test_the_summary_shows_the_pinned_id_after_saving(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "list_assets", lambda *_a, **_k: list(ASSETS))
     page = _page(qtbot, tmp_path)
     page.table.selectRow(1)
     assert "não configurada" in page.remote_label.text()
     page.cloud_button.click()
     assert isinstance(page.dialog, CloudTargetDialog)
 
-    page.dialog.save_button.click()
+    with qtbot.waitSignal(page.dialog.saved, timeout=3000):  # the save refreshes the asset first
+        page.dialog.save_button.click()
 
     text = page.remote_label.text()
     assert "aws" in text.lower() and ACCOUNT in text
