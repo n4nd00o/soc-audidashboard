@@ -1,6 +1,7 @@
 """Client-side redaction of secrets and personal data (LGPD) from findings."""
 
 import re
+import unicodedata
 
 from audidash_core.findings import Finding
 
@@ -9,6 +10,7 @@ _TRUNCATED_SUFFIX = "…[truncated]"
 _MAX_TITLE_CHARS = 200
 _EMPTY_TITLE = "(untitled)"
 _INPUT_MARGIN = 2
+_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]+")
 # Between a secret's key and its value: optional closing quote (JSON), then = or :.
 # Values already redacted are left alone so earlier, more specific tokens survive.
 _SEPARATOR = r"""(["']?\s*[=:]\s*)(?!\[REDACTED:)"""
@@ -78,7 +80,9 @@ _RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b[0-9]{11}\b"), "[REDACTED:cpf]"),
     (
         re.compile(
-            r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}"
+            # \w plus combining accents: international addresses, composed or not.
+            r"[\w\u0300-\u036f.%+-]{1,64}@[\w\u0300-\u036f-]{1,63}"
+            r"(?:\.[\w\u0300-\u036f-]{1,63}){0,8}\.(?:xn--[A-Za-z0-9-]{1,59}|[^\W\d_]{2,24})"
         ),
         "[REDACTED:email]",
     ),
@@ -88,17 +92,24 @@ _RULES: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
-def strip_nul(text: str) -> str:
-    """Drop NUL (0x00): servers storing findings in PostgreSQL text columns reject it."""
-    return text.replace("\x00", "")
+def strip_controls(text: str) -> str:
+    """Drop control (Cc) and invisible format (Cf) characters, keeping tabs and line feeds.
+
+    PostgreSQL rejects NUL, escape sequences can forge terminal output, and invisible characters
+    could split a secret so that no rule matches it. Carriage returns become line feeds.
+    """
+    text = _CONTROLS.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+    if text.isascii():
+        return text
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
 
 
 def redact(text: str) -> str:
     """Replace secrets and personal data in ``text`` with ``[REDACTED:<kind>]``.
 
-    NUL characters are stripped first, so every redacted string is also NUL-free.
+    Control and invisible characters are stripped first (see ``strip_controls``).
     """
-    text = strip_nul(text)
+    text = strip_controls(text)
     for pattern, replacement in _RULES:
         text = pattern.sub(replacement, text)
     return text
@@ -128,14 +139,14 @@ def redact_capped(text: str, limit: int) -> str:
 
 
 def sanitize_finding(f: Finding) -> Finding:
-    """Return a copy of ``f`` with text fields redacted and NUL-free; ``target`` is left intact."""
+    """Return a copy of ``f`` with text fields redacted and cleaned; ``target`` is left intact."""
     title = redact(_bounded(f.title, _MAX_TITLE_CHARS))[:_MAX_TITLE_CHARS]
     return f.model_copy(
         update={
-            "title": title or _EMPTY_TITLE,  # a NUL-only title must stay a valid Finding
+            "title": title or _EMPTY_TITLE,  # a control-only title must stay a valid Finding
             "evidence": redact_capped(f.evidence, MAX_EVIDENCE_CHARS),
             "recommendation": redact_capped(f.recommendation, MAX_EVIDENCE_CHARS),
-            "references": [strip_nul(r) for r in f.references],
-            "item_key": None if f.item_key is None else strip_nul(f.item_key),
+            "references": [strip_controls(r) for r in f.references],
+            "item_key": None if f.item_key is None else strip_controls(f.item_key),
         }
     )
