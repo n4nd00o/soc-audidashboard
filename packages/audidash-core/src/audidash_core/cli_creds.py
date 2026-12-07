@@ -2,7 +2,7 @@
 
 Secrets are read only through a hidden prompt (never argv or the environment). The values that
 are not secret (an IAM role ARN, an Azure tenant or client id) are asked with a visible prompt,
-and the GCP service-account key is asked as a file PATH. A name is accepted only for the kind of
+and the GCP service-account key is asked as a file PATH. A name is stored only for the kind of
 asset it belongs to (a cloud name for an aws/azure/gcp asset, a transport name for a host).
 Nothing but names is ever printed.
 """
@@ -93,8 +93,12 @@ def cmd_creds_set(args: argparse.Namespace) -> int:
 
 @guarded
 def cmd_creds_rm(args: argparse.Namespace) -> int:
+    """Remove a stored secret, whatever the server says about the asset now.
+
+    The name is checked against the asset's type only when nothing was stored under it: a secret
+    must never get stuck in the keyring because the asset changed or the server is down.
+    """
     asset = _lookup(args.asset)
-    _check_name(asset, args.name)
     target = asset.id if asset is not None else args.asset
     delete = (
         cloud.delete_cloud_credential
@@ -104,6 +108,8 @@ def cmd_creds_rm(args: argparse.Namespace) -> int:
     if delete(target, args.name):
         say(f"Credencial {args.name} removida de {args.asset}")
         return 0
+    if asset is not None:
+        _check_name(asset, args.name)
     say(f"{args.asset} não tem a credencial {args.name}", stderr=True)
     return 1
 
