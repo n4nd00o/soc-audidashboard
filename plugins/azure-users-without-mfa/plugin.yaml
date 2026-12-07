@@ -8,7 +8,7 @@ runtime: python
 execution: local
 entrypoint: run.py
 files:
-  run.py: "2f6e8be2bcc339cc972914f13d1a71409097f95835d951b75ed2df397ea3a5b2"
+  run.py: "dc94527155c964710f087103575df30ed5c9b905c8ee710419b715b42eaa6d92"
 targets: [azure]
 connection: cloud_api
 credentials: [azure_arm_token, azure_graph_token]

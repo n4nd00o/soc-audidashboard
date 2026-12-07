@@ -262,7 +262,7 @@ def test_service_account_keys_partial_when_denied(fixture_mode: FakeServer) -> N
     result = execute("gcp-service-account-keys", fixture_mode, gcp_payload())
     assert result.ids == ["SA-PARTIAL-CHECK", "SA-PARTIAL-CHECK"]
     titles = " ".join(f.title for f in findings(result))
-    assert "iam.serviceAccountKeys.list" in titles
+    assert "iam.serviceAccounts.list" in titles
     assert "resourcemanager.projects.getIamPolicy" in titles
 
 

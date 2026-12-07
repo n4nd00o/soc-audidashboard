@@ -249,7 +249,7 @@ def test_security_groups_open_audits_each_region_and_reports_a_denied_one(
         "aws-security-groups-open", fixture_mode, aws_payload(("us-east-1", "eu-west-1"))
     )
     assert result.ids == ["SG-PARTIAL-CHECK"]
-    assert result.output.findings[0].item_key == "eu-west-1"  # type: ignore[union-attr]
+    assert "not_verified=eu-west-1" in result.output.findings[0].evidence  # type: ignore[union-attr]
 
 
 # ---- aws-cloudtrail -----------------------------------------------------------------------

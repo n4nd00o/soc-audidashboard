@@ -4,16 +4,18 @@ from typing import Any
 
 from audidash_sdk import Reporter, run
 from audidash_sdk.azure import AzureClient
-from audidash_sdk.errors import CloudAccessDenied
+from audidash_sdk.checks import PartialChecks, dicts, section
 
 REFERENCES = ["CIS Azure Foundations 3", "ISO27002:2022 8.3", "ISO27002:2022 8.24"]
 API_VERSION = "2023-01-01"
 WEAK_TLS = frozenset({"TLS1_0", "TLS1_1"})
+ACTION = "Microsoft.Storage/storageAccounts/read"
+ADVICE = "Atribua a função Reader à assinatura."
 
 
 def check_account(account: dict[str, Any], report: Reporter) -> None:
     name = str(account.get("name") or "?")
-    props = account.get("properties") or {}
+    props = section(account, "properties")
 
     def add(finding_id: str, title: str, severity: str, evidence: str, fix: str) -> None:
         report.add(
@@ -27,12 +29,14 @@ def check_account(account: dict[str, Any], report: Reporter) -> None:
             item_key=str(account.get("id") or name),
         )
 
-    if props.get("allowBlobPublicAccess") is True:
+    # Unset options keep Azure's old defaults: public access allowed and TLS 1.0.
+    public = props.get("allowBlobPublicAccess")
+    if public is not False:
         add(
             "STORAGE-PUBLIC-BLOB-ACCESS",
             "A conta de armazenamento permite acesso público a blobs",
-            "high",
-            "allowBlobPublicAccess=true",
+            "medium",
+            f"allowBlobPublicAccess={'true' if public else 'unset'}",
             "Desative o acesso público a blobs na conta.",
         )
     if props.get("supportsHttpsTrafficOnly") is False:
@@ -43,7 +47,7 @@ def check_account(account: dict[str, Any], report: Reporter) -> None:
             "supportsHttpsTrafficOnly=false",
             "Habilite a transferência segura obrigatória.",
         )
-    tls = str(props.get("minimumTlsVersion") or "")
+    tls = str(props.get("minimumTlsVersion") or "TLS1_0")
     if tls in WEAK_TLS:
         add(
             "STORAGE-WEAK-TLS",
@@ -54,27 +58,18 @@ def check_account(account: dict[str, Any], report: Reporter) -> None:
         )
 
 
+def check_accounts(client: AzureClient, path: str, report: Reporter) -> None:
+    for account in dicts(client.arm_get(path, API_VERSION).get("value")):
+        check_account(account, report)
+
+
 def main(data: dict[str, Any], report: Reporter) -> None:
     client = AzureClient.from_input(data)
     subscription = client.subscription_id or str(data["target"])
     path = f"/subscriptions/{subscription}/providers/Microsoft.Storage/storageAccounts"
-    try:
-        listing = client.arm_get(path, API_VERSION)
-    except CloudAccessDenied:
-        report.add(
-            id="STORAGE-PARTIAL-CHECK",
-            title="Verificação parcial (permissão negada: Microsoft.Storage/storageAccounts/read)",
-            severity="info",
-            category="compliance",
-            evidence="action=Microsoft.Storage/storageAccounts/read",
-            recommendation="Atribua a função Reader à assinatura.",
-            references=REFERENCES,
-            item_key="storageAccounts",
-        )
-        return
-    for account in listing.get("value", []):
-        check_account(account, report)
+    with PartialChecks(report, "STORAGE-PARTIAL-CHECK", REFERENCES, ADVICE) as partial:
+        partial.attempt(ACTION, "", check_accounts, client, path, report)
 
 
 if __name__ == "__main__":
-    run(main)
+    run(main, max_findings=500)

@@ -3,16 +3,13 @@
 ``GenerateCredentialReport`` only asks IAM to refresh the report; nothing is created.
 """
 
-import base64
-import csv
-import io
-import time
 from datetime import UTC, datetime
 from typing import Any
 
 from audidash_sdk import Reporter, run
-from audidash_sdk.aws import AwsClient, AwsError, aws_session_from_input
-from audidash_sdk.errors import CloudAccessDenied
+from audidash_sdk.aws import AwsClient, aws_session_from_input
+from audidash_sdk.aws_iam import credential_report
+from audidash_sdk.checks import PartialChecks
 
 REFERENCES = [
     "CIS AWS Foundations 1.4",
@@ -25,36 +22,11 @@ IAM_VERSION = "2010-05-08"
 REGION = "us-east-1"
 ROOT_USER = "<root_account>"
 RECENT_USE_DAYS = 30
-REPORT_RETRIES = 6
-RETRY_WAIT_S = 1.5
-RETRY_CODES = frozenset({"ReportInProgress", "ReportNotPresent", "ReportExpired"})
+ADVICE = "Conceda a permissão de leitura (política SecurityAudit)."
 
 
-def partial(report: Reporter, action: str) -> None:
-    report.add(
-        id="ROOT-PARTIAL-CHECK",
-        title=f"Verificação parcial (permissão negada: {action})",
-        severity="info",
-        category="compliance",
-        evidence=f"action={action}",
-        recommendation="Conceda a permissão de leitura (política SecurityAudit) e repita.",
-        references=REFERENCES,
-        item_key=action,
-    )
-
-
-def fetch_root_row(client: AwsClient) -> dict[str, str] | None:
-    client.query_api("iam", REGION, "GenerateCredentialReport", {}, IAM_VERSION)
-    for attempt in range(REPORT_RETRIES):
-        try:
-            root = client.query_api("iam", REGION, "GetCredentialReport", {}, IAM_VERSION)
-            break
-        except AwsError as exc:
-            if exc.code not in RETRY_CODES or attempt == REPORT_RETRIES - 1:
-                raise
-            time.sleep(RETRY_WAIT_S)
-    text = base64.b64decode(root.findtext(".//Content") or "").decode("utf-8")
-    return next((r for r in csv.DictReader(io.StringIO(text)) if r.get("user") == ROOT_USER), None)
+def root_row(client: AwsClient) -> dict[str, str] | None:
+    return next((r for r in credential_report(client).rows if r["user"] == ROOT_USER), None)
 
 
 def summary_mfa(client: AwsClient) -> str | None:
@@ -78,19 +50,7 @@ def last_use_days(row: dict[str, str], now: datetime) -> int | None:
     return min(ages) if ages else None
 
 
-def main(data: dict[str, Any], report: Reporter) -> None:
-    client = AwsClient(aws_session_from_input(data))
-    row: dict[str, str] | None = None
-    mfa_enabled: str | None = None
-    try:
-        row = fetch_root_row(client)
-    except CloudAccessDenied:
-        partial(report, "iam:GetCredentialReport")
-    try:
-        mfa_enabled = summary_mfa(client)
-    except CloudAccessDenied:
-        partial(report, "iam:GetAccountSummary")
-
+def check_root(row: dict[str, str] | None, mfa_enabled: str | None, report: Reporter) -> None:
     def add(finding_id: str, title: str, severity: str, evidence: str, fix: str) -> None:
         report.add(
             id=finding_id,
@@ -134,5 +94,17 @@ def main(data: dict[str, Any], report: Reporter) -> None:
         )
 
 
+def main(data: dict[str, Any], report: Reporter) -> None:
+    client = AwsClient(aws_session_from_input(data))
+    rows: list[dict[str, str] | None] = []
+    summary: list[str | None] = []
+    with PartialChecks(report, "ROOT-PARTIAL-CHECK", REFERENCES, ADVICE) as partial:
+        partial.attempt("iam:GetCredentialReport", "", lambda: rows.append(root_row(client)))
+        partial.attempt("iam:GetAccountSummary", "", lambda: summary.append(summary_mfa(client)))
+        if rows == [None]:
+            partial.note("iam:GetCredentialReport", "", "linha do root ausente ou ilegível")
+    check_root(rows[0] if rows else None, summary[0] if summary else None, report)
+
+
 if __name__ == "__main__":
-    run(main)
+    run(main, max_findings=500)

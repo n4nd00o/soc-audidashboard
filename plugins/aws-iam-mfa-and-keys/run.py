@@ -4,16 +4,13 @@ Read-only: ``GenerateCredentialReport`` only asks IAM to refresh the report (no 
 created or changed); ``GetCredentialReport`` reads it.
 """
 
-import base64
-import csv
-import io
-import time
 from datetime import UTC, datetime
 from typing import Any
 
 from audidash_sdk import Reporter, run
-from audidash_sdk.aws import AwsClient, AwsError, aws_session_from_input
-from audidash_sdk.errors import CloudAccessDenied
+from audidash_sdk.aws import AwsClient, aws_session_from_input
+from audidash_sdk.aws_iam import credential_report
+from audidash_sdk.checks import PartialChecks
 
 REFERENCES = [
     "CIS AWS Foundations 1.10",
@@ -23,28 +20,11 @@ REFERENCES = [
     "ISO27002:2022 5.17",
     "ISO27002:2022 8.5",
 ]
-IAM_VERSION = "2010-05-08"
-REGION = "us-east-1"
+REPORT_ACTION = "iam:GetCredentialReport"
+ADVICE = "Conceda iam:GenerateCredentialReport e iam:GetCredentialReport."
 ROOT_USER = "<root_account>"
 MAX_KEY_AGE_DAYS = 90
 MAX_UNUSED_DAYS = 45
-REPORT_RETRIES = 6
-RETRY_WAIT_S = 1.5
-RETRY_CODES = frozenset({"ReportInProgress", "ReportNotPresent", "ReportExpired"})
-
-
-def fetch_report(client: AwsClient) -> list[dict[str, str]]:
-    client.query_api("iam", REGION, "GenerateCredentialReport", {}, IAM_VERSION)
-    for attempt in range(REPORT_RETRIES):
-        try:
-            root = client.query_api("iam", REGION, "GetCredentialReport", {}, IAM_VERSION)
-            break
-        except AwsError as exc:
-            if exc.code not in RETRY_CODES or attempt == REPORT_RETRIES - 1:
-                raise
-            time.sleep(RETRY_WAIT_S)
-    text = base64.b64decode(root.findtext(".//Content") or "").decode("utf-8")
-    return list(csv.DictReader(io.StringIO(text)))
 
 
 def parse_date(value: str | None) -> datetime | None:
@@ -131,27 +111,21 @@ def check_key(row: dict[str, str], number: str, add: Any, now: datetime) -> None
         )
 
 
-def main(data: dict[str, Any], report: Reporter) -> None:
-    client = AwsClient(aws_session_from_input(data))
-    try:
-        rows = fetch_report(client)
-    except CloudAccessDenied:
-        report.add(
-            id="IAM-PARTIAL-CHECK",
-            title="Verificação parcial (permissão negada: iam:GetCredentialReport)",
-            severity="info",
-            category="compliance",
-            evidence="action=iam:GetCredentialReport",
-            recommendation="Conceda iam:GenerateCredentialReport e iam:GetCredentialReport.",
-            references=REFERENCES,
-            item_key="iam:GetCredentialReport",
-        )
-        return
+def check_users(client: AwsClient, report: Reporter, partial: PartialChecks) -> None:
+    users = credential_report(client)
+    if users.skipped:
+        partial.note(REPORT_ACTION, "", f"{users.skipped} linhas ilegíveis no relatório")
     now = datetime.now(UTC)
-    for row in rows:
-        if row.get("user") != ROOT_USER:
+    for row in users.rows:
+        if row["user"] != ROOT_USER:
             check_user(row, report, now)
 
 
+def main(data: dict[str, Any], report: Reporter) -> None:
+    client = AwsClient(aws_session_from_input(data))
+    with PartialChecks(report, "IAM-PARTIAL-CHECK", REFERENCES, ADVICE) as partial:
+        partial.attempt(REPORT_ACTION, "", check_users, client, report, partial)
+
+
 if __name__ == "__main__":
-    run(main)
+    run(main, max_findings=500)

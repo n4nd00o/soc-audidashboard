@@ -4,7 +4,7 @@ from typing import Any
 
 from audidash_sdk import Reporter, run
 from audidash_sdk.azure import AzureClient
-from audidash_sdk.errors import CloudAccessDenied
+from audidash_sdk.checks import PartialChecks, dicts, section
 
 REFERENCES = ["CIS Azure Foundations 2.1", "ISO27002:2022 8.16", "ISO27002:2022 5.7"]
 API_VERSION = "2024-01-01"
@@ -17,33 +17,17 @@ CORE_PLANS = frozenset(
         "StorageAccounts",
         "KeyVaults",
         "Containers",
-        "CloudPosture",
     }
 )
+IGNORED_PLANS = frozenset({"CloudPosture"})  # a paid extra: its free tier is the normal state
+ACTION = "Microsoft.Security/pricings/read"
+ADVICE = "Atribua a função Security Reader à assinatura."
 
 
-def main(data: dict[str, Any], report: Reporter) -> None:
-    client = AzureClient.from_input(data)
-    subscription = client.subscription_id or str(data["target"])
-    path = f"/subscriptions/{subscription}/providers/Microsoft.Security/pricings"
-    try:
-        listing = client.arm_get(path, API_VERSION)
-    except CloudAccessDenied:
-        report.add(
-            id="DEFENDER-PARTIAL-CHECK",
-            title="Verificação parcial (permissão negada: Microsoft.Security/pricings/read)",
-            severity="info",
-            category="compliance",
-            evidence="action=Microsoft.Security/pricings/read",
-            recommendation="Atribua a função Security Reader à assinatura.",
-            references=REFERENCES,
-            item_key="pricings",
-        )
-        return
-    for plan in listing.get("value", []):
+def check_plans(client: AzureClient, path: str, report: Reporter) -> None:
+    for plan in dicts(client.arm_get(path, API_VERSION).get("value")):
         name = str(plan.get("name") or "?")
-        tier = str((plan.get("properties") or {}).get("pricingTier") or "")
-        if tier != "Free":
+        if section(plan, "properties").get("pricingTier") != "Free" or name in IGNORED_PLANS:
             continue
         report.add(
             id="DEFENDER-PLAN-FREE",
@@ -57,5 +41,13 @@ def main(data: dict[str, Any], report: Reporter) -> None:
         )
 
 
+def main(data: dict[str, Any], report: Reporter) -> None:
+    client = AzureClient.from_input(data)
+    subscription = client.subscription_id or str(data["target"])
+    path = f"/subscriptions/{subscription}/providers/Microsoft.Security/pricings"
+    with PartialChecks(report, "DEFENDER-PARTIAL-CHECK", REFERENCES, ADVICE) as partial:
+        partial.attempt(ACTION, "", check_plans, client, path, report)
+
+
 if __name__ == "__main__":
-    run(main)
+    run(main, max_findings=500)

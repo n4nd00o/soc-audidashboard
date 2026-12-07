@@ -5,7 +5,7 @@ from typing import Any
 
 from audidash_sdk import Reporter, run
 from audidash_sdk.aws import AwsClient, aws_session_from_input
-from audidash_sdk.errors import CloudAccessDenied
+from audidash_sdk.checks import PartialChecks
 
 REFERENCES = ["CIS AWS Foundations 5.2", "CIS AWS Foundations 5.3", "ISO27002:2022 8.20"]
 EC2_VERSION = "2016-11-15"
@@ -27,6 +27,7 @@ ADMIN_PORTS = {
 }
 CRITICAL_PORTS = frozenset({22, 3389})
 ALL_PORTS = (0, 65535)
+ADVICE = "Conceda a permissão de leitura (política SecurityAudit)."
 
 
 def open_sources(permission: ET.Element) -> list[str]:
@@ -63,51 +64,40 @@ def exposed_ports(permission: ET.Element) -> list[tuple[str, str, str]]:
 def check_group(group: ET.Element, region: str, report: Reporter) -> None:
     group_id = group.findtext("groupId") or "?"
     name = group.findtext("groupName") or ""
-    reported: set[str] = set()
+    exposed: dict[tuple[str, str, str], list[str]] = {}
     for permission in group.findall("ipPermissions/item"):
-        sources = open_sources(permission)
+        for exposure in exposed_ports(permission):
+            sources = exposed.setdefault(exposure, [])
+            sources += [s for s in open_sources(permission) if s not in sources]
+    for (finding_id, label, severity), sources in exposed.items():
         if not sources:
             continue
-        for finding_id, label, severity in exposed_ports(permission):
-            if finding_id in reported:
-                continue
-            reported.add(finding_id)
-            report.add(
-                id=finding_id,
-                title=f"Security group aberto à Internet em {label}: {group_id}",
-                severity=severity,
-                category="misconfiguration",
-                evidence=(
-                    f"region={region}; group={group_id}; name={name}; source={','.join(sources)}"
-                ),
-                recommendation="Restrinja a origem a endereços conhecidos ou use um bastion/VPN.",
-                references=REFERENCES,
-                item_key=f"{region}:{group_id}",
-            )
+        report.add(
+            id=finding_id,
+            title=f"Security group aberto à Internet em {label}: {group_id}",
+            severity=severity,
+            category="misconfiguration",
+            evidence=f"region={region}; group={group_id}; name={name}; source={','.join(sources)}",
+            recommendation="Restrinja a origem a endereços conhecidos ou use um bastion/VPN.",
+            references=REFERENCES,
+            item_key=f"{region}:{group_id}",
+        )
+
+
+def check_region(client: AwsClient, region: str, report: Reporter) -> None:
+    for page in client.query_api_pages("ec2", region, "DescribeSecurityGroups", {}, EC2_VERSION):
+        for group in page.findall("securityGroupInfo/item"):
+            check_group(group, region, report)
 
 
 def main(data: dict[str, Any], report: Reporter) -> None:
     session = aws_session_from_input(data)
     client = AwsClient(session)
-    for region in session.regions or (DEFAULT_REGION,):
-        try:
-            for page in client.query_api_pages(
-                "ec2", region, "DescribeSecurityGroups", {}, EC2_VERSION
-            ):
-                for group in page.findall("securityGroupInfo/item"):
-                    check_group(group, region, report)
-        except CloudAccessDenied:
-            report.add(
-                id="SG-PARTIAL-CHECK",
-                title="Verificação parcial (permissão negada: ec2:DescribeSecurityGroups)",
-                severity="info",
-                category="compliance",
-                evidence=f"region={region}; action=ec2:DescribeSecurityGroups",
-                recommendation="Conceda a permissão de leitura (política SecurityAudit).",
-                references=REFERENCES,
-                item_key=region,
-            )
+    with PartialChecks(report, "SG-PARTIAL-CHECK", REFERENCES, ADVICE) as partial:
+        for region in session.regions or (DEFAULT_REGION,):
+            action = "ec2:DescribeSecurityGroups"
+            partial.attempt(action, region, check_region, client, region, report)
 
 
 if __name__ == "__main__":
-    run(main)
+    run(main, max_findings=500)

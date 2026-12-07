@@ -8,7 +8,7 @@ runtime: python
 execution: local
 entrypoint: run.py
 files:
-  run.py: "bfe35765379ffe102149a1937bf0b1bb188f9389205b5c8e4447d20b4d09f93b"
+  run.py: "4f0c0a93da69892d030410486702ead876d0ccfd294129653594f58835f6ab82"
 targets: [gcp]
 connection: cloud_api
 credentials: [gcp_token]

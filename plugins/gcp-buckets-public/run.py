@@ -4,50 +4,30 @@ import urllib.parse
 from typing import Any
 
 from audidash_sdk import Reporter, run
-from audidash_sdk.errors import CloudAccessDenied
+from audidash_sdk.checks import PartialChecks, dicts, section
+from audidash_sdk.errors import HttpError
 from audidash_sdk.gcp import GcpClient
 
 REFERENCES = ["CIS GCP Foundations 5.1", "CIS GCP Foundations 5.2", "ISO27002:2022 8.3"]
 STORAGE_API = "https://storage.googleapis.com/storage/v1/b"
 PUBLIC_MEMBERS = frozenset({"allUsers", "allAuthenticatedUsers"})
 MAX_BUCKETS = 500
-
-
-def partial(report: Reporter, reported: set[str], action: str) -> None:
-    if action in reported:
-        return
-    reported.add(action)
-    report.add(
-        id="GCS-PARTIAL-CHECK",
-        title=f"Verificação parcial (permissão negada: {action})",
-        severity="info",
-        category="compliance",
-        evidence=f"action={action}",
-        recommendation="Conceda os papéis roles/viewer e roles/iam.securityReviewer.",
-        references=REFERENCES,
-        item_key=action,
-    )
+LIST_ACTION = "storage.buckets.list"
+ADVICE = "Conceda os papéis roles/viewer e roles/iam.securityReviewer."
 
 
 def public_bindings(policy: dict[str, Any]) -> list[tuple[str, str]]:
     found = []
-    for binding in policy.get("bindings") or []:
+    for binding in dicts(policy.get("bindings")):
         for member in binding.get("members") or []:
             if member in PUBLIC_MEMBERS:
                 found.append((str(binding.get("role") or "?"), member))
     return found
 
 
-def check_bucket(
-    client: GcpClient, bucket: dict[str, Any], report: Reporter, reported: set[str]
-) -> None:
-    name = str(bucket.get("name") or "")
-    if not name:
-        return
-    uniform = ((bucket.get("iamConfiguration") or {}).get("uniformBucketLevelAccess") or {}).get(
-        "enabled"
-    )
-    if uniform is not True:
+def check_uniform(bucket: dict[str, Any], name: str, report: Reporter) -> None:
+    access = section(section(bucket, "iamConfiguration"), "uniformBucketLevelAccess")
+    if access.get("enabled") is not True:
         report.add(
             id="GCS-NO-UNIFORM-ACCESS",
             title=f"Bucket sem acesso uniforme em nível de bucket: {name}",
@@ -58,10 +38,14 @@ def check_bucket(
             references=REFERENCES,
             item_key=f"{name}:uniform",
         )
+
+
+def check_policy(client: GcpClient, name: str, report: Reporter) -> None:
     try:
         policy = client.gcp_get(f"{STORAGE_API}/{urllib.parse.quote(name, safe='')}/iam")
-    except CloudAccessDenied:
-        partial(report, reported, "storage.buckets.getIamPolicy")
+    except HttpError as exc:
+        if exc.status != 404:  # deleted since the listing: nothing left to audit
+            raise
         return
     for role, member in public_bindings(policy):
         report.add(
@@ -76,21 +60,25 @@ def check_bucket(
         )
 
 
+def check_buckets(
+    client: GcpClient, project: str, report: Reporter, partial: PartialChecks
+) -> None:
+    listing = client.gcp_get(STORAGE_API, params={"project": project})
+    buckets = [b for b in dicts(listing.get("items")) if b.get("name")]
+    if len(buckets) > MAX_BUCKETS:
+        partial.note(LIST_ACTION, "", f"só os primeiros {MAX_BUCKETS} de {len(buckets)} buckets")
+    for bucket in buckets[:MAX_BUCKETS]:
+        name = str(bucket["name"])
+        check_uniform(bucket, name, report)
+        partial.attempt("storage.buckets.getIamPolicy", name, check_policy, client, name, report)
+
+
 def main(data: dict[str, Any], report: Reporter) -> None:
     client = GcpClient.from_input(data)
     project = client.project_id or str(data["target"])
-    reported: set[str] = set()
-    try:
-        listing = client.gcp_get(STORAGE_API, params={"project": project})
-    except CloudAccessDenied:
-        partial(report, reported, "storage.buckets.list")
-        return
-    buckets = listing.get("items") or []
-    if len(buckets) > MAX_BUCKETS:
-        report.warn(f"{len(buckets)} buckets: apenas os primeiros {MAX_BUCKETS} foram avaliados.")
-    for bucket in buckets[:MAX_BUCKETS]:
-        check_bucket(client, bucket, report, reported)
+    with PartialChecks(report, "GCS-PARTIAL-CHECK", REFERENCES, ADVICE) as partial:
+        partial.attempt(LIST_ACTION, "", check_buckets, client, project, report, partial)
 
 
 if __name__ == "__main__":
-    run(main)
+    run(main, max_findings=500)

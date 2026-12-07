@@ -8,7 +8,7 @@ runtime: python
 execution: local
 entrypoint: run.py
 files:
-  run.py: "d3705d57cda66fed75e25c1688b22e4f9cf536b71b7f4a650e9009f147bae443"
+  run.py: "1299a9bfd7097e9c9d09ef669d925e03ba1de58af12c2bcf7c50aa8dd192ac4b"
 targets: [aws]
 connection: cloud_api
 credentials: [aws_session]
