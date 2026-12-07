@@ -311,6 +311,22 @@ Permissões mínimas (contas dedicadas e somente leitura):
 | `gcp-service-account-keys` | GCP | chaves com mais de 90 dias e papéis de administrador |
 | `gcp-firewall-open` | GCP | regras de entrada abertas em 22, 3389 ou todas as portas |
 
+Limites e comportamento:
+
+- O SDK recusa na AWS qualquer ação que não seja `Get*`, `List*`, `Describe*` ou
+  `GenerateCredentialReport`. Isso evita erros, mas não contém um plugin malicioso: use uma
+  identidade que só possa ler.
+- Se uma região, bucket ou conta falhar, o plugin mostra o resto e cria um achado informativo
+  `*-PARTIAL-CHECK` com o que faltou. Enquanto uma execução trouxer esse achado, o servidor não
+  resolve sozinho os outros achados do plugin naquele ativo.
+- Cada execução envia no máximo 500 achados, os mais graves primeiro. Só os primeiros 500 buckets
+  e as primeiras 300 contas de serviço são avaliados.
+- `azure-nsg-open` e `gcp-firewall-open` só ignoram uma regra aberta quando uma regra Deny de maior
+  precedência a bloqueia por inteiro. Políticas de firewall hierárquicas e de rede do GCP não são
+  lidas.
+- `azure-users-without-mfa` exige licença Entra ID P1 ou P2 e mascara o e-mail (`j***@dominio`).
+- Não são verificados: o bloqueio público do S3 no nível da conta, GovCloud e China.
+
 Os testes rodam o script do plugin em um subprocesso com `AUDIDASH_FIXTURE_MODE=1` contra o
 servidor HTTPS de fixtures (`plugins/tests/cloud/`). O job `aws-moto` do CI roda os plugins AWS
 contra o `moto_server` (marcador `aws_moto`, só com `AUDIDASH_AWS_MOTO=1`). Os plugins de nuvem

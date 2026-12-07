@@ -309,6 +309,21 @@ Minimum permissions (dedicated, read-only accounts):
 | `gcp-service-account-keys` | GCP | keys older than 90 days and administrator roles |
 | `gcp-firewall-open` | GCP | ingress rules open on 22, 3389 or all ports |
 
+Limits and behaviour:
+
+- The SDK refuses any AWS action other than `Get*`, `List*`, `Describe*` and
+  `GenerateCredentialReport`. This prevents mistakes but does not contain a malicious plugin: use
+  an identity that can only read.
+- If a region, bucket or account fails, the plugin reports the rest and adds an informational
+  `*-PARTIAL-CHECK` finding with what is missing. While a run carries one, the server does not
+  auto-resolve that plugin's other findings on the asset.
+- Each run sends at most 500 findings, worst first. Only the first 500 buckets and the first 300
+  service accounts are checked.
+- `azure-nsg-open` and `gcp-firewall-open` skip an open rule only when a Deny rule with higher
+  precedence blocks all of it. GCP hierarchical and network firewall policies are not read.
+- `azure-users-without-mfa` needs an Entra ID P1 or P2 license and masks the e-mail (`j***@domain`).
+- Not checked: the account-level S3 public access block, GovCloud and China.
+
 The tests run the plugin script in a subprocess with `AUDIDASH_FIXTURE_MODE=1` against the
 HTTPS fixture server (`plugins/tests/cloud/`). The CI `aws-moto` job runs the AWS plugins
 against `moto_server` (marker `aws_moto`, only with `AUDIDASH_AWS_MOTO=1`). The cloud plugins
