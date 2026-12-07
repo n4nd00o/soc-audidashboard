@@ -199,6 +199,26 @@ def test_an_official_plugin_runs_in_the_worker_without_a_consent_dialog(
     assert blocker.args[0].status is RunStatus.ok
 
 
+def test_a_cloud_run_uses_the_configured_interpreter(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeCloud()
+    _install(monkeypatch, fake)
+    chosen = tmp_path / "python-for-plugins"
+    monkeypatch.setattr("audidash_desktop.runner_bridge.python_for_plugins", lambda _c: chosen)
+    page = _page(qtbot, settings, tmp_path, isolated, monkeypatch, official=True)
+    dialog = confirm(qtbot, page)
+
+    with qtbot.waitSignal(page.run_finished, timeout=RUN_TIMEOUT_MS):
+        dialog.run_button.click()
+
+    assert fake.calls[0].get("python") == chosen
+
+
 # ------------------------------------------------------------------ community consent
 
 

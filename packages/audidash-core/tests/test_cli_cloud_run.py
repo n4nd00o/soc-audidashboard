@@ -1,5 +1,6 @@
 import base64
 import json
+import sys
 from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 import pytest
 from audidash_core import cli_server
 from audidash_core.client import cloud
+from audidash_core.runner import RunResult, run_plugin
 from cli_cloud_support import (  # noqa: F401 - fixtures and helpers
     ACCOUNT,
     AWS_ID,
@@ -110,6 +112,30 @@ def test_official_cloud_plugin_runs_without_a_consent_prompt(
     assert broker.calls == [("aws", ACCOUNT, frozenset({"aws_session"}))]
     assert "Status: ok" in out and "names:aws_session" in out
     assert TOKEN not in out + err
+
+
+def test_a_cloud_plugin_runs_with_the_interpreter_for_plugins(
+    cfg: Path,
+    tmp_path: Path,
+    broker: FakeBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A frozen app has no Python of its own: the detected one must reach the runner."""
+    pin(cfg, AWS_ID)
+    detected = Path(sys.executable)
+    seen: list[Path | None] = []
+
+    def spy(*args: Any, **kwargs: Any) -> RunResult:
+        seen.append(kwargs.get("python"))
+        return run_plugin(*args, **kwargs)
+
+    monkeypatch.setattr(cloud, "run_plugin", spy)
+
+    code, _, err = run_cli(_plugins(tmp_path, official=True), capsys)
+
+    assert code == 0, err
+    assert seen == [detected]
 
 
 def test_community_plugin_asks_per_credential_in_portuguese(

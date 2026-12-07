@@ -5,7 +5,7 @@ from pathlib import Path
 import keyring
 import pytest
 from audidash_core import credentials
-from audidash_core.client import service
+from audidash_core.client import cloud, service
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientError
 from audidash_core.cloud.targets import CloudSettings, get_settings, save_settings
@@ -415,6 +415,30 @@ def test_saving_a_cloud_secret_stores_it_and_clears_the_field(
     assert stored is not None and stored.get_secret_value() == SECRET
     shown = " ".join(label.text() for label in dialog.findChildren(QLabel))
     assert SECRET not in shown
+
+
+def test_the_form_is_locked_while_a_secret_is_being_saved(
+    qtbot: QtBot, backend: InMemoryKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+
+    def slow(*_a: object) -> None:
+        release.wait(5)
+
+    monkeypatch.setattr(cloud, "set_cloud_credential", slow)
+    dialog = CredentialsDialog(_asset())
+    qtbot.addWidget(dialog)
+    dialog.value_edit.setText(SECRET)
+    form = (dialog.save_button, dialog.name_combo, dialog.value_edit)
+
+    dialog.save_button.click()
+
+    locked = [not widget.isEnabled() for widget in form]
+    release.set()
+    qtbot.waitUntil(lambda: dialog.save_button.isEnabled(), timeout=3000)
+    qtbot.waitUntil(lambda: dialog.value_edit.text() == "", timeout=3000)
+    assert locked == [True, True, True]
+    assert all(widget.isEnabled() for widget in form)
 
 
 def test_a_failed_cloud_save_keeps_the_value_masked(qtbot: QtBot, backend: InMemoryKeyring) -> None:
