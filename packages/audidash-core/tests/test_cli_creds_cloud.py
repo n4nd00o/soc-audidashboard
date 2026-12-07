@@ -1,8 +1,10 @@
 import getpass
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from audidash_core import credentials
+from audidash_core import cli_server, credentials
+from audidash_core.client.api import AssetInfo
 from cli_cloud_support import (  # noqa: F401 - fixtures and helpers
     ACCOUNT,
     AWS_ID,
@@ -22,6 +24,7 @@ from cli_cloud_support import (  # noqa: F401 - fixtures and helpers
     run_cli,
     tty,
 )
+from pydantic import SecretStr
 
 # ------------------------------------------------------------------ creds
 
@@ -150,3 +153,42 @@ def test_creds_rm_validates_the_name_against_the_asset_type(
     code, _, err = run_cli(["creds", "rm", asset, name], capsys)
 
     assert code == 2 and err.strip()
+
+
+def _server_down(_directory: Path) -> list[AssetInfo]:
+    raise cli_server.ServerCliError("servidor inacessível")
+
+
+def _asset_deleted(_directory: Path) -> list[AssetInfo]:
+    return []
+
+
+def _type_changed(_directory: Path) -> list[AssetInfo]:
+    return [make_asset(AWS_ID, "prod-aws", "srv-02.example.com", "linux")]
+
+
+@pytest.mark.parametrize("listing", [_server_down, _asset_deleted, _type_changed])
+def test_a_stored_secret_can_always_be_removed(
+    cfg: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    listing: Callable[[Path], list[AssetInfo]],
+) -> None:
+    credentials.set_credential(AWS_ID, "aws_secret_access_key", SecretStr(SECRET))
+    monkeypatch.setattr(cli_server, "_list_assets", listing)
+
+    code, out, err = run_cli(["creds", "rm", AWS_ID, "aws_secret_access_key"], capsys)
+
+    assert code == 0, err
+    assert credentials.list_credentials(AWS_ID) == []
+    assert SECRET not in out + err
+
+
+def test_removing_a_missing_secret_offline_says_there_is_none(
+    cfg: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli_server, "_list_assets", _server_down)
+
+    code, _, err = run_cli(["creds", "rm", AWS_ID, "aws_role_arn"], capsys)
+
+    assert code == 1 and "não tem a credencial" in err
