@@ -134,6 +134,24 @@ def test_community_plugin_asks_per_credential_in_portuguese(
     assert "Status: ok" in out
 
 
+def test_the_real_reach_of_a_token_is_shown_once_before_the_questions(
+    cfg: Path,
+    tmp_path: Path,
+    broker: FakeBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pin(cfg, AWS_ID)
+    _skip_review(monkeypatch)
+    monkeypatch.setattr("builtins.input", answers("n"))
+
+    _, out, err = run_cli([*_plugins(tmp_path), "--json"], capsys)
+
+    assert err.count("tudo que a identidade configurada alcança") == 1
+    assert "sem isolamento" in err and "sem isolamento" not in out
+    assert err.index("sem isolamento") < err.index("Permitir?")
+
+
 def test_community_plugin_declined_is_blocked_with_the_portuguese_reason(
     cfg: Path,
     tmp_path: Path,

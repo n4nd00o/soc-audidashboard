@@ -409,6 +409,24 @@ def test_the_consent_texts_are_plain(
     dialog.reject()
 
 
+def test_the_consent_states_the_real_reach_of_a_token(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PySide6.QtWidgets import QLabel
+
+    page, dialog = _community_dialog(qtbot, settings, tmp_path, isolated, monkeypatch, FakeCloud())
+
+    text = " ".join(label.text() for label in dialog.findChildren(QLabel))
+
+    assert "tudo que a identidade configurada alcança" in text and "sem isolamento" in text
+    assert "apenas para a conta fixada" not in text
+    dialog.reject()
+
+
 # ------------------------------------------------------------------ results and cancel
 
 
