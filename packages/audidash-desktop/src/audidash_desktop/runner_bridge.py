@@ -59,6 +59,12 @@ class RunWorker(QThread):
         """Ask the runner to kill the plugin's process tree (thread-safe)."""
         self._cancel.set()
 
+    def _python(self) -> Path | None:
+        """Frozen apps never run plugins with their own executable: system Python or None."""
+        if self._entry.manifest.runtime is not Runtime.python:
+            return None
+        return python_for_plugins(self._configured_python)
+
     def _run_remote(self) -> RunResult:
         entry = self._entry
         return remote.run_remote_for_asset(
@@ -85,16 +91,11 @@ class RunWorker(QThread):
             approved_credentials=self._approved,
             cancel_event=self._cancel,
             timeout_s=self._timeout_s,
+            python=self._python(),
         )
 
     def _run_local(self) -> RunResult:
         entry = self._entry
-        # Frozen apps never run plugins with their own executable: system Python or None.
-        python = (
-            python_for_plugins(self._configured_python)
-            if entry.manifest.runtime is Runtime.python
-            else None
-        )
         # Pin what was reviewed: plugin.yaml or file swaps after the review are blocked.
         return run_local(
             entry.path,
@@ -103,7 +104,7 @@ class RunWorker(QThread):
             expected_manifest=entry.manifest,
             expected_manifest_sha256=entry.manifest_sha256,
             cancel_event=self._cancel,
-            python=python,
+            python=self._python(),
         )
 
     def run(self) -> None:

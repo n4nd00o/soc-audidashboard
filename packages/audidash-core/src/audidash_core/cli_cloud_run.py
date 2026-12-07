@@ -15,6 +15,7 @@ from audidash_core.cli_remote_run import ask_yes, say
 from audidash_core.cli_server import ServerCliError, UploadPlan
 from audidash_core.client import cloud
 from audidash_core.client.config import ClientError
+from audidash_core.interpreter import python_for_plugins
 from audidash_core.manifest import (
     EPHEMERAL_CREDENTIAL_NAMES,
     Connection,
@@ -95,6 +96,7 @@ def run_cloud_plugin(
             manifest=entry.manifest,
             manifest_sha256=entry.manifest_sha256,
             approved_credentials=approved,
+            python=python_for_plugins(),
         )
     except ClientError as exc:
         raise ServerCliError(str(exc)) from None

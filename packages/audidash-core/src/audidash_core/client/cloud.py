@@ -208,6 +208,7 @@ def run_cloud_for_asset(
     approved_credentials: frozenset[str],
     cancel_event: threading.Event | None = None,
     timeout_s: int = DEFAULT_TIMEOUT_S,
+    python: Path | None = None,
 ) -> RunResult:
     """Run a ``cloud_api`` plugin against ``asset`` with short-lived provider tokens.
 
@@ -227,7 +228,7 @@ def run_cloud_for_asset(
     The run's target is forced to the pinned account id (``run_input.target`` is replaced), so
     findings are always attributed to the account the tokens were verified against. The timeout
     is clamped so the run ends before the earliest token expires (a warning is added when it
-    was). The run is pinned to ``manifest``/``manifest_sha256``.
+    was). The run is pinned to ``manifest``/``manifest_sha256``; ``python`` is as in ``run_local``.
     """
     plan = plan_run(manifest, run_input.target_type, asset, directory)
     target = run_input.target
@@ -255,6 +256,7 @@ def run_cloud_for_asset(
         expected_manifest=manifest,
         expected_manifest_sha256=manifest_sha256,
         cancel_event=cancel_event,
+        python=python,
     )
     if not clamped:
         return result

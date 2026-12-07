@@ -204,18 +204,30 @@ class CredentialsDialog(QDialog):
     def _fail(self, message: str) -> None:
         self._status(message)
 
+    def _lock_form(self, locked: bool) -> None:
+        """While a save runs, its late answer must not clear another secret being typed."""
+        for widget in (self.name_combo, self.value_edit, self.save_button):
+            widget.setEnabled(not locked)
+        self.choose_key_button.setEnabled(not locked and self._name() in KEY_FILE_NAMES)
+
     def save(self) -> None:
         value = SecretStr(self.value_edit.text())
+        self._lock_form(True)
         run_in_thread(
             self._backend.store,
             self._asset.id,
             self._name(),
             value,
             on_ok=self._saved,
-            on_err=self._fail,
+            on_err=self._save_failed,
         )
 
+    def _save_failed(self, message: str) -> None:
+        self._lock_form(False)
+        self._fail(message)
+
     def _saved(self, advice: object) -> None:
+        self._lock_form(False)
         self.value_edit.clear()  # cleared only once stored; after a failure it stays masked
         extra = f" {advice}" if isinstance(advice, str) and advice else ""
         self._status(clean_line(SAVED_TEXT + extra), ok=True)
