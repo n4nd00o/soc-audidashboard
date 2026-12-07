@@ -1,9 +1,9 @@
 """AWS helpers (stdlib only): SigV4 signing and the query, JSON 1.1 and S3 protocols.
 
-Plugins only read: ``query_api`` / ``json_api`` / ``s3_get`` issue List*, Get*, Describe* and
-GET-subresource calls. The session comes from the ``aws_session`` credential. Signed requests
-go only to ``{service}.{region}.amazonaws.com`` and ``{service}.amazonaws.com``; S3 is always
-path-style, so a bucket name never becomes a host name.
+Plugins only read: ``query_api`` / ``json_api`` refuse any action but List*, Get*, Describe* and
+``GenerateCredentialReport``, and ``s3_get`` only issues GETs. The session comes from the
+``aws_session`` credential. Signed requests go only to ``{service}.{region}.amazonaws.com`` and
+``{service}.amazonaws.com``; S3 is always path-style, so a bucket name never becomes a host name.
 """
 
 import json
@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from audidash_sdk._aws_actions import check_broker_call, check_read
 from audidash_sdk._aws_errors import (
     THROTTLE_CODES,
     AwsAccessDenied,
@@ -60,7 +61,8 @@ _GLOBAL_SERVICES = frozenset({"iam", "route53", "cloudfront", "organizations"})
 _GLOBAL_REGION = "us-east-1"
 _REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-\d")
 _SERVICE = re.compile(r"[a-z0-9-]{2,40}")
-_BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
+# Old us-east-1 buckets may have upper case, underscores and up to 255 characters.
+_BUCKET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{1,253}[A-Za-z0-9]")
 _S3_SUBRESOURCES = frozenset(
     {
         "",
@@ -262,6 +264,7 @@ class AwsClient:
         host: str | None = None,
     ) -> ET.Element:
         """One call of the query protocol (IAM, EC2, STS, RDS...); the parsed XML root."""
+        check_read(action, params)
         return self._query(service, region, action, params, version, host)[0]
 
     def query_api_pages(
@@ -281,6 +284,7 @@ class AwsClient:
         Raises :class:`PaginationLimit` (never a silently partial listing) when more pages
         remain after ``max_pages``, when a token repeats, or when the pages exceed the byte cap.
         """
+        check_read(action, params)
         current = dict(params)
         seen_tokens: set[str] = set()
         total = 0
@@ -310,6 +314,7 @@ class AwsClient:
         host: str | None = None,
     ) -> dict[str, Any]:
         """One call of an ``X-Amz-Target`` JSON service (CloudTrail, KMS...)."""
+        check_read(target)
         endpoint, sign_region = self._host(service, region, host)
         headers = {
             "Content-Type": f"application/x-amz-json-{json_version}",
@@ -370,9 +375,8 @@ def aws_query(
     http: HttpClient | None = None,
     now: Callable[[], datetime] | None = None,
 ) -> ET.Element:
-    """A standalone signed Query-API POST (STS ``GetSessionToken`` / ``AssumeRole`` /
-    ``GetCallerIdentity``, IAM, EC2...) for callers that hold a session but no
-    :class:`AwsClient`, such as the core's token broker."""
-    return AwsClient(session, http=http, now=now).query_api(
-        service, region, action, params, version, host=host
-    )
+    """The core token broker's signed STS calls: ``GetSessionToken``, ``AssumeRole`` and
+    ``GetCallerIdentity``. Anything else raises ValueError."""
+    check_broker_call(service, action, params)
+    client = AwsClient(session, http=http, now=now)
+    return client._query(service, region, action, params, version, host)[0]

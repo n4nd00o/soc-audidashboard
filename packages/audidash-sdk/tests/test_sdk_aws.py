@@ -269,14 +269,14 @@ def test_json_api_sends_target_and_returns_the_object(fixture_mode: FakeServer) 
 def test_json_api_maps_errors_and_rejects_non_objects(fixture_mode: FakeServer) -> None:
     fixture_mode.route("/", Reply(400, b'{"__type":"AccessDeniedException","Message":"no"}'))
     with pytest.raises(AwsAccessDenied) as caught:
-        aws().json_api("cloudtrail", "us-east-1", "X.Y", {})
+        aws().json_api("cloudtrail", "us-east-1", "X.GetY", {})
     assert caught.value.message == "no"
     fixture_mode.route("/", Reply(200, b"[1]"))
     with pytest.raises(HttpError):
-        aws().json_api("cloudtrail", "us-east-1", "X.Y", {})
+        aws().json_api("cloudtrail", "us-east-1", "X.GetY", {})
     fixture_mode.route("/", Reply(200, b"{broken"))
     with pytest.raises(HttpError):
-        aws().json_api("cloudtrail", "us-east-1", "X.Y", {})
+        aws().json_api("cloudtrail", "us-east-1", "X.GetY", {})
 
 
 # ---- S3 -------------------------------------------------------------------------------------
@@ -324,10 +324,15 @@ def test_s3_get_raises_the_parsed_xml_error(fixture_mode: FakeServer) -> None:
         aws().s3_get("my-bucket", "policy")
 
 
-@pytest.mark.parametrize("bucket", ["", "UPPER", "a", "bad/slash", "x" * 64, "has space"])
+@pytest.mark.parametrize("bucket", ["", "..", "a", "bad/slash", "x" * 256, "has space"])
 def test_s3_get_rejects_invalid_bucket_names(bucket: str) -> None:
     with pytest.raises(ValueError, match="bucket"):
         aws().s3_get(bucket)
+
+
+def test_s3_get_accepts_the_names_of_old_buckets(fixture_mode: FakeServer) -> None:
+    fixture_mode.route("/Old_Bucket.Name", Reply(200, b"<R/>"))
+    assert aws().s3_get("Old_Bucket.Name", "acl").status == 200
 
 
 def test_s3_list_buckets_gets_the_service_root_and_parses_the_xml(
