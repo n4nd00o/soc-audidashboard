@@ -13,7 +13,7 @@ from typing import Any
 from audidash_sdk._bearer import BearerClient, with_query
 from audidash_sdk._credentials import CloudToken, token_from_input
 from audidash_sdk.errors import CloudAccessDenied, CredentialError, HostNotAllowed
-from audidash_sdk.http import AZURE_HOSTS, HttpClient
+from audidash_sdk.http import HttpClient
 
 __all__ = [
     "AzureClient",
@@ -22,8 +22,10 @@ __all__ = [
     "azure_graph_token_from_input",
 ]
 
-ARM_BASE = "https://management.azure.com"
-GRAPH_BASE = "https://graph.microsoft.com"
+ARM_HOST = "management.azure.com"
+GRAPH_HOST = "graph.microsoft.com"
+ARM_BASE = f"https://{ARM_HOST}"
+GRAPH_BASE = f"https://{GRAPH_HOST}"
 _ARM_NAME = "azure_arm_token"
 _GRAPH_NAME = "azure_graph_token"
 # A path, not a query or fragment: no ``?``, ``#``, backslash or leading ``//``.
@@ -74,7 +76,11 @@ class AzureClient:
     ) -> None:
         self._arm = arm
         self._graph = graph
-        self._bearer = BearerClient(AZURE_HOSTS, http=http, sleep=sleep, max_pages=max_pages)
+        # One client per host: the ARM token never reaches Graph, nor the Graph token ARM.
+        self._arm_client = BearerClient((ARM_HOST,), http=http, sleep=sleep, max_pages=max_pages)
+        self._graph_client = BearerClient(
+            (GRAPH_HOST,), http=http, sleep=sleep, max_pages=max_pages
+        )
 
     @classmethod
     def from_input(cls, data: Mapping[str, Any], **kwargs: Any) -> "AzureClient":
@@ -103,7 +109,7 @@ class AzureClient:
             raise CredentialError(f"credential {_ARM_NAME} is not available")
         query = {**(params or {}), "api-version": api_version}
         url = with_query(ARM_BASE + _check_path(path), query)
-        return self._bearer.get_all(url, self._arm, _same_host_next_link("nextLink"), headers)
+        return self._arm_client.get_all(url, self._arm, _same_host_next_link("nextLink"), headers)
 
     def arm_post_json(
         self, path: str, api_version: str, payload: Mapping[str, Any]
@@ -116,7 +122,7 @@ class AzureClient:
         if _check_path(path) not in _READ_ONLY_POSTS:
             raise ValueError("POST path is not on the read-only allowlist")
         url = with_query(ARM_BASE + path, {"api-version": api_version})
-        return self._bearer.post_json(url, self._arm, payload)
+        return self._arm_client.post_json(url, self._arm, payload)
 
     def graph_get(
         self,
@@ -132,4 +138,4 @@ class AzureClient:
             raise CredentialError(f"credential {_GRAPH_NAME} is not available")
         url = with_query(GRAPH_BASE + _check_path(path), params or {})
         advance = _same_host_next_link("@odata.nextLink")
-        return self._bearer.get_all(url, self._graph, advance, headers)
+        return self._graph_client.get_all(url, self._graph, advance, headers)

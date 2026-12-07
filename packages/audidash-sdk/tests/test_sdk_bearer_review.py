@@ -121,7 +121,7 @@ def test_aggregate_bytes_across_pages_are_capped(fixture_mode: FakeServer) -> No
         lambda _s: js({"value": [big], "nextLink": f"{MGMT}/b?api-version=v&n={next(counter)}"}),
     )
     client = AzureClient(arm=ARM)
-    client._bearer = BearerClient(AZURE_HOSTS, max_total_bytes=1000)  # noqa: SLF001
+    client._arm_client = BearerClient(AZURE_HOSTS, max_total_bytes=1000)  # noqa: SLF001
     with pytest.raises(PaginationLimit, match="bytes"):
         client.arm_get("/b", "v")
 
