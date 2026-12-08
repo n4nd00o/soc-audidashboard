@@ -78,18 +78,42 @@ _RULES: list[tuple[re.Pattern[str], str]] = [
     # CPF: punctuated, or a standalone 11-digit token (not inside longer digit runs).
     (re.compile(r"(?<![0-9])[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}(?![0-9])"), "[REDACTED:cpf]"),
     (re.compile(r"\b[0-9]{11}\b"), "[REDACTED:cpf]"),
-    (
-        re.compile(
-            # \w plus combining accents: international addresses, composed or not.
-            r"[\w\u0300-\u036f.%+-]{1,64}@[\w\u0300-\u036f-]{1,63}"
-            r"(?:\.[\w\u0300-\u036f-]{1,63}){0,8}\.(?:xn--[A-Za-z0-9-]{1,59}|[^\W\d_]{2,24})"
-        ),
-        "[REDACTED:email]",
-    ),
+]
+_PHONE_RULES: list[tuple[re.Pattern[str], str]] = [
     # Brazilian phones: "(11) 98765-4321" or "+55 11 987654321".
     (re.compile(r"\([0-9]{2}\)\s?9?[0-9]{4}-?[0-9]{4}(?![0-9])"), "[REDACTED:phone]"),
     (re.compile(r"\+55\s?[0-9]{2}\s?9?[0-9]{4}-?[0-9]{4}(?![0-9])"), "[REDACTED:phone]"),
 ]
+
+# E-mail addresses: \w plus combining accents covers international ones, composed or not.
+_EMAIL_DOMAIN = re.compile(
+    r"@[\w\u0300-\u036f-]{1,63}(?:\.[\w\u0300-\u036f-]{1,63}){0,8}"
+    r"\.(?:xn--[A-Za-z0-9-]{1,59}|[^\W\d_]{2,24})"
+)
+_EMAIL_LOCAL_REVERSED = re.compile(r"[\w\u0300-\u036f.%+-]{1,64}")
+_MAX_EMAIL_LOCAL = 64
+
+
+def _redact_emails(text: str) -> str:
+    """Find each ``@domain`` first and then read the name backwards from the ``@``: one pattern
+    for the whole address would try (slowly) to start a name at every character of the text."""
+    parts: list[str] = []
+    done = 0
+    for domain in _EMAIL_DOMAIN.finditer(text):
+        at = domain.start()
+        before = text[max(done, at - _MAX_EMAIL_LOCAL) : at]
+        name = _EMAIL_LOCAL_REVERSED.match(before[::-1])
+        if name is None:
+            continue
+        parts += [text[done : at - name.end()], "[REDACTED:email]"]
+        done = domain.end()
+    return "".join([*parts, text[done:]])
+
+
+def _apply(rules: list[tuple[re.Pattern[str], str]], text: str) -> str:
+    for pattern, replacement in rules:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def strip_controls(text: str) -> str:
@@ -109,10 +133,8 @@ def redact(text: str) -> str:
 
     Control and invisible characters are stripped first (see ``strip_controls``).
     """
-    text = strip_controls(text)
-    for pattern, replacement in _RULES:
-        text = pattern.sub(replacement, text)
-    return text
+    text = _redact_emails(_apply(_RULES, strip_controls(text)))
+    return _apply(_PHONE_RULES, text)
 
 
 def _bounded(text: str, limit: int) -> str:
