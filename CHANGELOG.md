@@ -35,6 +35,10 @@ have not been run against real accounts (see *Known limitations*).
 - The sanitizer also redacts e-mails with non-ASCII letters and removes control and invisible
   characters.
 
+### Fixed
+- Desktop history: two runs saved in the same clock tick (common on Windows) could be ordered
+  at random, so the newest one could be the one dropped past 50 runs.
+
 ### Security
 - The SDK refuses every AWS action that is not a read.
 - New catalog signing key. The previous private key could not be found, so a new Ed25519 key pair
