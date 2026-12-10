@@ -227,8 +227,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     settings = dev_settings(Path(tempfile.mkdtemp(prefix="audidash-screenshots-")))
     login = seed(settings)
-    print(f"dashboard: http://{args.host}:{args.port}/login")
-    print(f"user: {login.username}  password: {login.password}  totp secret: {login.totp_secret}")
+    print(f"dashboard: http://{args.host}:{args.port}/login", flush=True)
+    print(f"user: {login.username}  password: {login.password}  totp secret: {login.totp_secret}", flush=True)
     uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="warning")
     return 0
 
