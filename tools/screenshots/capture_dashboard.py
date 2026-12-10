@@ -160,6 +160,8 @@ def _serve(settings: Settings, port: int) -> uvicorn.Server:
 
 def _login(tools: DevTools, base: str, login: seed_server.Login) -> None:
     tools.open(f"{base}/login")
+    if login.totp_secret is None:
+        raise RuntimeError("the capture needs the seeded TOTP secret")
     values = json.dumps([login.username, login.password, pyotp.TOTP(login.totp_secret).now()])
     answer = tools.call(
         "Runtime.evaluate",

@@ -6,8 +6,8 @@ Creates a throwaway SQLite database with seven fictitious assets and a month of 
 
     uv run python tools/screenshots/seed_server.py --port 8765
 
-The admin login is generated on every start and printed once (password and TOTP secret). Nothing
-here touches a real server, a real asset or the analyst's own configuration.
+It asks for the admin password (hidden) and prints no secret: the dashboard sets up the TOTP on the
+first login. Nothing here touches a real server, a real asset or the analyst's own configuration.
 """
 
 import argparse
@@ -70,7 +70,7 @@ class DemoFinding:
 class Login:
     username: str
     password: str
-    totp_secret: str
+    totp_secret: str | None
 
 
 ASSETS = (
@@ -141,15 +141,21 @@ def frozen_at(moment: datetime) -> Iterator[None]:
         clock.now = original
 
 
-def _people(db: DbSession, settings: Settings, now: datetime) -> tuple[User, Device, Login]:
-    login = Login(USERNAME, secrets.token_urlsafe(24), totp_secret_new())
+def _people(
+    db: DbSession, settings: Settings, now: datetime, password: str | None, with_totp: bool
+) -> tuple[User, Device, Login]:
+    login = Login(
+        USERNAME, password or secrets.token_urlsafe(24), totp_secret_new() if with_totp else None
+    )
     created = now - timedelta(days=DAYS + 1)
     user = User(
         id=uuid.uuid4(),
         username=login.username,
         password_hash=hash_password(login.password),
-        totp_secret_enc=encrypt_totp_secret(
-            login.totp_secret, settings.secret_key.get_secret_value()
+        totp_secret_enc=(
+            encrypt_totp_secret(login.totp_secret, settings.secret_key.get_secret_value())
+            if login.totp_secret
+            else None  # set up by the dashboard on the first login
         ),
         role=Role.admin,
         failed_logins=0,
@@ -194,13 +200,23 @@ def _plugins_of(asset: DemoAsset) -> list[str]:
     return sorted({f.plugin for f in FINDINGS if f.asset == asset.name})
 
 
-def seed(settings: Settings, *, now: datetime | None = None) -> Login:
-    """Fill a new database with the fictitious assets and a month of runs; the admin login."""
+def seed(
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+    password: str | None = None,
+    with_totp: bool = True,
+) -> Login:
+    """Fill a new database with the fictitious assets and a month of runs; the admin login.
+
+    ``password`` defaults to a random one. Without ``with_totp`` the dashboard asks for the TOTP
+    set-up on the first login, so no secret has to be shown here.
+    """
     now = now or datetime.now(UTC)
     engine = make_engine(settings.database_url)
     init_db(engine)
     with make_sessionmaker(engine)() as db:
-        user, device, login = _people(db, settings, now)
+        user, device, login = _people(db, settings, now, password, with_totp)
         for days_ago in sorted({*range(0, DAYS, RUN_EVERY_DAYS), DAYS - 1}, reverse=True):
             for hour, asset in enumerate(ASSETS):
                 at = now - timedelta(days=days_ago, hours=len(ASSETS) - hour)
@@ -231,17 +247,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise SystemExit("--host must be a loopback address: this data is for screenshots only")
     if args.dry_run:
         return 0
+    import getpass
+
     import uvicorn  # only needed to serve
 
+    password = getpass.getpass(f"Senha para o usuário {USERNAME} (mínimo 12 caracteres): ")
+    if len(password) < 12:
+        raise SystemExit("a senha precisa ter pelo menos 12 caracteres")
     host = f"[{args.host}]" if ":" in args.host else args.host
     with tempfile.TemporaryDirectory(prefix="audidash-demo-", ignore_cleanup_errors=True) as tmp:
         settings = dev_settings(Path(tmp))
-        login = seed(settings)
-        print(f"dashboard: http://{host}:{args.port}/login", flush=True)
-        print(
-            f"user: {login.username}  password: {login.password}  totp secret: {login.totp_secret}",
-            flush=True,
-        )
+        seed(settings, password=password, with_totp=False)
+        print(f"dashboard: http://{host}:{args.port}/login  usuário: {USERNAME}", flush=True)
+        print("No primeiro login, o dashboard mostra como configurar o autenticador.", flush=True)
         uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="warning")
     return 0
 
