@@ -201,3 +201,32 @@ def test_nul_only_title_keeps_a_valid_finding() -> None:
 
 def test_redact_strips_nul() -> None:
     assert redact("x\x00y") == "xy"
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "jo\u00e3o@example.com",
+        "joa\u0303o@example.com",
+        "ana@exempl\u00e3o.com.br",
+        "\u0438\u0432\u0430\u043d@\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",
+        "ana@example.xn--p1ai",
+        "an\u200ba@exam\u00adple.com",
+    ],
+)
+def test_redacts_emails_outside_ascii(email: str) -> None:
+    assert redact(f"user={email}; x") == "user=[REDACTED:email]; x"
+
+
+def test_control_and_invisible_characters_are_removed() -> None:
+    assert redact("a\x1b[31mb\x07c\u202ed\u200be\tf\r\ng\rh\ni") == "a[31mbcde\tf\ng\nh\ni"
+
+
+def test_invisible_characters_cannot_hide_a_secret() -> None:
+    assert "hunter2" not in redact("pass\u200bword=hunter2")
+
+
+def test_unicode_email_rule_is_fast() -> None:
+    start = time.perf_counter()
+    redact("\u00e3" * 200_000)
+    assert time.perf_counter() - start < 2.0

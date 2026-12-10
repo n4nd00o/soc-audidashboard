@@ -1,0 +1,21 @@
+id: gcp-firewall-open
+name: GCP open firewall rules
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Finds ingress firewall rules open to 0.0.0.0/0 on SSH, RDP or all ports."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "956fc270e7504aeef8e74b43abfdbad067b9bd325b734f379da86ef2c080d1ee"
+targets: [gcp]
+connection: cloud_api
+credentials: [gcp_token]
+permissions:
+  - "compute.firewalls.list (GET global/firewalls)"
+  - "Minimum GCP roles: roles/viewer; read-only"
+references:
+  - "CIS GCP Foundations 3.6"
+  - "CIS GCP Foundations 3.7"
+  - "ISO27002:2022 8.20"

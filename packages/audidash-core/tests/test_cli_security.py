@@ -52,7 +52,7 @@ def test_run_escapes_title_and_warning(tmp_path: Path, capsys: pytest.CaptureFix
     code, out, _ = _run([*RUN_ARGV, "--plugins-dir", str(tmp_path)], capsys)
     assert code == 0
     report = out[out.index("Status:") :]
-    _assert_escaped(report)
+    assert chr(27) not in report  # the sanitizer already removed the escape character
     lines = report.splitlines()
     assert not any(ln.startswith("critical  FORGED") for ln in lines)
     assert sum(ln.startswith("Asset score:") for ln in lines) == 1

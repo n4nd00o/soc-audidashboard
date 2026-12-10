@@ -1,0 +1,11 @@
+{
+  "value": [
+    {
+      "id": "u2",
+      "userPrincipalName": "bia@example.test",
+      "userType": "member",
+      "isMfaRegistered": true,
+      "isAdmin": false
+    }
+  ]
+}

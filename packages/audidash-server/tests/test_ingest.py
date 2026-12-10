@@ -184,6 +184,29 @@ def test_non_ok_run_does_not_auto_resolve(api: Any, status: str) -> None:
     assert all(f.status is FindingStatus.open for f in _rows(api.client, FindingRecord))
 
 
+def test_a_partial_run_does_not_auto_resolve(api: Any) -> None:
+    """A check that did not run proves nothing about the findings it would have reported."""
+    _upload(api, _result([_finding("A-1"), _finding("B-2")]))
+    r = _upload(api, _result([_finding("A-1"), _finding("SG-PARTIAL-CHECK", item_key="x")]))
+    assert r.json()["auto_resolved"] == 0
+    assert _by_finding_id(api.client)["B-2"].status is FindingStatus.open
+
+
+def test_a_partial_run_resolves_only_the_partial_checks_that_passed(api: Any) -> None:
+    _upload(api, _result([_finding("B-2"), _finding("OLD-PARTIAL-CHECK")]))
+    r = _upload(api, _result([_finding("NEW-PARTIAL-CHECK")]))
+    found = _by_finding_id(api.client)
+    assert r.json()["auto_resolved"] == 1
+    assert found["OLD-PARTIAL-CHECK"].status is FindingStatus.auto_resolved
+    assert found["B-2"].status is FindingStatus.open
+
+
+def test_a_complete_run_after_a_partial_one_auto_resolves(api: Any) -> None:
+    _upload(api, _result([_finding("B-2")]))
+    _upload(api, _result([_finding("SG-PARTIAL-CHECK")]))
+    assert _upload(api, _result([])).json()["auto_resolved"] == 2
+
+
 def test_auto_resolve_scoped_to_plugin(api: Any) -> None:
     _upload(api, _result([_finding("A-1")]))
     r = _upload(api, _result([_finding("Z-9")], plugin_id="other-plugin"))

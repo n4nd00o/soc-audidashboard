@@ -1,0 +1,21 @@
+id: aws-security-groups-open
+name: AWS open security groups
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Finds EC2 security groups that allow 0.0.0.0/0 or ::/0 in on SSH, RDP, other administration ports or all ports."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "b77916d56fea471ba332ed79b901c25366c6b1daf6c04ee7387381659a02d5c2"
+targets: [aws]
+connection: cloud_api
+credentials: [aws_session]
+permissions:
+  - "ec2:DescribeSecurityGroups in each region of the session"
+  - "Minimum AWS permissions: managed policy SecurityAudit; read-only, changes nothing"
+references:
+  - "CIS AWS Foundations 5.2"
+  - "CIS AWS Foundations 5.3"
+  - "ISO27002:2022 8.20"

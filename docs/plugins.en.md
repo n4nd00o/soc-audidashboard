@@ -266,6 +266,69 @@ Never set them for real use.
 
 The 11 plugins are in the signed catalog (`plugins/index.json`) and show as `official`.
 
+## Cloud plugins (`connection: cloud_api`)
+
+Local `python` plugins audit AWS accounts, Azure subscriptions and GCP projects over REST,
+read-only. They use only the stdlib and `audidash-sdk` (`audidash_sdk.aws`, `.azure`, `.gcp`).
+
+- **Manifest:** `execution: local`, `connection: cloud_api`, `targets: [aws]`, `[azure]` or
+  `[gcp]`, and `credentials` listing the ephemeral names the plugin needs: `aws_session`,
+  `azure_arm_token`, `azure_graph_token` (Entra ID only) or `gcp_token`. Only those names reach
+  the payload (`credentials`, each one a JSON string).
+- **Broker:** long-lived keys stay in the keyring and never reach the plugin. The core's broker
+  exchanges them for short-lived credentials (STS, OAuth2, service-account JWT) before the run
+  and checks the pinned target (account, subscription or project). A mismatch blocks the run.
+- **Permission denied:** the plugin does not fail. It emits an `info` finding "Verificação
+  parcial (permissão negada: ...)" and carries on with what it could read.
+- **Evidence:** ids and names only, never policies, secrets or tokens.
+- **Static test:** `plugins/tests/cloud/test_cloud_plugins_read_only.py` rejects any write call
+  in the cloud plugins. The one justified exception is `GenerateCredentialReport`, which only
+  refreshes IAM's credential report.
+
+Minimum permissions (dedicated, read-only accounts):
+
+| Provider | Permissions |
+|---|---|
+| AWS | managed policy `SecurityAudit` plus `sts:GetSessionToken` |
+| Azure | `Reader` on the subscription, `Security Reader` for Defender; Graph (application): `AuditLog.Read.All` and `UserAuthenticationMethod.Read.All` |
+| GCP | `roles/viewer` and `roles/iam.securityReviewer` |
+
+| Plugin | Provider | Checks |
+|---|---|---|
+| `aws-s3-public-buckets` | AWS | public access block, public policy and ACL |
+| `aws-iam-mfa-and-keys` | AWS | users without MFA, keys older than 90 days or unused |
+| `aws-root-account` | AWS | root MFA, keys and recent use |
+| `aws-security-groups-open` | AWS | 0.0.0.0/0 and ::/0 on 22, 3389 and other ports |
+| `aws-cloudtrail` | AWS | multi-region trail, log validation, KMS |
+| `aws-ebs-rds-encryption` | AWS | EBS default and RDS encryption |
+| `azure-users-without-mfa` | Azure | users and admins without MFA (Graph) |
+| `azure-storage-public` | Azure | public blobs, plain HTTP and old TLS |
+| `azure-nsg-open` | Azure | inbound rules open to the Internet |
+| `azure-defender-plans` | Azure | Defender plans on the Free tier |
+| `gcp-buckets-public` | GCP | buckets open to allUsers/allAuthenticatedUsers |
+| `gcp-service-account-keys` | GCP | keys older than 90 days and administrator roles |
+| `gcp-firewall-open` | GCP | ingress rules open on 22, 3389 or all ports |
+
+Limits and behaviour:
+
+- The SDK refuses any AWS action other than `Get*`, `List*`, `Describe*` and
+  `GenerateCredentialReport`. This prevents mistakes but does not contain a malicious plugin: use
+  an identity that can only read.
+- If a region, bucket or account fails, the plugin reports the rest and adds an informational
+  `*-PARTIAL-CHECK` finding with what is missing. While a run carries one, the server does not
+  auto-resolve that plugin's other findings on the asset.
+- Each run sends at most 500 findings, worst first. Only the first 500 buckets and the first 300
+  service accounts are checked.
+- `azure-nsg-open` and `gcp-firewall-open` skip an open rule only when a Deny rule with higher
+  precedence blocks all of it. GCP hierarchical and network firewall policies are not read.
+- `azure-users-without-mfa` needs an Entra ID P1 or P2 license and masks the e-mail (`j***@domain`).
+- Not checked: the account-level S3 public access block, GovCloud and China.
+
+The tests run the plugin script in a subprocess with `AUDIDASH_FIXTURE_MODE=1` against the
+HTTPS fixture server (`plugins/tests/cloud/`). The CI `aws-moto` job runs the AWS plugins
+against `moto_server` (marker `aws_moto`, only with `AUDIDASH_AWS_MOTO=1`). The cloud plugins
+join the signed catalog after the maintainer re-signs `index.json`.
+
 ## Trust tiers
 
 Plugins are shown with a tier: `official`, `verified` or `community`. The tier is **assigned by the catalog**, never by the manifest: a `trust` key in `plugin.yaml` is rejected. Authors cannot promote their own plugin.

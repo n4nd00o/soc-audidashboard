@@ -1,0 +1,23 @@
+id: gcp-service-account-keys
+name: GCP service account keys
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Finds user-managed service account keys older than 90 days and service accounts with administrator roles."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "f77090343edc217a7d2143560cbd4c9a2c4cd67a91f1f937cd4527bcffb432df"
+targets: [gcp]
+connection: cloud_api
+credentials: [gcp_token]
+permissions:
+  - "iam.serviceAccounts.list, iam.serviceAccountKeys.list (keyTypes=USER_MANAGED) and resourcemanager.projects.getIamPolicy (POST :getIamPolicy, a read)"
+  - "Minimum GCP roles: roles/viewer and roles/iam.securityReviewer; read-only"
+references:
+  - "CIS GCP Foundations 1.4"
+  - "CIS GCP Foundations 1.5"
+  - "CIS GCP Foundations 1.7"
+  - "ISO27002:2022 5.17"
+  - "ISO27002:2022 8.2"

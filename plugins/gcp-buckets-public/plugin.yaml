@@ -1,0 +1,21 @@
+id: gcp-buckets-public
+name: GCP public buckets
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Finds Cloud Storage buckets open to allUsers or allAuthenticatedUsers and buckets without uniform access."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "4f0c0a93da69892d030410486702ead876d0ccfd294129653594f58835f6ab82"
+targets: [gcp]
+connection: cloud_api
+credentials: [gcp_token]
+permissions:
+  - "storage.buckets.list (GET b?project=) and storage.buckets.getIamPolicy (GET b/<bucket>/iam)"
+  - "Minimum GCP roles: roles/viewer and roles/iam.securityReviewer; read-only"
+references:
+  - "CIS GCP Foundations 5.1"
+  - "CIS GCP Foundations 5.2"
+  - "ISO27002:2022 8.3"

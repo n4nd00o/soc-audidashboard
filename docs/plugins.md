@@ -267,6 +267,71 @@ Nunca os defina em uso real.
 
 Os 11 plugins estão no catálogo assinado (`plugins/index.json`) e aparecem como `official`.
 
+## Plugins de nuvem (`connection: cloud_api`)
+
+Plugins `python` locais auditam contas AWS, assinaturas Azure e projetos GCP por REST, só com
+leitura. Eles usam apenas a stdlib e o `audidash-sdk` (`audidash_sdk.aws`, `.azure`, `.gcp`).
+
+- **Manifesto:** `execution: local`, `connection: cloud_api`, `targets: [aws]`, `[azure]` ou
+  `[gcp]` e `credentials` com os nomes efêmeros que o plugin precisa: `aws_session`,
+  `azure_arm_token`, `azure_graph_token` (só para o Entra ID) ou `gcp_token`. Só esses nomes
+  entram no payload (`credentials`, cada um como texto JSON).
+- **Broker:** as chaves de longo prazo ficam no keyring e nunca chegam ao plugin. O broker do
+  core as troca por credenciais de curta duração (STS, OAuth2, JWT de service account) antes da
+  execução e confere o alvo fixado (conta, assinatura ou projeto). Se a conta não conferir, a
+  execução é bloqueada.
+- **Permissão negada:** o plugin não falha. Ele emite um achado `info` "Verificação parcial
+  (permissão negada: ...)" e segue com o que pôde ler.
+- **Evidências:** só ids e nomes, nunca políticas, segredos ou tokens.
+- **Teste estático:** `plugins/tests/cloud/test_cloud_plugins_read_only.py` recusa qualquer
+  chamada de escrita nos plugins de nuvem. A única exceção justificada é
+  `GenerateCredentialReport`, que só atualiza o relatório de credenciais do IAM.
+
+Permissões mínimas (contas dedicadas e somente leitura):
+
+| Provedor | Permissões |
+|---|---|
+| AWS | política gerenciada `SecurityAudit` mais `sts:GetSessionToken` |
+| Azure | `Reader` na assinatura, `Security Reader` para o Defender; Graph (aplicação): `AuditLog.Read.All` e `UserAuthenticationMethod.Read.All` |
+| GCP | `roles/viewer` e `roles/iam.securityReviewer` |
+
+| Plugin | Provedor | Verifica |
+|---|---|---|
+| `aws-s3-public-buckets` | AWS | bloqueio de acesso público, política e ACL públicas |
+| `aws-iam-mfa-and-keys` | AWS | usuários sem MFA, chaves com mais de 90 dias ou sem uso |
+| `aws-root-account` | AWS | MFA, chaves e uso recente do root |
+| `aws-security-groups-open` | AWS | 0.0.0.0/0 e ::/0 em 22, 3389 e outras portas |
+| `aws-cloudtrail` | AWS | trilha multirregião, validação de logs, KMS |
+| `aws-ebs-rds-encryption` | AWS | criptografia padrão do EBS e do RDS |
+| `azure-users-without-mfa` | Azure | usuários e administradores sem MFA (Graph) |
+| `azure-storage-public` | Azure | blob público, HTTP e TLS antigo |
+| `azure-nsg-open` | Azure | regras de entrada abertas à Internet |
+| `azure-defender-plans` | Azure | planos do Defender no nível gratuito |
+| `gcp-buckets-public` | GCP | buckets com allUsers/allAuthenticatedUsers |
+| `gcp-service-account-keys` | GCP | chaves com mais de 90 dias e papéis de administrador |
+| `gcp-firewall-open` | GCP | regras de entrada abertas em 22, 3389 ou todas as portas |
+
+Limites e comportamento:
+
+- O SDK recusa na AWS qualquer ação que não seja `Get*`, `List*`, `Describe*` ou
+  `GenerateCredentialReport`. Isso evita erros, mas não contém um plugin malicioso: use uma
+  identidade que só possa ler.
+- Se uma região, bucket ou conta falhar, o plugin mostra o resto e cria um achado informativo
+  `*-PARTIAL-CHECK` com o que faltou. Enquanto uma execução trouxer esse achado, o servidor não
+  resolve sozinho os outros achados do plugin naquele ativo.
+- Cada execução envia no máximo 500 achados, os mais graves primeiro. Só os primeiros 500 buckets
+  e as primeiras 300 contas de serviço são avaliados.
+- `azure-nsg-open` e `gcp-firewall-open` só ignoram uma regra aberta quando uma regra Deny de maior
+  precedência a bloqueia por inteiro. Políticas de firewall hierárquicas e de rede do GCP não são
+  lidas.
+- `azure-users-without-mfa` exige licença Entra ID P1 ou P2 e mascara o e-mail (`j***@dominio`).
+- Não são verificados: o bloqueio público do S3 no nível da conta, GovCloud e China.
+
+Os testes rodam o script do plugin em um subprocesso com `AUDIDASH_FIXTURE_MODE=1` contra o
+servidor HTTPS de fixtures (`plugins/tests/cloud/`). O job `aws-moto` do CI roda os plugins AWS
+contra o `moto_server` (marcador `aws_moto`, só com `AUDIDASH_AWS_MOTO=1`). Os plugins de nuvem
+entram no catálogo assinado depois que o mantenedor reassina o `index.json`.
+
 ## Níveis de confiança
 
 Os plugins aparecem com um nível: `official`, `verified` ou `community`. O nível é **atribuído pelo catálogo**, nunca pelo manifesto: uma chave `trust` no `plugin.yaml` é rejeitada. O autor não consegue promover o próprio plugin.

@@ -1,0 +1,40 @@
+{
+  "nextPageToken": "f2",
+  "items": [
+    {
+      "name": "allow-ssh",
+      "network": "global/networks/default",
+      "direction": "INGRESS",
+      "disabled": false,
+      "sourceRanges": [
+        "0.0.0.0/0"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "tcp",
+          "ports": [
+            "22"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "allow-web",
+      "network": "global/networks/default",
+      "direction": "INGRESS",
+      "disabled": false,
+      "sourceRanges": [
+        "0.0.0.0/0"
+      ],
+      "allowed": [
+        {
+          "IPProtocol": "tcp",
+          "ports": [
+            "80",
+            "443"
+          ]
+        }
+      ]
+    }
+  ]
+}

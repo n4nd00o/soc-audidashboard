@@ -1,0 +1,14 @@
+{
+  "keys": [
+    {
+      "name": "projects/audit-project/serviceAccounts/deploy@audit-project.iam.gserviceaccount.com/keys/oldkey1",
+      "validAfterTime": "@OLD_Z@",
+      "keyType": "USER_MANAGED"
+    },
+    {
+      "name": "projects/audit-project/serviceAccounts/deploy@audit-project.iam.gserviceaccount.com/keys/newkey2",
+      "validAfterTime": "@RECENT_Z@",
+      "keyType": "USER_MANAGED"
+    }
+  ]
+}

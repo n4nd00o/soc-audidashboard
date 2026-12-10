@@ -1,0 +1,22 @@
+{
+  "value": [
+    {
+      "id": "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/stweak",
+      "name": "stweak",
+      "properties": {
+        "allowBlobPublicAccess": true,
+        "supportsHttpsTrafficOnly": false,
+        "minimumTlsVersion": "TLS1_0"
+      }
+    },
+    {
+      "id": "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/stgood",
+      "name": "stgood",
+      "properties": {
+        "allowBlobPublicAccess": false,
+        "supportsHttpsTrafficOnly": true,
+        "minimumTlsVersion": "TLS1_2"
+      }
+    }
+  ]
+}

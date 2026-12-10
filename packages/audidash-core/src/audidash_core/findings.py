@@ -7,6 +7,8 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 MAX_ITEM_KEY_CHARS = 255
+# Finding ids with this suffix say that part of the audit did not run (see audidash_sdk.checks).
+PARTIAL_CHECK_SUFFIX = "-PARTIAL-CHECK"
 MAX_REFERENCE_CHARS = 200
 MAX_REFERENCES = 50
 

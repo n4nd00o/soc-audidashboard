@@ -7,7 +7,9 @@ Lifecycle rules (spec §7 / §12.3):
   manual ones included, is left alone;
 - only when the run status is `ok`: `open`/`acknowledged` findings of the same
   (asset, plugin) that the run did not report become `auto_resolved` (event recorded).
-  `resolved`, `false_positive` and `accepted_risk` are never changed automatically.
+  `resolved`, `false_positive` and `accepted_risk` are never changed automatically;
+- a run that reports a `*-PARTIAL-CHECK` finding did not check everything, so it auto-resolves
+  only older `*-PARTIAL-CHECK` findings.
 - idempotent on `run_id`: the same device re-uploading gets the stored summary back.
 """
 
@@ -20,7 +22,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from audidash_core.catalog import Trust
-from audidash_core.findings import Finding, FindingStatus, fingerprint
+from audidash_core.findings import (
+    PARTIAL_CHECK_SUFFIX,
+    Finding,
+    FindingStatus,
+    fingerprint,
+)
 from audidash_core.runner import RunResult, RunStatus
 from audidash_core.scoring import ScoredFinding, asset_score
 from sqlalchemy import select
@@ -223,8 +230,11 @@ def ingest_run(
                 FindingRecord.status.in_(AUTO_RESOLVABLE),
             )
         ).all()
+        partial = any(f.id.endswith(PARTIAL_CHECK_SUFFIX) for f in result.findings)
         for rec in stale:
             if rec.fingerprint in reported:
+                continue
+            if partial and not rec.finding_id.endswith(PARTIAL_CHECK_SUFFIX):
                 continue
             # Guarded UPDATE: an analyst's concurrent manual state is never overwritten.
             if lifecycle.transition(

@@ -16,8 +16,18 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - A community plugin receives a cloud token only after consent for each one, in the CLI and in
   the desktop app. `--yes` never grants it.
 - Plugin SDK helpers (standard library only) for AWS (SigV4), Azure and GCP.
+- 13 read-only cloud plugins: 6 for AWS, 4 for Azure and 3 for GCP. They show as `community`
+  until the maintainer re-signs the catalog. Tested with recorded answers (and moto for AWS), not
+  with real accounts.
 
-No cloud plugin is in the catalog yet.
+### Changed
+- A run that reports a `*-PARTIAL-CHECK` finding no longer auto-resolves the other findings: a
+  check that did not run proves nothing.
+- The sanitizer also redacts e-mails with non-ASCII letters and removes control and invisible
+  characters.
+
+### Security
+- The SDK refuses every AWS action that is not a read.
 
 ## [0.4.0-alpha.1] - 2026-11-29
 

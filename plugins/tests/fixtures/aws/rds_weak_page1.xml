@@ -1,0 +1,1 @@
+<DescribeDBInstancesResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><DescribeDBInstancesResult><DBInstances><DBInstance><DBInstanceIdentifier>db-clear</DBInstanceIdentifier><StorageEncrypted>false</StorageEncrypted></DBInstance></DBInstances><Marker>m2</Marker></DescribeDBInstancesResult></DescribeDBInstancesResponse>

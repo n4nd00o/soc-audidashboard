@@ -107,9 +107,9 @@ def test_signed_requests_go_only_to_the_expected_aws_hosts(fixture_mode: FakeSer
     fixture_mode.route("/", Reply(200, b"<R/>"))
     for host in ("evil.amazonaws.com", "iam.amazonaws.com.evil.io", "s3.amazonaws.com"):
         with pytest.raises(HostNotAllowed):
-            aws().query_api("ec2", "us-east-1", "A", {}, "v", host=host)
-    aws().query_api("ec2", "us-east-1", "A", {}, "v", host="ec2.amazonaws.com")
-    aws().query_api("ec2", "us-east-1", "A", {}, "v", host="ec2.us-east-1.amazonaws.com")
+            aws().query_api("ec2", "us-east-1", "GetA", {}, "v", host=host)
+    aws().query_api("ec2", "us-east-1", "GetA", {}, "v", host="ec2.amazonaws.com")
+    aws().query_api("ec2", "us-east-1", "GetA", {}, "v", host="ec2.us-east-1.amazonaws.com")
     assert len(fixture_mode.seen) == 2
 
 
@@ -127,7 +127,7 @@ def test_throttling_and_server_errors_are_retried(
     replies = iter([Reply(status, err(code)), Reply(status, err(code)), Reply(200, b"<R/>")])
     fixture_mode.route("/", lambda _s: next(replies))
     sleeps = Sleeps()
-    root = aws(sleeps).query_api("ec2", "us-east-1", "A", {}, "v")
+    root = aws(sleeps).query_api("ec2", "us-east-1", "GetA", {}, "v")
     assert root.tag == "R"
     assert len(fixture_mode.seen) == 3
     assert len(sleeps.calls) == 2 and all(0 < d <= 3 for d in sleeps.calls)
@@ -138,7 +138,7 @@ def test_throttling_and_server_errors_are_retried(
 def test_persistent_throttling_stops_after_three_tries(fixture_mode: FakeServer) -> None:
     fixture_mode.route("/", Reply(400, err("Throttling", "slow down")))
     with pytest.raises(AwsError) as caught:
-        aws().query_api("ec2", "us-east-1", "A", {}, "v")
+        aws().query_api("ec2", "us-east-1", "GetA", {}, "v")
     assert caught.value.code == "Throttling"
     assert len(fixture_mode.seen) == 3
 
@@ -147,14 +147,14 @@ def test_persistent_throttling_stops_after_three_tries(fixture_mode: FakeServer)
 def test_501_and_505_are_not_retried(fixture_mode: FakeServer, status: int) -> None:
     fixture_mode.route("/", Reply(status, err("NotImplemented")))
     with pytest.raises(AwsError):
-        aws().query_api("ec2", "us-east-1", "A", {}, "v")
+        aws().query_api("ec2", "us-east-1", "GetA", {}, "v")
     assert len(fixture_mode.seen) == 1
 
 
 def test_other_client_errors_are_not_retried(fixture_mode: FakeServer) -> None:
     fixture_mode.route("/", Reply(400, err("ValidationError")))
     with pytest.raises(AwsError):
-        aws().query_api("ec2", "us-east-1", "A", {}, "v")
+        aws().query_api("ec2", "us-east-1", "GetA", {}, "v")
     assert len(fixture_mode.seen) == 1
 
 
@@ -169,7 +169,7 @@ def test_transport_errors_are_retried() -> None:
             return Response(200, {}, b"<R/>")
 
     client = AwsClient(SESSION, http=Flaky(), now=lambda: NOW, sleep=Sleeps())  # type: ignore[arg-type]
-    assert client.query_api("ec2", "us-east-1", "A", {}, "v").tag == "R"
+    assert client.query_api("ec2", "us-east-1", "GetA", {}, "v").tag == "R"
     assert Flaky.calls == 3
 
 
@@ -178,7 +178,7 @@ def test_a_retry_budget_is_respected(fixture_mode: FakeServer) -> None:
     ticks = iter([0.0, 0.0, 9.9, 30.0])
     client = AwsClient(SESSION, now=lambda: NOW, sleep=Sleeps(), clock=lambda: next(ticks))
     with pytest.raises(AwsError):
-        client.query_api("ec2", "us-east-1", "A", {}, "v")
+        client.query_api("ec2", "us-east-1", "GetA", {}, "v")
     assert len(fixture_mode.seen) == 2
 
 
@@ -279,7 +279,7 @@ def test_a_nested_next_token_is_ignored_but_a_root_level_one_is_used(
     fixture_mode.route(
         "/", Reply(200, b"<R><set><item><nextToken>deep</nextToken></item></set></R>")
     )
-    assert len(list(aws().query_api_pages("ec2", "us-east-1", "A", {}, "v"))) == 1
+    assert len(list(aws().query_api_pages("ec2", "us-east-1", "GetA", {}, "v"))) == 1
 
 
 # ---- standalone signed query helper ---------------------------------------------------------

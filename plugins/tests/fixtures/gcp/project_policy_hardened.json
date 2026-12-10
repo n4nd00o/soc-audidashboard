@@ -1,0 +1,16 @@
+{
+  "bindings": [
+    {
+      "role": "roles/viewer",
+      "members": [
+        "serviceAccount:clean@audit-project.iam.gserviceaccount.com"
+      ]
+    },
+    {
+      "role": "roles/owner",
+      "members": [
+        "user:owner@example.test"
+      ]
+    }
+  ]
+}

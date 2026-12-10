@@ -1,0 +1,23 @@
+id: aws-cloudtrail
+name: AWS CloudTrail
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Checks for a logging multi-region trail, log file validation and KMS encryption."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "045a08eff0fff210d6554ae54ccae0be0df99c6706dec207f469a84168d1d755"
+targets: [aws]
+connection: cloud_api
+credentials: [aws_session]
+permissions:
+  - "cloudtrail:DescribeTrails and cloudtrail:GetTrailStatus"
+  - "Minimum AWS permissions: managed policy SecurityAudit; read-only, changes nothing"
+references:
+  - "CIS AWS Foundations 3.1"
+  - "CIS AWS Foundations 3.2"
+  - "CIS AWS Foundations 3.7"
+  - "ISO27002:2022 8.15"
+  - "ISO27002:2022 8.24"

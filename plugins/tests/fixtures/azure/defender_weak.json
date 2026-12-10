@@ -1,0 +1,22 @@
+{
+  "value": [
+    {
+      "name": "VirtualMachines",
+      "properties": {
+        "pricingTier": "Free"
+      }
+    },
+    {
+      "name": "Dns",
+      "properties": {
+        "pricingTier": "Free"
+      }
+    },
+    {
+      "name": "KeyVaults",
+      "properties": {
+        "pricingTier": "Standard"
+      }
+    }
+  ]
+}

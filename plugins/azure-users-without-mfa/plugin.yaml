@@ -1,0 +1,21 @@
+id: azure-users-without-mfa
+name: Azure users without MFA
+version: 0.1.0
+author: SOC AudiDashboard contributors
+license: Apache-2.0
+description: "Lists Entra ID member users (and administrators) with no MFA registered."
+runtime: python
+execution: local
+entrypoint: run.py
+files:
+  run.py: "a6a4c250b390e4f0f606e89d63f0e0cc681656088d4650c159bce5b09128445b"
+targets: [azure]
+connection: cloud_api
+credentials: [azure_arm_token, azure_graph_token]
+permissions:
+  - "Microsoft Graph GET /v1.0/reports/authenticationMethods/userRegistrationDetails"
+  - "Minimum Graph application permissions: AuditLog.Read.All and UserAuthenticationMethod.Read.All (Entra ID P1/P2); read-only"
+references:
+  - "CIS Azure Foundations 1.1"
+  - "ISO27002:2022 5.17"
+  - "ISO27002:2022 8.5"
