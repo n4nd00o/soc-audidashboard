@@ -260,7 +260,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         seed(settings, password=password, with_totp=False)
         print(f"dashboard: http://{host}:{args.port}/login  usuário: {USERNAME}", flush=True)
         print("No primeiro login, o dashboard mostra como configurar o autenticador.", flush=True)
-        uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="warning")
+        app = create_app(settings)
+        try:
+            uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+        finally:
+            app.state.engine.dispose()  # let the temporary folder be removed (Windows)
     return 0
 
 
