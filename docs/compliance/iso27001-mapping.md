@@ -3,8 +3,9 @@
 > **EN note:** This table maps controls implemented (or planned) in SOC AudiDashboard to
 > ISO/IEC 27001:2022 Annex A / ISO/IEC 27002:2022 control numbers. It is a design *alignment*,
 > **not a certification** and not an audit opinion. Status reflects the code at
-> `0.4.0-alpha.1` (Plans 1 to 4); "planned" items are not implemented yet. Remote execution is
-> tested with mocks and recorded fixtures; WinRM has not run against a real Windows Server.
+> `0.5.0-alpha.1` (Plans 1 to 5); "planned" items are not implemented yet. Remote execution and
+> the cloud plugins are tested with mocks and recorded answers; WinRM has not run against a real
+> Windows Server and the cloud plugins have not run against real accounts.
 
 **Alinhamento, não certificação.** O SOC AudiDashboard é um projeto estudantil. Esta tabela
 relaciona o que o código faz hoje (ou pretende fazer) a controles da ISO/IEC 27001:2022 (Anexo A)
@@ -42,6 +43,10 @@ e 27002:2022. Não há certificação, auditoria externa nem garantia de conform
 | 8.20 Segurança de redes | Redes | Plugins verificam firewall do Linux, Windows Defender Firewall, serviços em escuta, SMBv1 e RDP NLA. O laboratório SSH fica preso a `127.0.0.1`, em rede própria | implemented (somente verificação) | `plugins/linux-firewall/`, `plugins/windows-defender-firewall/`, `plugins/linux-listening-services/`, `plugins/windows-smbv1-rdp-nla/`, `lab/ssh-target/`, `deploy/docker-compose.yml` |
 | 8.24 Uso de criptografia (transporte remoto) | Criptografia | Impressão digital SHA-256 da chave SSH confirmada antes de confiar; WinRM só sobre TLS com certificado verificado (CA do sistema ou PEM fixado no ativo); plugin SSH reporta cifras e MACs fracos (CBC, MD5, RIPEMD-160, `-96`) | implemented | `packages/audidash-core/src/audidash_core/remote/hostkeys.py`, `packages/audidash-core/src/audidash_core/remote/winrm.py`, `plugins/linux-ssh-hardening/` |
 | 5.24 / 5.26 Gestão de incidentes | Incidentes | Fluxo de resposta a incidentes sobre achados críticos | planned | n/a |
+
+| 5.23 Segurança da informação no uso de serviços em nuvem | Nuvem | 13 plugins só de leitura verificam configurações de AWS, Azure e GCP (buckets públicos, MFA, chaves antigas, portas abertas, criptografia, registro de auditoria); conta fixada por ativo e tokens temporários conferidos contra ela | implemented | `plugins/aws-*`, `plugins/azure-*`, `plugins/gcp-*`, `packages/audidash-core/src/audidash_core/cloud/` |
+| 8.9 Gestão de configuração | Nuvem | Cada plugin de nuvem compara a configuração atual com referências CIS e registra o que não pôde verificar (`*-PARTIAL-CHECK`) | implemented | `plugins/*/plugin.yaml` (referências), `packages/audidash-sdk/src/audidash_sdk/checks.py` |
+| 5.17 Informações de autenticação / 8.5 Autenticação segura | Identidades | Usuários sem MFA, chaves de acesso antigas ou sem uso, conta root e contas de serviço com papéis amplos | implemented | `plugins/aws-iam-mfa-and-keys`, `plugins/aws-root-account`, `plugins/azure-users-without-mfa`, `plugins/gcp-service-account-keys` |
 
 ## Limitações
 

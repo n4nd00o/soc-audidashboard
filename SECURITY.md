@@ -124,8 +124,8 @@ apresentar a própria CA, capturar o token e inscrever o próprio dispositivo.
 
 ## Desktop app / App desktop
 
-> Scope: `packages/audidash-desktop` at `0.4.0-alpha.1`. Student project, not audited by third
-> parties. / Escopo: app desktop em `0.4.0-alpha.1`; projeto estudantil, sem auditoria externa.
+> Scope: `packages/audidash-desktop` at `0.5.0-alpha.1`. Student project, not audited by third
+> parties. / Escopo: app desktop em `0.5.0-alpha.1`; projeto estudantil, sem auditoria externa.
 
 - **Same enrolment trust model as the CLI.** The wizard reuses `audidash_core.client.service`:
   with a CA fingerprint the CA is verified **before** the token is sent and the token only goes
@@ -240,6 +240,52 @@ informa nome e endereço do ativo.
   only an explicit ssh-agent login is used). WinRM is tested only with mocks and recorded fixtures,
   **not against a real Windows Server**. / Fora do escopo: máquina comprometida, plugin malicioso
   com hash correto, WinRM ainda sem teste contra Windows Server real.
+
+## Cloud audits / Auditoria de nuvem
+
+> Scope: cloud connections, the token broker and the 13 `cloud_api` plugins at `0.5.0-alpha.1`.
+> Student project, not audited by third parties, **not tested against real cloud accounts**
+> (AWS with `moto`, Azure and GCP with recorded answers). / Escopo: conexões de nuvem, broker de
+> tokens e plugins de nuvem em `0.5.0-alpha.1`; sem teste em contas reais.
+
+The analyst's machine is trusted. The **server** is trusted only for an asset's name, type and
+address. A **plugin** is trusted according to its tier, which comes from the signed catalog.
+/ A máquina do analista é confiável; o servidor só informa nome, tipo e endereço do ativo.
+
+- **Pinned account.** `cloud set` (or "Conexão de nuvem…") pins the account, subscription or
+  project id of the asset in the local `cloud_targets.json`. A run is blocked if the server later
+  reports another address. Changing the pin needs an interactive confirmation that shows the old
+  and the new id; `--yes` is not enough. / A conta é fixada; trocar exige confirmação interativa.
+- **Token broker.** Long-lived secrets stay in the OS keyring. Before each run the broker exchanges
+  them for short-lived tokens (AWS STS, Entra ID, Google OAuth) and checks that they belong to the
+  pinned account; otherwise nothing runs. The run's timeout is cut so it ends before the tokens
+  expire. / Segredos longos ficam no chaveiro; o plugin recebe só tokens temporários conferidos.
+- **What "never receives the key" means.** The long-lived key is never put in the plugin's payload.
+  But plugins run as **your user, without a sandbox**: a malicious plugin could read your files or
+  the keyring by other means. The controls are the catalog tier, your review of `community`
+  plugins and the per-token consent. / O plugin não recebe a chave pelo payload, mas roda como o
+  seu usuário, sem isolamento.
+- **A token reaches whatever the identity reaches**, not only the pinned account. The pin decides
+  which account is verified and audited. Use an identity that can **only read**: it is the real
+  boundary. / O token vale para tudo o que a identidade alcança; use uma identidade só de leitura.
+- **Read-only gate.** The SDK refuses any AWS action other than `Get*`, `List*`, `Describe*` and
+  `GenerateCredentialReport`, and Azure and GCP calls are GETs or a short list of read-only
+  queries. This stops mistakes, not a hostile plugin, and it does not stop reads of secrets such as
+  `GetSecretValue`. / A trava do SDK evita erros, não contém um plugin malicioso.
+- **Consent.** `official` and `verified` plugins receive the tokens they declare. A `community`
+  plugin receives a token only after you allow it, one by one, in a terminal or the desktop dialog;
+  `--yes` never allows it. / Plugins da comunidade precisam do seu consentimento por token.
+- **Personal data.** Users named by e-mail are masked (`j***@domain`) and keyed by an object id or a
+  digest; the sanitizer also redacts non-ASCII e-mails and removes control and invisible
+  characters. / E-mails de usuários são mascarados.
+- **Partial checks.** A failed region, bucket or account becomes an informational
+  `*-PARTIAL-CHECK` finding. While a run reports one, the server does not auto-resolve the plugin's
+  other findings on that asset, so a temporary failure cannot close a real problem. / Uma execução
+  parcial não fecha achados sozinha.
+- **Out of scope.** A compromised analyst machine; a malicious plugin (see above); permissions
+  wider than read-only; the account-level S3 public access block; GovCloud and China; GCP
+  hierarchical and network firewall policies. / Fora do escopo: máquina comprometida, plugin
+  malicioso, permissões além de leitura.
 
 ## Known limitations / Limitações conhecidas
 

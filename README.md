@@ -37,7 +37,7 @@ padronizados, classificados por severidade e enviados de forma segura a um servi
    Alvos auditados: locais (web, TLS, portas, ...) e remotos (SSH/WinRM: o script roda no alvo)
 ```
 
-O que existe hoje (`0.4.0-alpha.1`):
+O que existe hoje (`0.5.0-alpha.1`):
 
 - **Servidor** (`packages/audidash-server`): API de ingestão (`/api/v1`, com deduplicação e
   resolução automática de achados) e **dashboard** FastAPI + HTMX: visão geral (medidor e
@@ -48,7 +48,7 @@ O que existe hoje (`0.4.0-alpha.1`):
 - **Dispositivos**: CA interna, inscrição com token de uso único + verificação da impressão
   digital da CA, mTLS terminado no Caddy (`deploy/`).
 - **Cliente** (`packages/audidash-core`): `audidash enroll | login | assets | run --upload | demo
-  | plugins list --sync-verified | remote | creds | hostkeys`.
+  | plugins list --sync-verified | remote | cloud | creds | hostkeys`.
 - **App desktop** (`packages/audidash-desktop`, PySide6): catálogo com revisão do código-fonte,
   alvos, execução com cancelamento, resultados com histórico local e pontuação, e conta
   (inscrição do dispositivo, login com TOTP, sincronização de plugins verificados). Reutiliza o
@@ -58,6 +58,9 @@ O que existe hoje (`0.4.0-alpha.1`):
   ficam no chaveiro do sistema, a chave de host é confirmada na primeira conexão (TOFU) e nada é
   gravado no alvo. Onda 1: 6 plugins Linux e 5 Windows, assinados no catálogo como
   `official`. Veja [Execução remota](#execução-remota) e [SECURITY.md](SECURITY.md).
+- **Auditoria de nuvem** (`connection: cloud_api`): 13 plugins só de leitura para AWS, Azure e
+  GCP, com conta fixada por ativo, tokens temporários e consentimento por token. Veja
+  [Auditoria de nuvem](#auditoria-de-nuvem).
 
 ## Raiz de confiança
 
@@ -99,7 +102,8 @@ O app desktop (PySide6) faz o mesmo que a CLI com uma interface gráfica, em cin
 - **Catálogo**: plugins com nível de confiança, parâmetros, permissões e **revisão do
   código-fonte** (com avisos de caracteres Unicode de controle, "Trojan Source", e de integridade).
 - **Alvos**: ativos do servidor (depois do login) e alvos locais; em cada ativo, a conexão
-  remota ("Conexão remota…") e as credenciais no chaveiro ("Credenciais…").
+  remota ("Conexão remota…"), a conta de nuvem ("Conexão de nuvem…") e as credenciais no
+  chaveiro ("Credenciais…").
 - **Executar**: confirmação das permissões, revisão obrigatória de plugins da comunidade,
   cancelamento e envio opcional ao servidor.
 - **Resultados**: histórico local (últimas 50 execuções), pontuação, exportar JSON e reenviar.
@@ -179,6 +183,50 @@ uv run audidash hostkeys list                              # chaves de host conf
 - Lista completa de flags: `audidash remote --help`, `audidash creds --help` e
   `audidash hostkeys --help`. Guia dos plugins remotos em [docs/plugins.md](docs/plugins.md).
 
+## Auditoria de nuvem
+
+Os 13 plugins `cloud_api` auditam contas **AWS**, assinaturas **Azure** e projetos **GCP** só por
+leitura. Eles rodam na sua máquina e recebem apenas **tokens temporários**: as chaves de longa
+duração ficam no chaveiro do sistema e nunca vão ao plugin nem ao servidor. Lista e limites em
+[docs/plugins.md](docs/plugins.md).
+
+1. **Crie uma identidade só de leitura**, usada apenas para a auditoria. Ela é a proteção real:
+   um token vale para tudo o que essa identidade alcança.
+   - AWS: um usuário ou papel IAM com a política gerenciada `SecurityAudit`.
+   - Azure: um registro de app com as funções `Reader` e `Security Reader` na assinatura. Para
+     `azure-users-without-mfa`, as permissões de aplicação `AuditLog.Read.All` e
+     `UserAuthenticationMethod.Read.All` no Microsoft Graph (o relatório exige Entra ID P1 ou P2).
+   - GCP: uma conta de serviço com `roles/viewer` e `roles/iam.securityReviewer` no projeto.
+2. **Cadastre o ativo no servidor** com o tipo `aws`, `azure` ou `gcp` e, como endereço, o id da
+   conta (12 dígitos), o GUID da assinatura ou o id do projeto.
+3. **Fixe a conta e guarde as credenciais**:
+
+```bash
+uv run audidash login
+uv run audidash cloud set prod-aws --regions us-east-1,sa-east-1   # fixa a conta do ativo
+uv run audidash creds set prod-aws aws_access_key_id               # valores pedidos de forma oculta
+uv run audidash creds set prod-aws aws_secret_access_key
+uv run audidash run aws-s3-public-buckets --asset prod-aws --upload
+```
+
+- Na Azure, as credenciais são `azure_tenant_id`, `azure_client_id` e `azure_client_secret`. No
+  GCP, `gcp_service_account_key` é o **caminho** do arquivo JSON da chave, que deve ficar numa
+  pasta só sua. Na AWS, `aws_role_arn` e `aws_external_id` são opcionais.
+- **Conta fixada.** O token só é emitido depois de conferir que as credenciais pertencem à conta
+  fixada. Se o servidor mudar o endereço do ativo, a execução é bloqueada. Trocar a conta fixada
+  pede uma confirmação que mostra a antiga e a nova; `--yes` não basta.
+- **Consentimento.** Plugins `official` e `verified` recebem os tokens que declaram. Um plugin
+  `community` só recebe o token que você autorizar, um por um, num terminal; `--yes` nunca
+  autoriza.
+- **Verificação parcial.** Se uma região, um bucket ou uma conta falhar, o plugin mostra o resto
+  e cria um achado informativo `*-PARTIAL-CHECK` dizendo o que faltou e por quê. Enquanto ele
+  aparecer, o servidor não marca os outros achados do plugin como resolvidos: corrija a permissão
+  ou resolva-os à mão no dashboard.
+- No app desktop: **Alvos › Conexão de nuvem…** e **Credenciais…**. Veja
+  [docs/desktop.md](docs/desktop.md).
+- **Ainda não testado em contas reais.** A AWS foi testada com o simulador `moto`; Azure e GCP, só
+  com respostas gravadas.
+
 ## Desenvolvimento local
 
 ```bash
@@ -211,7 +259,9 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
 - **Plano 4** (`0.4.0-alpha.1`): execução remota por SSH (Linux) e WinRM (Windows, só HTTPS),
   credenciais no chaveiro do sistema e a onda 1 de plugins (6 Linux, 5 Windows), assinados no
   catálogo oficial.
-- **Próximo: onda 2** (spec §9): plugins de nuvem para AWS, Azure e GCP.
+- **Plano 5** (`0.5.0-alpha.1`): auditoria de nuvem com 13 plugins só de leitura (6 AWS, 4 Azure,
+  3 GCP), conta fixada, tokens temporários e verificação parcial sem perder achados.
+- **Próximo:** capturas de tela, isolamento de plugins, alertas e SSO.
 
 ## Contribuindo e segurança
 

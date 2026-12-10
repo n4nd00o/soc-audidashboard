@@ -37,7 +37,7 @@ and recommendations.
    Audited targets: local (web, TLS, ports, ...) and remote (SSH/WinRM: the script runs on the target)
 ```
 
-What exists today (`0.4.0-alpha.1`):
+What exists today (`0.5.0-alpha.1`):
 
 - **Server** (`packages/audidash-server`): ingestion API (`/api/v1`, with deduplication and
   auto-resolution of findings) and a FastAPI + HTMX **dashboard**: overview (SVG gauge and
@@ -59,6 +59,9 @@ What exists today (`0.4.0-alpha.1`):
   nothing is written to the target. Wave 1: 6 Linux and 5 Windows plugins, signed in the catalog
   as `official`. See [Remote execution](#remote-execution) and
   [SECURITY.md](SECURITY.md).
+- **Cloud audits** (`connection: cloud_api`): 13 read-only plugins for AWS, Azure and GCP,
+  with a pinned account per asset, short-lived tokens and consent per token. See
+  [Cloud audits](#cloud-audits).
 
 ## Trust root
 
@@ -178,6 +181,50 @@ uv run audidash hostkeys list                              # trusted SSH host ke
 - Full flag list: `audidash remote --help`, `audidash creds --help` and `audidash hostkeys --help`.
   The remote plugin guide is in [docs/plugins.en.md](docs/plugins.en.md).
 
+## Cloud audits
+
+The 13 `cloud_api` plugins audit **AWS** accounts, **Azure** subscriptions and **GCP** projects,
+read-only. They run on your machine and receive only **short-lived tokens**: long-lived keys stay
+in the operating system keyring and never reach the plugin or the server. List and limits in
+[docs/plugins.en.md](docs/plugins.en.md).
+
+1. **Create a read-only identity** used only for auditing. It is the real protection: a token
+   reaches whatever that identity reaches.
+   - AWS: an IAM user or role with the managed `SecurityAudit` policy.
+   - Azure: an app registration with the `Reader` and `Security Reader` roles on the subscription.
+     For `azure-users-without-mfa`, the Microsoft Graph application permissions
+     `AuditLog.Read.All` and `UserAuthenticationMethod.Read.All` (the report needs Entra ID P1 or
+     P2).
+   - GCP: a service account with `roles/viewer` and `roles/iam.securityReviewer` on the project.
+2. **Register the asset on the server** with type `aws`, `azure` or `gcp` and, as its address, the
+   account id (12 digits), the subscription GUID or the project id.
+3. **Pin the account and store the credentials**:
+
+```bash
+uv run audidash login
+uv run audidash cloud set prod-aws --regions us-east-1,sa-east-1   # pins the asset's account
+uv run audidash creds set prod-aws aws_access_key_id               # values are asked for, hidden
+uv run audidash creds set prod-aws aws_secret_access_key
+uv run audidash run aws-s3-public-buckets --asset prod-aws --upload
+```
+
+- On Azure the credentials are `azure_tenant_id`, `azure_client_id` and `azure_client_secret`. On
+  GCP, `gcp_service_account_key` is the **path** to the JSON key file, which should sit in a folder
+  only you can read. On AWS, `aws_role_arn` and `aws_external_id` are optional.
+- **Pinned account.** A token is issued only after checking that the credentials belong to the
+  pinned account. If the server changes the asset's address, the run is blocked. Changing the
+  pinned account needs a confirmation showing the old and the new one; `--yes` is not enough.
+- **Consent.** `official` and `verified` plugins receive the tokens they declare. A `community`
+  plugin receives only the tokens you allow, one by one, in a terminal; `--yes` never allows them.
+- **Partial checks.** If a region, bucket or account fails, the plugin reports the rest and adds an
+  informational `*-PARTIAL-CHECK` finding saying what is missing and why. While it is there, the
+  server does not mark the plugin's other findings as resolved: fix the permission or resolve them
+  by hand in the dashboard.
+- In the desktop app: **Alvos › Conexão de nuvem…** and **Credenciais…**. See
+  [docs/desktop.en.md](docs/desktop.en.md).
+- **Not tested against real accounts yet.** AWS was tested with the `moto` simulator; Azure and
+  GCP only with recorded answers.
+
 ## Local development
 
 ```bash
@@ -210,7 +257,9 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
 - **Plan 4** (`0.4.0-alpha.1`): remote execution over SSH (Linux) and WinRM (Windows, HTTPS only),
   credentials in the OS keyring, and wave 1 of plugins (6 Linux, 5 Windows), signed in the
   official catalog.
-- **Next: wave 2** (spec §9): cloud plugins for AWS, Azure and GCP.
+- **Plan 5** (`0.5.0-alpha.1`): cloud audits with 13 read-only plugins (6 AWS, 4 Azure, 3 GCP),
+  a pinned account, short-lived tokens and partial checks that lose no findings.
+- **Next:** screenshots, plugin isolation, alerts and SSO.
 
 ## Contributing and security
 
