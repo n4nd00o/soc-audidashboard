@@ -131,6 +131,28 @@ impressão digital), pode remover uma por vez ou "Limpar todas" (pede confirmaç
 Os plugins de execução remota são os da onda 1 (6 Linux, 5 Windows). Eles estão no catálogo
 assinado e aparecem como `official`.
 
+## Contas de nuvem (AWS, Azure e GCP)
+
+Plugins de nuvem (`connection: cloud_api`) rodam na sua máquina contra um **ativo do servidor**
+do tipo `aws`, `azure` ou `gcp`, cujo endereço é o id da conta, o GUID da assinatura ou o id do
+projeto. Em **Alvos**, para cada ativo:
+
+1. **Conexão de nuvem…**: mostra o provedor e o **id fixado**, em texto selecionável. Na AWS você
+   escolhe as regiões. Ao salvar, o app busca o ativo de novo no servidor; se o endereço ou o tipo
+   mudou, a janela mostra o novo valor e pede um segundo clique em Salvar. Trocar uma conta já
+   fixada abre uma confirmação com o id antigo e o novo, com **Cancelar** como padrão.
+2. **Credenciais…**: os nomes seguem o provedor do ativo. Ficam visíveis só os valores que não são
+   segredo (ARN do papel, ids do diretório e do aplicativo) e os caminhos de arquivo (chave da
+   conta de serviço do GCP, escolhida com "Escolher arquivo…"). O formulário fica bloqueado enquanto
+   o valor é gravado.
+3. **Executar**: plugins `official` e `verified` recebem os tokens que declaram. Um plugin
+   `community` abre a janela **Credenciais de nuvem**, com uma caixa por token, todas desmarcadas,
+   e **Cancelar** como padrão; "Permitir e executar" só fica ativo com uma caixa marcada. A janela
+   explica que o token vale para tudo o que a identidade alcança e que o plugin roda sem isolamento.
+
+Use uma identidade só de leitura para a auditoria. Passo a passo por provedor no
+[README](../README.md#auditoria-de-nuvem).
+
 ## Resultados, histórico e exportação
 
 **Resultados** lista as **últimas 50 execuções** com pontuação e achados (já sanitizados).
@@ -153,6 +175,7 @@ POSIX; no Windows valem as permissões da pasta do perfil):
 | `history/` | Uma execução por arquivo JSON |
 | `known_hosts` | Chaves SSH que você confiou (só do app, não o `~/.ssh`); 0600 em POSIX |
 | `remote_targets.json` | Conexão remota de cada ativo (host fixado, usuário, porta); sem segredos |
+| `cloud_targets.json` | Conta de nuvem fixada de cada ativo (provedor, id, regiões); sem segredos |
 | `logs/desktop.log` | Log rotativo (1 MiB x 3), com mascaramento |
 
 As preferências (diretório de plugins, Python, tema) ficam no armazenamento de configurações do

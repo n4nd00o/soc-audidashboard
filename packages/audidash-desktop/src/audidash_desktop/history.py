@@ -11,8 +11,9 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from audidash_core.client.config import ensure_private_dir, write_private
@@ -38,8 +39,11 @@ class HistoryEntry:
 
 
 class HistoryStore:
-    def __init__(self, directory: Path) -> None:
+    def __init__(
+        self, directory: Path, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    ) -> None:
         self.path = directory / HISTORY_DIRNAME
+        self._clock = clock
 
     def _file(self, key: str) -> Path:
         if not _KEY_RE.match(key):
@@ -53,13 +57,23 @@ class HistoryStore:
 
     def save(self, result: RunResult, asset: str | None, uploaded: bool = False) -> HistoryEntry:
         """Store one run, then drop the oldest beyond ``MAX_RUNS``."""
-        now = datetime.now(UTC)
-        key = f"{now.strftime(_STAMP_FORMAT)}-{uuid.uuid4().hex}"
         ensure_private_dir(self.path)
+        now = self._next_stamp()
+        key = f"{now.strftime(_STAMP_FORMAT)}-{uuid.uuid4().hex}"
         self._write(key, result, asset, uploaded, now)
         for old in self._files()[:-MAX_RUNS]:
             old.unlink(missing_ok=True)
         return HistoryEntry(key, result, asset, uploaded, now)
+
+    def _next_stamp(self) -> datetime:
+        """Now, or just after the newest file: file names sort by time, and a coarse clock
+        (Windows) can repeat a value, which would leave the order to the random suffix."""
+        now = self._clock()
+        files = self._files()
+        if not files:
+            return now
+        newest = datetime.strptime(files[-1].stem[:22], _STAMP_FORMAT).replace(tzinfo=UTC)
+        return max(now, newest + timedelta(microseconds=1))
 
     def _write(
         self, key: str, result: RunResult, asset: str | None, uploaded: bool, saved_at: datetime

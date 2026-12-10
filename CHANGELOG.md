@@ -6,6 +6,11 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0-alpha.1] - 2026-12-10
+
+Fifth alpha: cloud audits for AWS, Azure and GCP (Plan 5). A student project: the cloud plugins
+have not been run against real accounts (see *Known limitations*).
+
 ### Added
 - Cloud connection for `aws`, `azure` and `gcp` assets: `audidash cloud set|show|rm` and
   "Conexão de nuvem…" in the desktop app pin the account a run may audit. Changing a pinned
@@ -16,9 +21,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - A community plugin receives a cloud token only after consent for each one, in the CLI and in
   the desktop app. `--yes` never grants it.
 - Plugin SDK helpers (standard library only) for AWS (SigV4), Azure and GCP.
-- 13 read-only cloud plugins: 6 for AWS, 4 for Azure and 3 for GCP. They show as `community`
-  until the maintainer re-signs the catalog. Tested with recorded answers (and moto for AWS), not
-  with real accounts.
+- 13 read-only cloud plugins, signed in the official catalog: 6 for AWS, 4 for Azure and 3 for
+  GCP. A failing region, bucket or account keeps the other findings and adds an informational
+  `*-PARTIAL-CHECK` finding. The Azure and GCP firewall plugins skip an open rule only when a Deny
+  rule with the same or higher precedence blocks all of it. Users named by e-mail are masked.
+- Documentation: cloud audits step by step per provider in the README, the cloud threat model in
+  `SECURITY.md` and ISO/IEC 27002 control 5.23 (with cloud notes on 5.17, 8.5 and 8.9) in the compliance
+  mapping.
 
 ### Changed
 - A run that reports a `*-PARTIAL-CHECK` finding no longer auto-resolves the other findings: a
@@ -26,8 +35,28 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - The sanitizer also redacts e-mails with non-ASCII letters and removes control and invisible
   characters.
 
+### Fixed
+- Desktop history: two runs saved in the same clock tick (common on Windows) could be ordered
+  at random, so the newest one could be the one dropped past 50 runs.
+
 ### Security
 - The SDK refuses every AWS action that is not a read.
+- New catalog signing key. The previous private key could not be found, so a new Ed25519 key pair
+  was issued and the catalog was re-signed with it; `keys/catalog.pub` changed. This release no
+  longer trusts the old key: a plugin directory signed with it shows its plugins as `community`.
+  Releases up to `0.4.0-alpha.1` still trust the old key, so update to this one.
+
+### Known limitations
+- The cloud plugins have not run against real accounts: AWS was tested with `moto`, Azure and GCP
+  only with recorded answers.
+- Plugins run as the analyst's user without a sandbox, and a token reaches whatever the cloud
+  identity reaches. Use a read-only identity.
+- Not checked: the account-level S3 public access block, GovCloud and China, and GCP hierarchical
+  and network firewall policies.
+- While a cloud permission stays missing, fixed findings of that plugin must be resolved by hand.
+- The Linux and Windows plugins report partial checks as `*-PARTIAL`, which the server does not
+  treat as partial yet: a partial run of those plugins can still auto-resolve findings.
+- The WinRM transport is still untested against a real Windows Server.
 
 ## [0.4.0-alpha.1] - 2026-11-29
 

@@ -1,6 +1,6 @@
 # Desktop app guide
 
-> Student project, version `0.4.0-alpha.1`. Only use it on systems you own or are explicitly
+> Student project, version `0.5.0-alpha.1`. Only use it on systems you own or are explicitly
 > authorized to audit. Português: [desktop.md](desktop.md).
 
 The desktop app (PySide6) does what the `audidash` CLI does with a graphical interface and shares
@@ -133,6 +133,29 @@ which asks for confirmation.
 The remote plugins are wave 1 (6 Linux, 5 Windows). They are in the signed
 catalog and show as `official`.
 
+## Cloud accounts (AWS, Azure and GCP)
+
+Cloud plugins (`connection: cloud_api`) run on your machine against a **server asset** of type
+`aws`, `azure` or `gcp`, whose address is the account id, the subscription GUID or the project id.
+On **Alvos**, for each asset:
+
+1. **Conexão de nuvem…** shows the provider and the **pinned id**, as selectable text. On AWS you
+   pick the regions. On save the app fetches the asset again from the server; if the address or the
+   type changed, the dialog shows the new value and asks for a second click on Salvar. Changing an
+   already pinned account opens a confirmation with the old and the new id, with **Cancelar** as
+   the default.
+2. **Credenciais…**: the names follow the asset's provider. Only values that are not secret (role
+   ARN, directory and application ids) and file paths (the GCP service account key, picked with
+   "Escolher arquivo…") are visible. The form is locked while the value is being stored.
+3. **Executar**: `official` and `verified` plugins receive the tokens they declare. A `community`
+   plugin opens the **Credenciais de nuvem** dialog, with one box per token, all unticked, and
+   **Cancelar** as the default; "Permitir e executar" is enabled only once a box is ticked. The
+   dialog explains that a token reaches whatever the identity reaches and that the plugin runs
+   without a sandbox.
+
+Use a read-only identity for auditing. Step by step per provider in the
+[README](../README.en.md#cloud-audits).
+
 ## Results, history and export
 
 **Resultados** (Results) lists the **last 50 runs** with score and findings (already sanitized).
@@ -155,6 +178,7 @@ the profile folder's permissions apply):
 | `history/` | One run per JSON file |
 | `known_hosts` | SSH keys you trusted (the app's own, not `~/.ssh`); 0600 on POSIX |
 | `remote_targets.json` | Remote connection of each asset (pinned host, user, port); no secrets |
+| `cloud_targets.json` | Pinned cloud account of each asset (provider, id, regions); no secrets |
 | `logs/desktop.log` | Rotating log (1 MiB x 3), redacted |
 
 Preferences (plugins directory, Python, theme) live in the system's Qt settings store.

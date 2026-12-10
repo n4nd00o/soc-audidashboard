@@ -161,6 +161,9 @@ def test_not_frozen_uses_the_running_interpreter(monkeypatch: pytest.MonkeyPatch
 
 def _freeze(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "frozen", True, raising=False)
+    # A frozen app's executable is the app itself. Keeping the real one would make the tests
+    # depend on the host: on ubuntu-24.04 the venv Python is /usr/bin/python3.
+    monkeypatch.setattr(sys, "executable", str(Path("/opt/audidash/audidash-desktop")))
     monkeypatch.setattr(interpreter, "IS_WINDOWS", False)
 
 
