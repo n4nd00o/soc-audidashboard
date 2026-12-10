@@ -2,23 +2,49 @@
 
 ![CI](https://github.com/n4nd00o/soc-audidashboard/actions/workflows/ci.yml/badge.svg)
 
-> **Projeto estudantil** · *Student project* · [English version](README.en.md)
->
-> Este é um projeto **estudantil**, open source, feito para portfólio. Não é um produto certificado
-> nem possui garantias de qualquer tipo.
+**Audite servidores, sites e contas de nuvem a partir do seu computador e veja o nível de ameaça
+num painel único.** Projeto estudantil e open source · [English version](README.en.md)
 
-> **AVISO DE USO ÉTICO E AUTORIZADO.** Use esta ferramenta **somente** em sistemas que você possui ou
-> para os quais tem **autorização explícita e por escrito** para auditar. Executar auditorias contra
-> alvos sem autorização pode ser crime. Os autores não se responsabilizam pelo mau uso.
+![Visão geral do dashboard: pontuação de ameaça, achados por severidade e tendência de 30 dias](docs/img/dashboard-overview.png)
 
 ## O que é
 
-Equipes de TI/SI mantêm dezenas de scripts de auditoria (Bash, PowerShell, Python) espalhados e
-executados à mão. O SOC AudiDashboard reúne esses scripts como **plugins** num único aplicativo:
-o analista executa as auditorias a partir da própria máquina, localmente ou em alvos remotos por
-SSH/WinRM; os achados (findings) são
-padronizados, classificados por severidade e enviados de forma segura a um servidor central, e um
-**dashboard web** mostra nível de ameaça, suspeitas de comprometimento, tendências e recomendações.
+Equipes de TI e segurança acumulam scripts de auditoria (Bash, PowerShell, Python) espalhados e
+executados à mão. O SOC AudiDashboard transforma esses scripts em **plugins** de um só
+aplicativo: o analista audita a partir da própria máquina, e os achados vão, já sem segredos nem
+dados pessoais, para um **dashboard** que mostra o nível de ameaça e o que corrigir primeiro.
+
+## O que faz
+
+- **27 plugins de auditoria**: sites e TLS, portas, servidores Linux (SSH) e Windows (WinRM) e
+  contas **AWS, Azure e GCP**, só com leitura.
+- **Dashboard central**: pontuação por ativo, tendência, ciclo de vida dos achados (aberto,
+  resolvido, falso positivo, risco aceito) e trilha de auditoria.
+- **Execução segura**: o código de cada plugin pode ser revisto antes de rodar, o catálogo é
+  assinado, e as senhas ficam no chaveiro do sistema, nunca no servidor.
+- **CLI e app desktop** (Windows, macOS e Linux), com o mesmo cliente por baixo.
+- **Alinhado a CIS, ISO 27001/27002 e LGPD**, sem alegar certificação.
+
+<p>
+  <img src="docs/img/dashboard-findings.png" width="49%"
+       alt="Lista de achados abertos, ordenados por severidade, com ativo e plugin">
+  <img src="docs/img/desktop-cloud-consent.png" width="49%"
+       alt="App desktop pedindo consentimento antes de entregar um token de nuvem a um plugin">
+</p>
+
+## Comece em 3 passos
+
+1. **Baixe o app** para Windows, macOS ou Linux na página de [Releases](../../releases)
+   (detalhes em [Baixar o app](#baixar-o-app)).
+2. **Veja tudo funcionando** com a [demo em 5 minutos](#demo-em-5-minutos): servidor, dashboard e
+   alvos de laboratório em containers na sua máquina.
+3. **Audite a sua nuvem** com uma conta só de leitura: [Auditoria de nuvem](#auditoria-de-nuvem).
+
+Mais telas em [docs/img](docs/img/README.md).
+
+> **Projeto estudantil**, feito para portfólio: não é um produto certificado e não tem garantia.
+> **Use só em sistemas que você possui ou tem autorização por escrito para auditar.** Auditar sem
+> autorização pode ser crime; os autores não se responsabilizam pelo mau uso.
 
 ## Arquitetura
 
@@ -114,8 +140,7 @@ O app desktop (PySide6) faz o mesmo que a CLI com uma interface gráfica, em cin
 Para rodar a partir do código-fonte: `uv sync` e depois `uv run audidash-desktop`
 (`uv run audidash-desktop --version` imprime a versão no Linux e no macOS; no Windows o app
 não tem console). Guia completo em
-[docs/desktop.md](docs/desktop.md). Capturas de tela previstas (ainda não adicionadas):
-[`docs/img/README.md`](docs/img/README.md).
+[docs/desktop.md](docs/desktop.md). Telas em [`docs/img`](docs/img/README.md).
 
 ## Demo em 5 minutos
 
@@ -153,7 +178,8 @@ Abra <https://localhost:8443> (o navegador avisará sobre a CA interna do AudiDa
 administrador e o código TOTP e veja ativos, achados e execuções. Para apagar tudo:
 `docker compose -f deploy/docker-compose.yml down -v`.
 
-> Capturas de tela previstas (ainda não adicionadas): veja [`docs/img/README.md`](docs/img/README.md).
+> As capturas de tela do README vêm de dados fictícios e podem ser geradas de novo com os scripts
+> de [`tools/screenshots`](tools/screenshots/README.md).
 
 ## Execução remota
 
