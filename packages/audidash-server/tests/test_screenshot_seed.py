@@ -1,0 +1,97 @@
+"""The data behind the README screenshots: fictitious, local only, with a visible history."""
+
+import importlib.util
+import ipaddress
+import re
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+from audidash_server.models import Asset, FindingRecord, Run, User
+from audidash_server.settings import Settings
+from audidash_server.web.queries import build_overview
+from sqlalchemy import select
+from sqlalchemy.orm import Session as DbSession
+
+SCRIPT = Path(__file__).resolve().parents[3] / "tools" / "screenshots" / "seed_server.py"
+NOW = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+FICTITIOUS = re.compile(
+    r"(\.example\.test|^123456789012$|^00000000-0000-0000-0000-0000000000\d\d$|^demo-[a-z0-9-]+$)"
+)
+
+
+def load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("seed_server", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["seed_server"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def seeded(tmp_path: Path) -> tuple[ModuleType, Settings, object]:
+    seed = load()
+    settings = seed.dev_settings(tmp_path)
+    login = seed.seed(settings, now=NOW)
+    return seed, settings, login
+
+
+def session(settings: Settings) -> DbSession:
+    from audidash_server.db import make_engine
+
+    return DbSession(make_engine(settings.database_url))
+
+
+def test_every_asset_is_fictitious(seeded: tuple[ModuleType, Settings, object]) -> None:
+    _, settings, _ = seeded
+    with session(settings) as db:
+        assets = db.scalars(select(Asset)).all()
+    assert len(assets) >= 6
+    assert {a.asset_type.value for a in assets} >= {
+        "web",
+        "linux",
+        "windows",
+        "aws",
+        "azure",
+        "gcp",
+    }
+    assert all(a.address and FICTITIOUS.search(a.address) for a in assets)
+
+
+def test_there_is_a_month_of_history_with_open_and_fixed_findings(
+    seeded: tuple[ModuleType, Settings, object],
+) -> None:
+    _, settings, _ = seeded
+    with session(settings) as db:
+        statuses = {r.status.value for r in db.scalars(select(FindingRecord))}
+        severities = {r.severity.value for r in db.scalars(select(FindingRecord))}
+        runs = db.scalars(select(Run)).all()
+        overview = build_overview(db, NOW)
+    assert {"open", "auto_resolved"} <= statuses
+    assert {"critical", "high", "medium", "low"} <= severities
+    assert (NOW - min(r.started_at.replace(tzinfo=UTC) for r in runs)).days >= 28
+    assert len({round(p.score, 1) for p in overview.trend}) > 3  # the trend line moves
+
+
+def test_the_login_is_generated_and_never_fixed(tmp_path: Path) -> None:
+    seed = load()
+    first = seed.seed(seed.dev_settings(tmp_path / "a"), now=NOW)
+    second = seed.seed(seed.dev_settings(tmp_path / "b"), now=NOW)
+    assert first.password != second.password and first.totp_secret != second.totp_secret
+    assert len(first.password) >= 24
+    with session(seed.dev_settings(tmp_path / "a")) as db:
+        assert db.scalars(select(User)).one().username == first.username
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.0.10", "::", "example.com"])  # noqa: S104
+def test_the_server_refuses_to_listen_beyond_this_machine(host: str) -> None:
+    with pytest.raises(SystemExit):
+        load().main(["--host", host, "--dry-run"])
+
+
+def test_the_server_listens_on_loopback_by_default() -> None:
+    parsed = load().parse_args([])
+    assert ipaddress.ip_address(parsed.host).is_loopback
