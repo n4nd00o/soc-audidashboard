@@ -230,6 +230,16 @@ def test_history_keeps_at_most_50_dropping_oldest(isolated: Path) -> None:
     assert f"t-{5:03d}" in targets
 
 
+def test_runs_saved_in_the_same_instant_keep_their_order(isolated: Path) -> None:
+    """A coarse clock (Windows) can give two saves the same time: the newest must stay newest."""
+    instant = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    store = HistoryStore(isolated, clock=lambda: instant)
+    for i in range(MAX_RUNS + 5):
+        store.save(make_result(target=f"t-{i:03d}"), None)
+    targets = [e.result.target for e in store.load_all()]
+    assert targets == [f"t-{i:03d}" for i in range(MAX_RUNS + 4, 4, -1)]
+
+
 def test_corrupt_and_oversized_files_are_skipped(
     isolated: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
