@@ -270,8 +270,11 @@ address. A **plugin** is trusted according to its tier, which comes from the sig
   boundary. / O token vale para tudo o que a identidade alcança; use uma identidade só de leitura.
 - **Read-only gate.** The SDK refuses any AWS action other than `Get*`, `List*`, `Describe*` and
   `GenerateCredentialReport`, and Azure and GCP calls are GETs or a short list of read-only
-  queries. This stops mistakes, not a hostile plugin, and it does not stop reads of secrets such as
-  `GetSecretValue`. / A trava do SDK evita erros, não contém um plugin malicioso.
+  queries. The only other AWS calls are the three STS calls of the token broker (`AssumeRole`,
+  `GetSessionToken`, `GetCallerIdentity`) through `aws_query`; a plugin that imports it is caught
+  only by the static scan of the bundled plugins. This stops mistakes, not a hostile plugin, and
+  it does not stop reads of secrets such as `GetSecretValue`. / A trava do SDK evita erros, não
+  contém um plugin malicioso.
 - **Consent.** `official` and `verified` plugins receive the tokens they declare. A `community`
   plugin receives a token only after you allow it, one by one, in a terminal or the desktop dialog;
   `--yes` never allows it. / Plugins da comunidade precisam do seu consentimento por token.
@@ -285,7 +288,8 @@ address. A **plugin** is trusted according to its tier, which comes from the sig
 - **Out of scope.** A compromised analyst machine; a malicious plugin (see above); permissions
   wider than read-only; the account-level S3 public access block; GovCloud and China; GCP
   hierarchical and network firewall policies. / Fora do escopo: máquina comprometida, plugin
-  malicioso, permissões além de leitura.
+  malicioso, permissões além de leitura, bloqueio público do S3 no nível da conta, GovCloud e
+  China, políticas de firewall hierárquicas e de rede do GCP.
 
 ## Known limitations / Limitações conhecidas
 

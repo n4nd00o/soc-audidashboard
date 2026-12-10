@@ -258,7 +258,7 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
   credentials in the OS keyring, and wave 1 of plugins (6 Linux, 5 Windows), signed in the
   official catalog.
 - **Plan 5** (`0.5.0-alpha.1`): cloud audits with 13 read-only plugins (6 AWS, 4 Azure, 3 GCP),
-  a pinned account, short-lived tokens and partial checks that lose no findings.
+  a pinned account, short-lived tokens and partial checks that keep the other findings open.
 - **Next:** screenshots, plugin isolation, alerts and SSO.
 
 ## Contributing and security

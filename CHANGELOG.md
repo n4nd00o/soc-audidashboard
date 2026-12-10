@@ -23,10 +23,11 @@ have not been run against real accounts (see *Known limitations*).
 - Plugin SDK helpers (standard library only) for AWS (SigV4), Azure and GCP.
 - 13 read-only cloud plugins, signed in the official catalog: 6 for AWS, 4 for Azure and 3 for
   GCP. A failing region, bucket or account keeps the other findings and adds an informational
-  `*-PARTIAL-CHECK` finding. The firewall plugins skip an open rule only when a stronger Deny rule
-  blocks all of it. Users named by e-mail are masked.
+  `*-PARTIAL-CHECK` finding. The Azure and GCP firewall plugins skip an open rule only when a Deny
+  rule with the same or higher precedence blocks all of it. Users named by e-mail are masked.
 - Documentation: cloud audits step by step per provider in the README, the cloud threat model in
-  `SECURITY.md` and ISO/IEC 27002 controls 5.23, 8.9 and 5.17/8.5 in the compliance mapping.
+  `SECURITY.md` and ISO/IEC 27002 control 5.23 (with cloud notes on 5.17, 8.5 and 8.9) in the compliance
+  mapping.
 
 ### Changed
 - A run that reports a `*-PARTIAL-CHECK` finding no longer auto-resolves the other findings: a

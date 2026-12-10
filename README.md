@@ -260,7 +260,7 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
   credenciais no chaveiro do sistema e a onda 1 de plugins (6 Linux, 5 Windows), assinados no
   catálogo oficial.
 - **Plano 5** (`0.5.0-alpha.1`): auditoria de nuvem com 13 plugins só de leitura (6 AWS, 4 Azure,
-  3 GCP), conta fixada, tokens temporários e verificação parcial sem perder achados.
+  3 GCP), conta fixada, tokens temporários e verificação parcial que mantém os demais achados abertos.
 - **Próximo:** capturas de tela, isolamento de plugins, alertas e SSO.
 
 ## Contribuindo e segurança
