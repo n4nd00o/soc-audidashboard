@@ -5,6 +5,11 @@
 **Audite servidores, sites e contas de nuvem a partir do seu computador e veja o nível de ameaça
 num painel único.** Projeto estudantil e open source · [English version](README.en.md)
 
+> **AVISO DE USO ÉTICO E AUTORIZADO.** Use esta ferramenta **somente** em sistemas que você
+> possui ou para os quais tem **autorização explícita e por escrito** para auditar. Auditar sem
+> autorização pode ser crime; os autores não se responsabilizam pelo mau uso. Projeto estudantil,
+> feito para portfólio: não é um produto certificado e não tem garantia.
+
 ![Visão geral do dashboard: pontuação de ameaça, achados por severidade e tendência de 30 dias](docs/img/dashboard-overview.png)
 
 ## O que é
@@ -19,7 +24,7 @@ dados pessoais, para um **dashboard** que mostra o nível de ameaça e o que cor
 - **27 plugins de auditoria**: sites e TLS, portas, servidores Linux (SSH) e Windows (WinRM) e
   contas **AWS, Azure e GCP**, só com leitura.
 - **Dashboard central**: pontuação por ativo, tendência, ciclo de vida dos achados (aberto,
-  resolvido, falso positivo, risco aceito) e trilha de auditoria.
+  reconhecido, resolvido, falso positivo, risco aceito) e trilha de auditoria.
 - **Execução segura**: o código de cada plugin pode ser revisto antes de rodar, o catálogo é
   assinado, e as senhas ficam no chaveiro do sistema, nunca no servidor.
 - **CLI e app desktop** (Windows, macOS e Linux), com o mesmo cliente por baixo.
@@ -29,7 +34,7 @@ dados pessoais, para um **dashboard** que mostra o nível de ameaça e o que cor
   <img src="docs/img/dashboard-findings.png" width="49%"
        alt="Lista de achados abertos, ordenados por severidade, com ativo e plugin">
   <img src="docs/img/desktop-cloud-consent.png" width="49%"
-       alt="App desktop pedindo consentimento antes de entregar um token de nuvem a um plugin">
+       alt="App desktop pedindo consentimento antes de entregar um token de nuvem a um plugin, exibido como plugin da comunidade para ilustrar">
 </p>
 
 ## Comece em 3 passos
@@ -41,10 +46,6 @@ dados pessoais, para um **dashboard** que mostra o nível de ameaça e o que cor
 3. **Audite a sua nuvem** com uma conta só de leitura: [Auditoria de nuvem](#auditoria-de-nuvem).
 
 Mais telas em [docs/img](docs/img/README.md).
-
-> **Projeto estudantil**, feito para portfólio: não é um produto certificado e não tem garantia.
-> **Use só em sistemas que você possui ou tem autorização por escrito para auditar.** Auditar sem
-> autorização pode ser crime; os autores não se responsabilizam pelo mau uso.
 
 ## Arquitetura
 
@@ -287,7 +288,7 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
   catálogo oficial.
 - **Plano 5** (`0.5.0-alpha.1`): auditoria de nuvem com 13 plugins só de leitura (6 AWS, 4 Azure,
   3 GCP), conta fixada, tokens temporários e verificação parcial que mantém os demais achados abertos.
-- **Próximo:** capturas de tela, isolamento de plugins, alertas e SSO.
+- **Próximo:** isolamento de plugins, alertas e SSO.
 
 ## Contribuindo e segurança
 

@@ -5,6 +5,11 @@
 **Audit servers, websites and cloud accounts from your own computer and see the threat level on a
 single dashboard.** Open-source student project · [Versão em português](README.md)
 
+> **ETHICAL AND AUTHORIZED USE NOTICE.** Use this tool **only** on systems you own or have
+> **explicit written authorization** to audit. Auditing without authorization may be illegal; the
+> authors are not responsible for misuse. Student project, built for a portfolio: not a certified
+> product and no warranty.
+
 ![Dashboard overview: threat score, findings by severity and 30-day trend](docs/img/dashboard-overview.png)
 
 ## What it is
@@ -18,8 +23,8 @@ personal data, go to a **dashboard** that shows the threat level and what to fix
 
 - **27 audit plugins**: websites and TLS, ports, Linux (SSH) and Windows (WinRM) servers, and
   **AWS, Azure and GCP** accounts, read-only.
-- **Central dashboard**: score per asset, trend, finding lifecycle (open, resolved, false
-  positive, accepted risk) and an audit trail.
+- **Central dashboard**: score per asset, trend, finding lifecycle (open, acknowledged,
+  resolved, false positive, accepted risk) and an audit trail.
 - **Safe execution**: each plugin's code can be reviewed before it runs, the catalog is signed,
   and passwords stay in the operating system keyring, never on the server.
 - **CLI and desktop app** (Windows, macOS and Linux), with the same client underneath.
@@ -29,7 +34,7 @@ personal data, go to a **dashboard** that shows the threat level and what to fix
   <img src="docs/img/dashboard-findings.png" width="49%"
        alt="List of open findings, sorted by severity, with asset and plugin">
   <img src="docs/img/desktop-cloud-consent.png" width="49%"
-       alt="Desktop app asking for consent before handing a cloud token to a plugin">
+       alt="Desktop app asking for consent before handing a cloud token to a plugin, shown as a community plugin for illustration">
 </p>
 
 ## Get started in 3 steps
@@ -41,10 +46,6 @@ personal data, go to a **dashboard** that shows the threat level and what to fix
 3. **Audit your cloud** with a read-only account: [Cloud audits](#cloud-audits).
 
 More screens in [docs/img](docs/img/README.md).
-
-> **Student project**, built for a portfolio: not a certified product and no warranty.
-> **Use it only on systems you own or have written authorization to audit.** Auditing without
-> authorization may be illegal; the authors are not responsible for misuse.
 
 ## Architecture
 
@@ -74,7 +75,7 @@ What exists today (`0.5.0-alpha.1`):
 - **Devices**: internal CA, enrolment with a single-use token + CA fingerprint check, mTLS
   terminated at Caddy (`deploy/`).
 - **Client** (`packages/audidash-core`): `audidash enroll | login | assets | run --upload | demo
-  | plugins list --sync-verified | remote | creds | hostkeys`.
+  | plugins list --sync-verified | remote | cloud | creds | hostkeys`.
 - **Desktop app** (`packages/audidash-desktop`, PySide6): catalog with source-code review,
   targets, runs with cancellation, results with local history and scoring, and account
   (device enrolment, TOTP login, verified-plugin sync). It reuses the CLI's client
@@ -286,7 +287,7 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
   official catalog.
 - **Plan 5** (`0.5.0-alpha.1`): cloud audits with 13 read-only plugins (6 AWS, 4 Azure, 3 GCP),
   a pinned account, short-lived tokens and partial checks that keep the other findings open.
-- **Next:** screenshots, plugin isolation, alerts and SSO.
+- **Next:** plugin isolation, alerts and SSO.
 
 ## Contributing and security
 

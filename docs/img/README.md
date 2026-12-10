@@ -12,7 +12,7 @@ login). Generate them again with the scripts in [`tools/screenshots`](../../tool
 | `dashboard-assets.png` | Assets with their score and open findings |
 | `dashboard-runs.png` | Runs received from the analysts' devices |
 | `desktop-catalog.png` | Desktop app: signed plugin catalog with permissions |
-| `desktop-cloud-consent.png` | Desktop app: consent before a community plugin receives a cloud token |
+| `desktop-cloud-consent.png` | Desktop app: consent before a community plugin receives a cloud token (an official plugin shown as community, for illustration: official plugins are not asked) |
 | `desktop-results.png` | Desktop app: local run history, score and finding details |
 
 ![Visão geral](dashboard-overview.png)
