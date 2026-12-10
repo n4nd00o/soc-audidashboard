@@ -120,3 +120,16 @@ def test_capture_only_talks_to_this_machine() -> None:
     port = capture.free_port()
     assert 0 < port < 65536
     assert all(name.endswith(".png") for name, _ in capture.PAGES)
+
+
+def test_desktop_shots_use_only_the_fictitious_assets(tmp_path: Path) -> None:
+    load()
+    path = SCRIPT.parent / "capture_desktop.py"
+    spec = importlib.util.spec_from_file_location("capture_desktop", path)
+    assert spec is not None and spec.loader is not None
+    desktop = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(desktop)
+    assert all(FICTITIOUS.search(a.address or "") for a in desktop._assets())
+    desktop._history(tmp_path)
+    saved = list((tmp_path / "history").glob("*.json"))
+    assert 0 < len(saved) <= 50
