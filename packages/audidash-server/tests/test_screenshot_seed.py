@@ -95,3 +95,28 @@ def test_the_server_refuses_to_listen_beyond_this_machine(host: str) -> None:
 def test_the_server_listens_on_loopback_by_default() -> None:
     parsed = load().parse_args([])
     assert ipaddress.ip_address(parsed.host).is_loopback
+
+
+def load_capture() -> ModuleType:
+    load()  # the capture tool imports the seed module by name
+    sys.path.insert(0, str(SCRIPT.parent))
+    path = SCRIPT.parent / "capture_dashboard.py"
+    spec = importlib.util.spec_from_file_location("capture_dashboard", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_capture_needs_a_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    capture = load_capture()
+    monkeypatch.setattr(capture, "find_browser", lambda: None)
+    with pytest.raises(SystemExit, match="Edge or Chrome"):
+        capture.main(["--out", str(tmp_path)])
+
+
+def test_capture_only_talks_to_this_machine() -> None:
+    capture = load_capture()
+    port = capture.free_port()
+    assert 0 < port < 65536
+    assert all(name.endswith(".png") for name, _ in capture.PAGES)

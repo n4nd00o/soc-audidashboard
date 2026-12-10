@@ -63,6 +63,7 @@ class DemoFinding:
     first: int
     fixed: int | None = None
     key: str | None = None
+    evidence: str = ""
 
 
 @dataclass(frozen=True)
@@ -95,9 +96,14 @@ FINDINGS = (
     DemoFinding("srv-db-01", "linux-ssh-hardening", "LNX-SSH-PASSWORD-AUTH", "Autenticação SSH por senha habilitada", S.medium, C.misconfiguration, 29),
     DemoFinding("srv-db-01", "linux-pending-updates", "LNX-UPD-SECURITY", "14 atualizações de segurança pendentes", S.high, C.vulnerability, 29, 6),
     DemoFinding("srv-db-01", "linux-pending-updates", "LNX-UPD-SECURITY", "3 atualizações de segurança pendentes", S.medium, C.vulnerability, 4),
-    DemoFinding("win-ad-01", "windows-smbv1-rdp-nla", "WIN-SMB1-ENABLED", "SMBv1 habilitado", S.critical, C.vulnerability, 29, 24),
+    DemoFinding("win-ad-01", "windows-smbv1-rdp-nla", "WIN-SMB1-ENABLED", "SMBv1 habilitado", S.critical, C.vulnerability, 29, 24, evidence="EnableSMB1Protocol=True"),
+    DemoFinding("win-ad-01", "windows-smbv1-rdp-nla", "WIN-RDP-NO-NLA", "RDP sem autenticação em nível de rede (NLA)", S.high, C.misconfiguration, 29, 13),
+    DemoFinding("portal-tls", "tls-certificate-check", "TLS-EXPIRED", "Certificado TLS expirado", S.critical, C.misconfiguration, 29, 21, evidence="notAfter=2026-11-15"),
+    DemoFinding("prod-aws", "aws-s3-public-buckets", "S3-ACL-PUBLIC", "A ACL do bucket S3 concede acesso público: fotos-antigas", S.critical, C.misconfiguration, 29, 14, key="fotos-antigas"),
+    DemoFinding("prod-aws", "aws-security-groups-open", "SG-OPEN-PORT-22", "Security group aberto à Internet em SSH (22): sg-0a1b2c3d", S.high, C.misconfiguration, 29, 10, key="us-east-1:sg-0a1b2c3d"),
+    DemoFinding("srv-db-01", "linux-accounts-sudoers", "LNX-ACC-UID0", "Conta extra com UID 0: backup2", S.critical, C.suspicious, 5, evidence="/etc/passwd: backup2:x:0:0"),
     DemoFinding("win-ad-01", "windows-password-lockout-policy", "WIN-PWD-MIN-LENGTH", "Senha mínima com 7 caracteres", S.medium, C.compliance, 29),
-    DemoFinding("prod-aws", "aws-s3-public-buckets", "S3-POLICY-PUBLIC", "A política do bucket S3 o torna público: export-relatorios", S.critical, C.misconfiguration, 18, key="export-relatorios"),
+    DemoFinding("prod-aws", "aws-s3-public-buckets", "S3-POLICY-PUBLIC", "A política do bucket S3 o torna público: export-relatorios", S.high, C.misconfiguration, 18, key="export-relatorios", evidence="bucket=export-relatorios; policyStatus.IsPublic=true"),
     DemoFinding("prod-aws", "aws-iam-mfa-and-keys", "IAM-CONSOLE-USER-NO-MFA", "Usuário IAM com acesso ao console e sem MFA: m***@example.test", S.high, C.misconfiguration, 29, key="id-demo-0001"),
     DemoFinding("prod-aws", "aws-iam-mfa-and-keys", "IAM-ACCESS-KEY-OLD-1", "Chave de acesso 1 com mais de 90 dias sem rotação", S.medium, C.misconfiguration, 29, 9, key="deploy-ci"),
     DemoFinding("prod-aws", "aws-cloudtrail", "CLOUDTRAIL-NO-MULTIREGION", "Nenhuma trilha multirregião está registrando eventos", S.high, C.misconfiguration, 29, 17),
@@ -172,7 +178,9 @@ def _result(asset: DemoAsset, plugin: str, days_ago: int, at: datetime) -> RunRe
     found = [
         Finding(id=f.id, title=f.title, severity=f.severity, category=f.category,
                 target=asset.address, item_key=f.key,
-                recommendation="Veja a referência CIS do plugin para a correção.")
+                evidence=f.evidence or f"alvo={asset.address}; verificação={f.id}",
+                recommendation="Corrija a configuração conforme a referência CIS e audite de novo.",
+                references=["CIS Benchmarks", "ISO27002:2022 8.9"])
         for f in FINDINGS
         if f.asset == asset.name and f.plugin == plugin and _open_on(f, days_ago)
     ]  # fmt: skip
@@ -193,7 +201,7 @@ def seed(settings: Settings, *, now: datetime | None = None) -> Login:
     init_db(engine)
     with make_sessionmaker(engine)() as db:
         user, device, login = _people(db, settings, now)
-        for days_ago in range(DAYS - 1, -1, -RUN_EVERY_DAYS):
+        for days_ago in sorted({*range(0, DAYS, RUN_EVERY_DAYS), DAYS - 1}, reverse=True):
             for hour, asset in enumerate(ASSETS):
                 at = now - timedelta(days=days_ago, hours=len(ASSETS) - hour)
                 for plugin in _plugins_of(asset):
@@ -228,7 +236,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings = dev_settings(Path(tempfile.mkdtemp(prefix="audidash-screenshots-")))
     login = seed(settings)
     print(f"dashboard: http://{args.host}:{args.port}/login", flush=True)
-    print(f"user: {login.username}  password: {login.password}  totp secret: {login.totp_secret}", flush=True)
+    print(
+        f"user: {login.username}  password: {login.password}  totp secret: {login.totp_secret}",
+        flush=True,
+    )
     uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="warning")
     return 0
 
