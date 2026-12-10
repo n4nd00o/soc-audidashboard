@@ -8,7 +8,6 @@ Only the maintainer holds the Ed25519 key, so a change to the plugins needs a re
 import base64
 from pathlib import Path
 
-import pytest
 from audidash_core.catalog import (
     INDEX_NAME,
     SIGNATURE_NAME,
@@ -19,19 +18,7 @@ from audidash_core.catalog import (
 
 PLUGINS_DIR = Path(__file__).resolve().parent.parent
 
-# index.json is deliberately NOT regenerated here (that would invalidate index.sig and make every
-# bundled plugin "community"). Remove STALE once the maintainer has re-signed: strict=True turns
-# the XPASS into a failure, so the marker cannot outlive the stale catalog.
-STALE = pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "signature stale pending maintainer re-sign: index.json/index.sig do not yet list the "
-        "13 cloud plugins (aws-*, azure-*, gcp-*)"
-    ),
-)
 
-
-@STALE
 def test_index_json_lists_every_plugin_with_its_current_hashes() -> None:
     shipped = (PLUGINS_DIR / INDEX_NAME).read_bytes()
     assert shipped == build_index(PLUGINS_DIR), (
