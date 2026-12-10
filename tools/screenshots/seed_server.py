@@ -233,14 +233,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     import uvicorn  # only needed to serve
 
-    settings = dev_settings(Path(tempfile.mkdtemp(prefix="audidash-screenshots-")))
-    login = seed(settings)
-    print(f"dashboard: http://{args.host}:{args.port}/login", flush=True)
-    print(
-        f"user: {login.username}  password: {login.password}  totp secret: {login.totp_secret}",
-        flush=True,
-    )
-    uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="warning")
+    host = f"[{args.host}]" if ":" in args.host else args.host
+    with tempfile.TemporaryDirectory(prefix="audidash-demo-", ignore_cleanup_errors=True) as tmp:
+        settings = dev_settings(Path(tmp))
+        login = seed(settings)
+        print(f"dashboard: http://{host}:{args.port}/login", flush=True)
+        print(
+            f"user: {login.username}  password: {login.password}  totp secret: {login.totp_secret}",
+            flush=True,
+        )
+        uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="warning")
     return 0
 
 

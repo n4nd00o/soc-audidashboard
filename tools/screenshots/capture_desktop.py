@@ -8,6 +8,7 @@ as PNG; the cloud consent dialog is drawn over the Executar page.
 """
 
 import argparse
+import contextlib
 import os
 import sys
 import tempfile
@@ -67,8 +68,9 @@ def _history(directory: Path) -> None:
 
 def _window(work: Path) -> MainWindow:
     settings = QSettings(str(work / "settings.ini"), QSettings.Format.IniFormat)
-    # Relative, so the page shows "plugins" and not a folder of this machine.
-    settings.setValue("plugins_dir", os.path.relpath(PLUGINS_DIR, Path.cwd()))
+    # Relative to the repository (the current folder during the capture), so the page shows
+    # "plugins" and not a folder of this machine.
+    settings.setValue("plugins_dir", PLUGINS_DIR.name)
     settings.setValue("theme", "dark")
     window = MainWindow(settings=settings, config_dir=work / "config")
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)  # rendered, never displayed
@@ -129,9 +131,21 @@ def capture(out: Path) -> list[Path]:
     app = QApplication.instance() or QApplication([sys.argv[0]])
     if not isinstance(app, QApplication):
         raise RuntimeError("a QApplication is needed to render the pages")
-    work = Path(tempfile.mkdtemp(prefix="audidash-desktop-shots-"))
-    _history(work / "config")
-    window = _window(work)
+    out = out.resolve()
+    with (
+        tempfile.TemporaryDirectory(prefix="audidash-desktop-", ignore_cleanup_errors=True) as tmp,
+        contextlib.chdir(PLUGINS_DIR.parent),
+    ):
+        work = Path(tmp)
+        _history(work / "config")
+        window = _window(work)
+        try:
+            return _pages(app, window, out)
+        finally:
+            window.close()
+
+
+def _pages(app: QApplication, window: MainWindow, out: Path) -> list[Path]:
     written: list[Path] = []
 
     def save(name: str, picture: QPixmap | None = None) -> None:
@@ -156,7 +170,6 @@ def capture(out: Path) -> list[Path]:
     _settle(app)
     results.findings_table.selectRow(0)
     save("desktop-results.png")
-    window.close()
     return written
 
 

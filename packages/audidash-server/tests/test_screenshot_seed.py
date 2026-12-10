@@ -26,7 +26,7 @@ def load() -> ModuleType:
     spec = importlib.util.spec_from_file_location("seed_server", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    sys.modules["seed_server"] = module
+    sys.modules["seed_server"] = module  # the capture tools import it by this name
     spec.loader.exec_module(module)
     return module
 
@@ -99,7 +99,8 @@ def test_the_server_listens_on_loopback_by_default() -> None:
 
 def load_capture() -> ModuleType:
     load()  # the capture tool imports the seed module by name
-    sys.path.insert(0, str(SCRIPT.parent))
+    if str(SCRIPT.parent) not in sys.path:
+        sys.path.insert(0, str(SCRIPT.parent))
     path = SCRIPT.parent / "capture_dashboard.py"
     spec = importlib.util.spec_from_file_location("capture_dashboard", path)
     assert spec is not None and spec.loader is not None
@@ -115,11 +116,25 @@ def test_capture_needs_a_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
         capture.main(["--out", str(tmp_path)])
 
 
-def test_capture_only_talks_to_this_machine() -> None:
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1"])
+def test_loopback_hosts_are_accepted(host: str) -> None:
+    assert load().main(["--host", host, "--dry-run"]) == 0
+
+
+def test_the_clock_is_given_back_after_seeding(tmp_path: Path) -> None:
+    from audidash_server import clock
+
+    original = clock.now
+    seed = load()
+    seed.seed(seed.dev_settings(tmp_path), now=NOW)
+    assert clock.now is original
+
+
+def test_capture_uses_a_free_port_of_this_machine() -> None:
     capture = load_capture()
-    port = capture.free_port()
-    assert 0 < port < 65536
-    assert all(name.endswith(".png") for name, _ in capture.PAGES)
+    assert 0 < capture.free_port() < 65536
+    names = [name for name, _ in capture.PAGES]
+    assert len(names) == len(set(names)) and all(n.endswith(".png") for n in names)
 
 
 def test_desktop_shots_use_only_the_fictitious_assets(tmp_path: Path) -> None:
@@ -132,4 +147,4 @@ def test_desktop_shots_use_only_the_fictitious_assets(tmp_path: Path) -> None:
     assert all(FICTITIOUS.search(a.address or "") for a in desktop._assets())
     desktop._history(tmp_path)
     saved = list((tmp_path / "history").glob("*.json"))
-    assert 0 < len(saved) <= 50
+    assert len(saved) == 50  # more runs than the history keeps: it is full

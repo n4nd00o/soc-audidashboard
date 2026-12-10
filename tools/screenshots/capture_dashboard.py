@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 import pyotp
+import uvicorn
 from audidash_server.app import create_app
 from audidash_server.settings import Settings
 from websockets.sync.client import ClientConnection, connect
@@ -38,6 +39,7 @@ PAGES = (
     ("dashboard-runs.png", "/runs"),
 )
 WIDTH, HEIGHT = 1440, 900
+RECV_TIMEOUT_S = 30
 BROWSERS = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -73,7 +75,7 @@ class DevTools:
         self._next += 1
         self._ws.send(json.dumps({"id": self._next, "method": method, "params": params}))
         while True:
-            message = json.loads(self._ws.recv())
+            message = json.loads(self._ws.recv(timeout=RECV_TIMEOUT_S))
             if message.get("id") == self._next:
                 if "error" in message:
                     raise RuntimeError(f"{method}: {message['error']}")
@@ -84,10 +86,14 @@ class DevTools:
         return result.get("result", {}).get("value")
 
     def open(self, url: str) -> None:
-        self.call("Page.navigate", url=url)
+        before = self.evaluate("performance.timeOrigin")
+        answer = self.call("Page.navigate", url=url)
+        if answer.get("errorText"):
+            raise RuntimeError(f"could not open {url}: {answer['errorText']}")
         for _ in range(100):
             time.sleep(0.1)
-            if self.evaluate("document.readyState") == "complete":
+            fresh = self.evaluate("performance.timeOrigin") != before  # not the old document
+            if fresh and self.evaluate("document.readyState") == "complete":
                 time.sleep(0.4)  # let the SVG gauge and the HTMX fragments settle
                 return
         raise TimeoutError(f"page did not load: {url}")
@@ -121,16 +127,32 @@ def _page_socket(port: int) -> str:
     raise TimeoutError("the browser did not open its DevTools port")
 
 
-def _serve(settings: Settings, port: int) -> None:
-    import uvicorn
+def _stop(process: subprocess.Popen[bytes], debug_port: int) -> None:
+    """Close the browser through DevTools: on Windows the started ``msedge.exe`` is only a
+    launcher that hands over to another process, so ending our child would leave it running."""
+    try:
+        url = httpx.get(f"http://127.0.0.1:{debug_port}/json/version", timeout=2).json()
+        with connect(str(url["webSocketDebuggerUrl"]), max_size=None) as browser:
+            browser.send(json.dumps({"id": 1, "method": "Browser.close"}))
+    except (httpx.HTTPError, OSError, KeyError, ValueError):
+        pass  # already gone: terminating the launcher below is enough
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=10)
 
+
+def _serve(settings: Settings, port: int) -> uvicorn.Server:
     config = uvicorn.Config(create_app(settings), host="127.0.0.1", port=port,
                             log_level="warning")  # fmt: skip
-    threading.Thread(target=uvicorn.Server(config).run, daemon=True).start()
+    server = uvicorn.Server(config)
+    threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):
         try:
             httpx.get(f"http://127.0.0.1:{port}/healthz", timeout=1)
-            return
+            return server
         except httpx.HTTPError:
             time.sleep(0.1)
     raise TimeoutError("the dashboard did not start")
@@ -158,35 +180,59 @@ def _login(tools: DevTools, base: str, login: seed_server.Login) -> None:
         raise RuntimeError(f"the test login was refused ({status})")
 
 
-def capture(out: Path, browser: str) -> list[Path]:
-    """Seed, serve, log in and save every page of ``PAGES`` in ``out``; the files written."""
-    work = Path(tempfile.mkdtemp(prefix="audidash-screenshots-"))
-    settings = seed_server.dev_settings(work / "server")
-    login = seed_server.seed(settings)
-    port = free_port()
-    _serve(settings, port)
-    process, debug_port = _start_browser(browser, work / "profile")
-    tools = DevTools(_page_socket(debug_port))
+def _shoot(tools: DevTools, port: int, login: seed_server.Login, out: Path) -> list[Path]:
+    tools.call("Emulation.setDeviceMetricsOverride", width=WIDTH, height=HEIGHT,
+               deviceScaleFactor=1, mobile=False)  # fmt: skip
+    # http://localhost: browsers keep the Secure __Host- cookies there, no TLS needed
+    base = f"http://localhost:{port}"
+    _login(tools, base, login)
     written: list[Path] = []
-    try:
-        tools.call("Emulation.setDeviceMetricsOverride", width=WIDTH, height=HEIGHT,
-                   deviceScaleFactor=1, mobile=False)  # fmt: skip
-        # http://localhost: browsers keep the Secure __Host- cookies there, no TLS needed
-        base = f"http://localhost:{port}"
-        _login(tools, base, login)
-        for name, path in PAGES:
-            if path is None:  # the first critical finding of the list
-                path = tools.evaluate(
-                    "document.querySelector('a[href^=\"/findings/\"]').getAttribute('href')"
-                )
-            tools.open(f"{base}{path}")
-            target = out / name
-            tools.save(target)
-            written.append(target)
-    finally:
-        tools.close()
-        process.terminate()
+    for name, path in PAGES:
+        if path is None:  # the first finding of the list, which is sorted worst first
+            path = tools.evaluate(
+                "document.querySelector('a[href^=\"/findings/\"]')?.getAttribute('href')"
+            )
+            if not isinstance(path, str):
+                raise RuntimeError("the findings page lists no finding to open")
+        tools.open(f"{base}{path}")
+        target = out / name
+        tools.save(target)
+        written.append(target)
     return written
+
+
+def capture(out: Path, browser: str) -> list[Path]:
+    """Seed, serve, log in and save every page of ``PAGES`` in ``out``; the files written.
+
+    The database, its key and the browser profile (with the session cookie) live in a temporary
+    folder that is removed at the end.
+    """
+    with tempfile.TemporaryDirectory(prefix="audidash-shots-", ignore_cleanup_errors=True) as tmp:
+        work = Path(tmp)
+        settings = seed_server.dev_settings(work / "server")
+        login = seed_server.seed(settings)
+        port = free_port()
+        server = _serve(settings, port)
+        process, debug_port = _start_browser(browser, work / "profile")
+        try:
+            tools = DevTools(_page_socket(debug_port))
+            try:
+                return _shoot(tools, port, login, out)
+            finally:
+                tools.close()
+        finally:
+            _stop(process, debug_port)
+            server.should_exit = True
+            _remove(work / "profile")
+
+
+def _remove(folder: Path) -> None:
+    """The profile holds the session cookie: retry while the browser releases its files."""
+    for _ in range(20):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        time.sleep(0.5)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
