@@ -36,6 +36,10 @@ have not been run against real accounts (see *Known limitations*).
 
 ### Security
 - The SDK refuses every AWS action that is not a read.
+- New catalog signing key. The previous private key could not be found, so a new Ed25519 key pair
+  was issued and the catalog was re-signed with it; `keys/catalog.pub` changed. This release no
+  longer trusts the old key: a plugin directory signed with it shows its plugins as `community`.
+  Releases up to `0.4.0-alpha.1` still trust the old key, so update to this one.
 
 ### Known limitations
 - The cloud plugins have not run against real accounts: AWS was tested with `moto`, Azure and GCP
