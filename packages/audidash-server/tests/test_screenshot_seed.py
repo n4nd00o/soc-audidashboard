@@ -135,3 +135,29 @@ def test_capture_uses_a_free_port_of_this_machine() -> None:
     assert 0 < capture.free_port() < 65536
     names = [name for name, _ in capture.PAGES]
     assert len(names) == len(set(names)) and all(n.endswith(".png") for n in names)
+
+
+def test_the_interactive_server_never_prints_a_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import getpass
+
+    import uvicorn
+
+    password = "typed-by-the-maintainer-0001"  # noqa: S105 - test value
+    monkeypatch.setattr(getpass, "getpass", lambda _prompt="": password)
+    served: list[object] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **_k: served.append(app))
+    assert load().main(["--port", "8799"]) == 0
+    printed = capsys.readouterr()
+    assert served and password not in printed.out + printed.err
+    assert "totp" not in (printed.out + printed.err).lower().replace("autenticador", "")
+
+
+def test_the_interactive_user_sets_up_totp_on_first_login(tmp_path: Path) -> None:
+    seed = load()
+    settings = seed.dev_settings(tmp_path)
+    login = seed.seed(settings, now=NOW, password="x" * 24, with_totp=False)
+    assert login.totp_secret is None
+    with session(settings) as db:
+        assert db.scalars(select(User)).one().totp_secret_enc is None
