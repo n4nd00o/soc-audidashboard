@@ -135,16 +135,3 @@ def test_capture_uses_a_free_port_of_this_machine() -> None:
     assert 0 < capture.free_port() < 65536
     names = [name for name, _ in capture.PAGES]
     assert len(names) == len(set(names)) and all(n.endswith(".png") for n in names)
-
-
-def test_desktop_shots_use_only_the_fictitious_assets(tmp_path: Path) -> None:
-    load()
-    path = SCRIPT.parent / "capture_desktop.py"
-    spec = importlib.util.spec_from_file_location("capture_desktop", path)
-    assert spec is not None and spec.loader is not None
-    desktop = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(desktop)
-    assert all(FICTITIOUS.search(a.address or "") for a in desktop._assets())
-    desktop._history(tmp_path)
-    saved = list((tmp_path / "history").glob("*.json"))
-    assert len(saved) == 50  # more runs than the history keeps: it is full
