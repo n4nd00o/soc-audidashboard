@@ -82,7 +82,8 @@ def _window(work: Path) -> MainWindow:
 
 def _go(window: MainWindow, page: str) -> None:
     nav = window.findChild(NavList)
-    assert nav is not None
+    if nav is None:
+        raise RuntimeError("the main window has no navigation list")
     nav.setCurrentRow(list(window.pages).index(page))
 
 
@@ -126,7 +127,8 @@ def _consent_over(window: MainWindow, app: QApplication) -> QPixmap:
 def capture(out: Path) -> list[Path]:
     """Build the app on fictitious data and save its pages in ``out``; the files written."""
     app = QApplication.instance() or QApplication([sys.argv[0]])
-    assert isinstance(app, QApplication)
+    if not isinstance(app, QApplication):
+        raise RuntimeError("a QApplication is needed to render the pages")
     work = Path(tempfile.mkdtemp(prefix="audidash-desktop-shots-"))
     _history(work / "config")
     window = _window(work)
