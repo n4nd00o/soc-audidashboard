@@ -2,23 +2,50 @@
 
 ![CI](https://github.com/n4nd00o/soc-audidashboard/actions/workflows/ci.yml/badge.svg)
 
-> **Student project** · *Projeto estudantil* · [Versão em português](README.md)
->
-> This is an open-source **student** project built for a portfolio. It is not a certified
-> product and comes with no warranty of any kind.
+**Audit servers, websites and cloud accounts from your own computer and see the threat level on a
+single dashboard.** Open-source student project · [Versão em português](README.md)
 
 > **ETHICAL AND AUTHORIZED USE NOTICE.** Use this tool **only** on systems you own or have
-> **explicit written authorization** to audit. Running audits against targets without
-> permission may be illegal. The authors are not responsible for misuse.
+> **explicit written authorization** to audit. Auditing without authorization may be illegal; the
+> authors are not responsible for misuse. Student project, built for a portfolio: not a certified
+> product and no warranty.
+
+![Dashboard overview: threat score, findings by severity and 30-day trend](docs/img/dashboard-overview.png)
 
 ## What it is
 
-IT/security teams keep dozens of audit scripts (Bash, PowerShell, Python) scattered around and
-run by hand. SOC AudiDashboard gathers them as **plugins** in a single app: the analyst runs
-audits from their own machine, locally or on remote targets over SSH/WinRM; findings are
-standardized, ranked by severity and sent securely
-to a central server, and a **web dashboard** shows threat level, suspected compromise, trends
-and recommendations.
+IT and security teams pile up audit scripts (Bash, PowerShell, Python) that live in different
+places and are run by hand. SOC AudiDashboard turns those scripts into **plugins** of a single
+app: the analyst audits from their own machine, and the findings, already stripped of secrets and
+personal data, go to a **dashboard** that shows the threat level and what to fix first.
+
+## What it does
+
+- **27 audit plugins**: websites and TLS, ports, Linux (SSH) and Windows (WinRM) servers, and
+  **AWS, Azure and GCP** accounts, read-only.
+- **Central dashboard**: score per asset, trend, finding lifecycle (open, acknowledged,
+  resolved, false positive, accepted risk) and an audit trail.
+- **Safe execution**: each plugin's code can be reviewed before it runs, the catalog is signed,
+  and passwords stay in the operating system keyring, never on the server.
+- **CLI and desktop app** (Windows, macOS and Linux), with the same client underneath.
+- **Aligned with CIS, ISO 27001/27002 and LGPD**, without claiming certification.
+
+<p>
+  <img src="docs/img/dashboard-findings.png" width="49%"
+       alt="List of open findings, sorted by severity, with asset and plugin">
+  <img src="docs/img/desktop-cloud-consent.png" width="49%"
+       alt="Desktop app asking for consent before handing a cloud token to a plugin, shown as a community plugin for illustration">
+</p>
+
+## Get started in 3 steps
+
+1. **Download the app** for Windows, macOS or Linux from the [Releases](../../releases) page
+   (details in [Download the app](#download-the-app)).
+2. **See it all working** with the [5-minute demo](#5-minute-demo): server, dashboard and lab
+   targets in containers on your machine.
+3. **Audit your cloud** with a read-only account: [Cloud audits](#cloud-audits).
+
+More screens in [docs/img](docs/img/README.md).
 
 ## Architecture
 
@@ -48,7 +75,7 @@ What exists today (`0.5.0-alpha.1`):
 - **Devices**: internal CA, enrolment with a single-use token + CA fingerprint check, mTLS
   terminated at Caddy (`deploy/`).
 - **Client** (`packages/audidash-core`): `audidash enroll | login | assets | run --upload | demo
-  | plugins list --sync-verified | remote | creds | hostkeys`.
+  | plugins list --sync-verified | remote | cloud | creds | hostkeys`.
 - **Desktop app** (`packages/audidash-desktop`, PySide6): catalog with source-code review,
   targets, runs with cancellation, results with local history and scoring, and account
   (device enrolment, TOTP login, verified-plugin sync). It reuses the CLI's client
@@ -113,7 +140,7 @@ The desktop app (PySide6) does what the CLI does with a graphical interface, in 
 To run from source: `uv sync` then `uv run audidash-desktop` (`uv run audidash-desktop
 --version` prints the version on Linux and macOS; on Windows the app has no console). Full
 guide in [docs/desktop.en.md](docs/desktop.en.md).
-Planned screenshots (not added yet): [`docs/img/README.md`](docs/img/README.md).
+Screens in [`docs/img`](docs/img/README.md).
 
 ## 5-minute demo
 
@@ -151,7 +178,8 @@ Open <https://localhost:8443> (browsers warn about the AudiDashboard internal CA
 account and TOTP code, and browse assets, findings and runs. To wipe everything:
 `docker compose -f deploy/docker-compose.yml down -v`.
 
-> Planned screenshots (not added yet): see [`docs/img/README.md`](docs/img/README.md).
+> The README screenshots come from fictitious data and can be generated again with the scripts
+> in [`tools/screenshots`](tools/screenshots/README.md).
 
 ## Remote execution
 
@@ -259,7 +287,7 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
   official catalog.
 - **Plan 5** (`0.5.0-alpha.1`): cloud audits with 13 read-only plugins (6 AWS, 4 Azure, 3 GCP),
   a pinned account, short-lived tokens and partial checks that keep the other findings open.
-- **Next:** screenshots, plugin isolation, alerts and SSO.
+- **Next:** plugin isolation, alerts and SSO.
 
 ## Contributing and security
 

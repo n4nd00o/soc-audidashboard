@@ -2,6 +2,7 @@
 
 import base64
 import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -125,17 +126,17 @@ def test_a_trail_without_an_arn_is_still_a_trail(fixture_mode: FakeServer) -> No
 @pytest.mark.parametrize(
     ("plugin", "payload", "listing"),
     [
-        ("azure-nsg-open", azure_payload(), {"value": [None, {"properties": "x"}]}),
-        ("azure-storage-public", azure_payload(), {"value": ["x"]}),
-        ("azure-defender-plans", azure_payload(), {"value": [1, {"properties": []}]}),
-        ("gcp-firewall-open", gcp_payload(), {"items": [None, {"allowed": "x"}]}),
+        ("azure-nsg-open", azure_payload, {"value": [None, {"properties": "x"}]}),
+        ("azure-storage-public", azure_payload, {"value": ["x"]}),
+        ("azure-defender-plans", azure_payload, {"value": [1, {"properties": []}]}),
+        ("gcp-firewall-open", gcp_payload, {"items": [None, {"allowed": "x"}]}),
     ],
 )
 def test_malformed_items_do_not_stop_the_audit(
-    fixture_mode: FakeServer, plugin: str, payload: dict, listing: dict[str, Any]
+    fixture_mode: FakeServer, plugin: str, payload: Callable[[], dict], listing: dict[str, Any]
 ) -> None:
     CloudStub(fixture_mode).on(body(listing))
-    assert run(plugin, fixture_mode, payload).ids == []
+    assert run(plugin, fixture_mode, payload()).ids == []
 
 
 def test_iam_users_named_by_email_stay_separate_after_the_sanitizer(

@@ -1,6 +1,7 @@
 """A failure in one region, bucket or account never hides what the others showed."""
 
 import base64
+from collections.abc import Callable
 
 import pytest
 from cloud_harness import (
@@ -145,19 +146,19 @@ def test_one_service_account_failure_keeps_the_others(fixture_mode: FakeServer) 
 @pytest.mark.parametrize(
     ("plugin", "payload"),
     [
-        ("azure-nsg-open", azure_payload()),
-        ("azure-storage-public", azure_payload()),
-        ("azure-defender-plans", azure_payload()),
-        ("azure-users-without-mfa", azure_payload(graph=True)),
-        ("gcp-firewall-open", gcp_payload()),
-        ("aws-cloudtrail", aws_payload()),
+        ("azure-nsg-open", azure_payload),
+        ("azure-storage-public", azure_payload),
+        ("azure-defender-plans", azure_payload),
+        ("azure-users-without-mfa", lambda: azure_payload(graph=True)),
+        ("gcp-firewall-open", gcp_payload),
+        ("aws-cloudtrail", aws_payload),
     ],
 )
 def test_a_provider_error_is_reported_as_partial(
-    fixture_mode: FakeServer, plugin: str, payload: dict
+    fixture_mode: FakeServer, plugin: str, payload: Callable[[], dict]
 ) -> None:
     CloudStub(fixture_mode).on(BROKEN)
-    result = run(plugin, fixture_mode, payload)
+    result = run(plugin, fixture_mode, payload())
     assert len(result.ids) == 1 and result.ids[0].endswith("-PARTIAL-CHECK")
 
 

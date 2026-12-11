@@ -1,20 +1,25 @@
 # Screenshots / Capturas de tela
 
-Placeholders only: no images are committed yet. Intended screenshots (PNG, no real data, taken
-from the demo stack after `audidash demo`):
+All images come from **fictitious data** (`example.test` hosts, example account ids, a generated
+login). Generate them again with the scripts in [`tools/screenshots`](../../tools/screenshots/README.md).
+/ Todas as imagens usam **dados fictícios**; os scripts de `tools/screenshots` as geram de novo.
 
 | File | Shows |
 |---|---|
-| `overview.png` | Dashboard overview: threat gauge and trend |
-| `assets.png` | Asset list with open findings per asset |
-| `findings.png` | Findings table with status lifecycle |
-| `runs.png` | Runs list |
-| `devices.png` | Enrolled devices and enrolment tokens |
-| `audit.png` | Audit-log viewer with chain verification |
-| `cli-demo.png` | Terminal running `audidash demo` |
-| `desktop-catalog.png` | Desktop app: Catalog with the source-review dialog |
-| `desktop-run.png` | Desktop app: Run page with the permissions confirmation |
-| `desktop-results.png` | Desktop app: Results with history and scoring |
-| `desktop-enroll.png` | Desktop app: enrolment wizard (CA fingerprint step) |
+| `dashboard-overview.png` | Dashboard overview: threat score, findings by severity, 30-day trend, suspicious activity |
+| `dashboard-findings.png` | Open findings sorted by severity |
+| `dashboard-finding.png` | One finding: evidence, recommendation, references and lifecycle |
+| `dashboard-assets.png` | Assets with their score and open findings |
+| `dashboard-runs.png` | Runs received from the analysts' devices |
+| `desktop-catalog.png` | Desktop app: signed plugin catalog with permissions |
+| `desktop-cloud-consent.png` | Desktop app: consent before a community plugin receives a cloud token (an official plugin shown as community, for illustration: official plugins are not asked) |
+| `desktop-results.png` | Desktop app: local run history, score and finding details |
 
-Capturas previstas, sem dados reais, geradas a partir da pilha de demonstração.
+![Visão geral](dashboard-overview.png)
+![Achados](dashboard-findings.png)
+![Detalhe de um achado](dashboard-finding.png)
+![Ativos](dashboard-assets.png)
+![Execuções](dashboard-runs.png)
+![Catálogo no app desktop](desktop-catalog.png)
+![Consentimento de token de nuvem](desktop-cloud-consent.png)
+![Resultados no app desktop](desktop-results.png)
