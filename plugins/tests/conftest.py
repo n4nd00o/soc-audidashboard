@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from audidash_core.manifest import TargetType
 from audidash_core.runner import RunInput, RunResult, run_local
+from audidash_core.testing import allow_loopback_targets, prepare_sandbox_for_tests
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -27,9 +28,21 @@ HOST = "127.0.0.1"
 RunPlugin = Callable[[str, str, TargetType, dict[str, object]], RunResult]
 
 
+@pytest.fixture(autouse=True)
+def _sandbox_runtimes(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sandbox runtime copies in the session folder; a stand-in where there is no sandbox."""
+    prepare_sandbox_for_tests(tmp_path_factory, monkeypatch)
+
+
 @pytest.fixture
-def run_plugin() -> RunPlugin:
-    """``run_plugin(plugin_id, target, target_type, parameters)`` through the real runner."""
+def run_plugin(monkeypatch: pytest.MonkeyPatch) -> RunPlugin:
+    """``run_plugin(plugin_id, target, target_type, parameters)`` through the real runner.
+
+    The targets are local servers on 127.0.0.1, so loopback must be reachable from the sandbox.
+    """
+    allow_loopback_targets(monkeypatch)
 
     def call(
         plugin_id: str, target: str, target_type: TargetType, parameters: dict[str, object]

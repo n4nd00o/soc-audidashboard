@@ -94,6 +94,8 @@ class RunResult(BaseModel):
     privilege: Literal["user", "root"] | None = None
     # Present only when a remote run was blocked on the SSH host key.
     host_key: HostKeyInfo | None = None
+    # Local runs: True when the plugin ran inside the OS sandbox, False when it ran without one.
+    sandboxed: bool | None = None
 
 
 def _now() -> datetime:
@@ -228,6 +230,7 @@ class _Run:
         self.target = run_input.target
         self.manifest_sha256: str | None = None
         self.privilege: Literal["user", "root"] | None = None
+        self.sandboxed: bool | None = None
 
     def result(
         self,
@@ -252,6 +255,7 @@ class _Run:
             manifest_sha256=self.manifest_sha256,
             privilege=self.privilege,
             host_key=host_key,
+            sandboxed=self.sandboxed,
         )
 
 

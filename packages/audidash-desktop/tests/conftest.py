@@ -24,7 +24,7 @@ def _isolated_user_files(
 ) -> Iterator[None]:
     """Never touch the developer's real config dir (known_hosts, remote_targets.json) or keyring."""
     import keyring
-    from audidash_core.testing import InMemoryKeyring
+    from audidash_core.testing import InMemoryKeyring, prepare_sandbox_for_tests
 
     config = tmp_path_factory.mktemp("user-config")
     monkeypatch.setattr(
@@ -33,5 +33,6 @@ def _isolated_user_files(
     memory = InMemoryKeyring()
     previous = keyring.get_keyring()
     keyring.set_keyring(memory)
+    prepare_sandbox_for_tests(tmp_path_factory, monkeypatch)
     yield
     keyring.set_keyring(previous)

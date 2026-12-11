@@ -52,14 +52,23 @@ def test_a_folder_without_python_is_refused(
         backend.interpreter(Runtime.python, fake)
 
 
-def test_other_runtimes_are_used_where_they_are(
+def test_powershell_is_used_where_it_is(
     backend: "windows.AppContainerSandbox", tmp_path: Path
 ) -> None:
-    exe = tmp_path / "bash.exe"
-    assert backend.interpreter(Runtime.bash, exe) == exe
+    exe = tmp_path / "pwsh.exe"
+    assert backend.interpreter(Runtime.powershell, exe) == exe
 
 
-def _spawn(backend: "windows.AppContainerSandbox", root: Path, code: str) -> windows.ContainedProcess:
+def test_bash_is_refused(backend: "windows.AppContainerSandbox", tmp_path: Path) -> None:
+    from audidash_core.sandbox import SandboxError
+
+    with pytest.raises(SandboxError):
+        backend.interpreter(Runtime.bash, tmp_path / "bash.exe")
+
+
+def _spawn(
+    backend: "windows.AppContainerSandbox", root: Path, code: str
+) -> windows.ContainedProcess:
     home = root / "home"
     home.mkdir(parents=True, exist_ok=True)
     python = backend.interpreter(Runtime.python, Path(sys.executable))

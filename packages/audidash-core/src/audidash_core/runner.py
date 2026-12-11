@@ -18,9 +18,11 @@ import sys
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
+from audidash_core import sandbox
 from audidash_core.findings import PluginOutput
 from audidash_core.manifest import (
     Execution,
@@ -29,7 +31,7 @@ from audidash_core.manifest import (
     Runtime,
     verify_integrity,
 )
-from audidash_core.proc import ProcessGroup
+from audidash_core.proc import ChildProcess, ProcessGroup
 from audidash_core.remote.run import RemoteTransportFactory, execute_remote, run_remote
 from audidash_core.runner_common import (
     _STDERR_TAIL_BYTES,
@@ -183,7 +185,7 @@ def _stage_copy(plugin_dir: Path, manifest: PluginManifest, dest: Path) -> None:
 class _Capture:
     """Drains a child's pipes in background threads with bounded memory."""
 
-    def __init__(self, group: ProcessGroup, proc: subprocess.Popen[bytes], payload: bytes) -> None:
+    def __init__(self, group: ProcessGroup, proc: ChildProcess, payload: bytes) -> None:
         self._group = group
         self.stdout = bytearray()
         self.stderr_tail = bytearray()
@@ -242,6 +244,7 @@ def run_local(
     expected_manifest_sha256: str | None = None,
     cancel_event: threading.Event | None = None,
     python: Path | None = None,
+    allow_unsandboxed: bool = False,
 ) -> RunResult:
     """Run a local plugin in isolation; plugin failures are reported via status.
 
@@ -256,13 +259,18 @@ def run_local(
 
     Setting ``cancel_event`` (from any thread) kills the plugin's whole process tree within
     about ``_CANCEL_POLL_S`` and yields status ``error`` with reason ``cancelled``.
+
+    The plugin runs inside the OS sandbox (:mod:`audidash_core.sandbox`). Where there is none, or
+    it cannot run this plugin, the run is blocked (``sandbox_unavailable``) unless
+    ``allow_unsandboxed`` (official and verified plugins), and ``sandboxed`` says which happened.
     """
     run = _Run(plugin_dir, run_input)
     try:
         loaded = _load_pinned(run, plugin_dir, _Pin(expected_manifest, expected_manifest_sha256))
         if isinstance(loaded, RunResult):
             return loaded
-        return _run_local(run, plugin_dir, run_input, timeout_s, loaded, cancel_event, python)
+        local = _Local(cancel_event, python, allow_unsandboxed)
+        return _run_local(run, plugin_dir, run_input, timeout_s, loaded, local)
     except Exception as exc:  # safety net: never let a plugin failure escape
         # The ProcessGroup context in _run_local has already killed the tree.
         return run.result(RunStatus.error, f"internal_error:{type(exc).__name__}")
@@ -278,11 +286,13 @@ def run_plugin(
     cancel_event: threading.Event | None = None,
     python: Path | None = None,
     transport_factory: RemoteTransportFactory | None = None,
+    allow_unsandboxed: bool = False,
 ) -> RunResult:
     """Run a plugin according to its ``execution`` mode.
 
     The manifest is loaded and checked against the pin once, then handed to the local or the
     remote runner. Remote plugins need ``transport_factory``; without one they are blocked.
+    ``allow_unsandboxed`` applies to local plugins only (see :func:`run_local`).
     """
     run = _Run(plugin_dir, run_input)
     try:
@@ -293,14 +303,13 @@ def run_plugin(
             return execute_remote(
                 run, plugin_dir, run_input, timeout_s, loaded, cancel_event, transport_factory
             )
-        return _run_local(run, plugin_dir, run_input, timeout_s, loaded, cancel_event, python)
+        local = _Local(cancel_event, python, allow_unsandboxed)
+        return _run_local(run, plugin_dir, run_input, timeout_s, loaded, local)
     except Exception as exc:  # safety net: never let a plugin failure escape
         return run.result(RunStatus.error, f"internal_error:{type(exc).__name__}")
 
 
-def _wait(
-    proc: subprocess.Popen[bytes], timeout_s: int, cancel_event: threading.Event | None
-) -> str | None:
+def _wait(proc: ChildProcess, timeout_s: int, cancel_event: threading.Event | None) -> str | None:
     """Wait for ``proc``; "timeout" or "cancelled" when it was cut short, else None."""
     if cancel_event is None:
         try:
@@ -322,14 +331,22 @@ def _wait(
         return None
 
 
+@dataclass(frozen=True)
+class _Local:
+    """Caller options of a local run."""
+
+    cancel_event: threading.Event | None = None
+    python: Path | None = None
+    allow_unsandboxed: bool = False
+
+
 def _run_local(
     run: _Run,
     plugin_dir: Path,
     run_input: RunInput,
     timeout_s: int,
     manifest: PluginManifest,
-    cancel_event: threading.Event | None = None,
-    python: Path | None = None,
+    local: _Local,
 ) -> RunResult:
     if manifest.execution is not Execution.local:
         return run.result(RunStatus.blocked, "remote_not_supported")
@@ -338,32 +355,29 @@ def _run_local(
     except (TypeError, ValueError):
         return run.result(RunStatus.error, "invalid_input")
     if manifest.runtime is Runtime.python and _is_frozen():
-        if python is None:
+        if local.python is None:
             return run.result(RunStatus.error, "python_not_found")
-        if _same_path(python, Path(sys.executable)):  # the frozen app is not a Python
+        if _same_path(local.python, Path(sys.executable)):  # the frozen app is not a Python
             return run.result(RunStatus.error, "python_not_allowed")
     scrub = _Scrubber(run_input.credentials)
+    cancel_event = local.cancel_event
 
     with (
         tempfile.TemporaryDirectory(prefix="audidash-run-", ignore_cleanup_errors=True) as tmp,
         ProcessGroup() as group,
     ):
-        prepared = _prepare(run, plugin_dir, manifest, Path(tmp), python)
+        prepared = _prepare(run, plugin_dir, manifest, Path(tmp), local.python)
         if isinstance(prepared, RunResult):
             return prepared
-        argv, env, home = prepared
+        contained = _contain(run, manifest.runtime, prepared[0], run_input.target, local)
+        if isinstance(contained, RunResult):
+            return contained
+        backend, argv = contained
         if cancel_event is not None and cancel_event.is_set():
             return run.result(RunStatus.error, CANCELLED_REASON)
         try:
-            proc = group.spawn(
-                argv,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                cwd=home,
-                env=env,
-            )
-        except OSError as exc:
+            proc = _start(group, backend, argv, prepared[1], prepared[2])
+        except (OSError, sandbox.SandboxError) as exc:
             return run.result(RunStatus.error, f"spawn_failed: {_short(str(exc))}")
         outcome = _supervise(run, group, proc, payload, timeout_s, cancel_event, scrub)
 
@@ -371,6 +385,51 @@ def _run_local(
         return outcome
     output, stderr_tail = outcome
     return _ok_result(run, output, scrub, run_input.target, stderr_tail)
+
+
+def _contain(
+    run: _Run, runtime: Runtime, argv: list[str], target: str, local: _Local
+) -> tuple[sandbox.Sandbox | None, list[str]] | RunResult:
+    """The sandbox for this run (None: none) and its command line, or the policy's refusal."""
+    backend = sandbox.current()
+    contained = argv
+    if backend is not None:
+        try:
+            contained = [str(backend.interpreter(runtime, Path(argv[0]))), *argv[1:]]
+        except sandbox.SandboxError:
+            backend = None
+    run.sandboxed = backend is not None
+    if backend is None:
+        if not local.allow_unsandboxed:
+            return run.result(RunStatus.blocked, "sandbox_unavailable")
+        return None, argv
+    if sandbox.is_loopback_target(target) and not backend.loopback_allowed():
+        return run.result(RunStatus.blocked, "sandbox_loopback_blocked")
+    return backend, contained
+
+
+def _start(
+    group: ProcessGroup,
+    backend: sandbox.Sandbox | None,
+    argv: list[str],
+    env: dict[str, str],
+    home: Path,
+) -> ChildProcess:
+    """Spawn the plugin, contained when there is a sandbox; stdio are pipes."""
+    if backend is None:
+        return group.spawn(
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=home,
+            env=env,
+        )
+    root = home.parent
+    readable = [path for path in (root / "plugin", root / "sdk") if path.is_dir()]
+    return group.spawn_contained(
+        backend, argv, allowed_read=readable, allowed_write=[home], cwd=home, env=env
+    )
 
 
 def _prepare(
@@ -409,7 +468,7 @@ def _prepare(
 def _supervise(
     run: _Run,
     group: ProcessGroup,
-    proc: subprocess.Popen[bytes],
+    proc: ChildProcess,
     payload: bytes,
     timeout_s: int,
     cancel_event: threading.Event | None,

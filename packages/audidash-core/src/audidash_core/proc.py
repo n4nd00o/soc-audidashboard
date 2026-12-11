@@ -14,9 +14,13 @@ import signal
 import subprocess  # nosec B404
 import sys
 import threading
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import TracebackType
-from typing import Any
+from typing import IO, TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from audidash_core.sandbox import Sandbox
 
 if sys.platform == "win32":
     import ctypes
@@ -109,6 +113,26 @@ if sys.platform == "win32":
             _kernel32.CloseHandle(handle)
 
 
+class ChildProcess(Protocol):
+    """What the runner needs from a started plugin: ``subprocess.Popen`` or a contained one."""
+
+    stdin: IO[bytes] | None
+    stdout: IO[bytes] | None
+    stderr: IO[bytes] | None
+
+    @property
+    def pid(self) -> int: ...
+
+    @property
+    def returncode(self) -> int | Any: ...
+
+    def poll(self) -> int | None: ...
+
+    def wait(self, timeout: float | None = None) -> int: ...
+
+    def kill(self) -> None: ...
+
+
 def isolation_kwargs() -> dict[str, Any]:
     """Popen kwargs that put the child in its own process group / session."""
     if sys.platform == "win32":
@@ -122,7 +146,7 @@ def _taskkill() -> str:
     return str(candidate) if candidate.is_file() else "taskkill"
 
 
-def kill_tree(p: subprocess.Popen[bytes]) -> None:
+def kill_tree(p: ChildProcess) -> None:
     """Forcefully kill ``p`` and its descendants (best effort); never raises.
 
     Prefer :class:`ProcessGroup`, which also reaches orphaned descendants on Windows.
@@ -149,7 +173,7 @@ class ProcessGroup:
     """Owns one spawned process and every descendant; ``close`` kills them all."""
 
     def __init__(self) -> None:
-        self.proc: subprocess.Popen[bytes] | None = None
+        self.proc: ChildProcess | None = None
         self._job: int | None = None
         self._lock = threading.Lock()
 
@@ -179,6 +203,35 @@ class ProcessGroup:
             with self._lock:
                 _kernel32.CloseHandle(self._job)
                 self._job = None
+        return proc
+
+    def spawn_contained(
+        self,
+        backend: "Sandbox",
+        argv: Sequence[str],
+        *,
+        allowed_read: Sequence[Path],
+        allowed_write: Sequence[Path],
+        cwd: Path,
+        env: Mapping[str, str],
+    ) -> ChildProcess:
+        """Start ``argv`` inside ``backend`` and this group; the child has stdio pipes."""
+        if self.proc is not None:
+            raise RuntimeError("ProcessGroup already spawned a process")
+        if sys.platform == "win32":
+            self._job = _create_kill_on_close_job()
+        proc = backend.spawn(
+            argv,
+            allowed_read=allowed_read,
+            allowed_write=allowed_write,
+            cwd=cwd,
+            env=env,
+            job=self._job,
+        )
+        self.proc = proc
+        # A backend that hands back a plain Popen (the test stand-in) did not use the job.
+        if sys.platform == "win32" and self._job is not None and isinstance(proc, subprocess.Popen):
+            _assign(self._job, proc.pid)
         return proc
 
     def kill(self) -> None:

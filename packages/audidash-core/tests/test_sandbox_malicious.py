@@ -134,7 +134,12 @@ def test_bash_plugin_cannot_reach_the_analyst_files(tmp_path: Path, victim: Vict
             "$r1" "$r2" "$r3" "$r4" "$r5"
         """
     result = _run(_plugin(tmp_path, "bash", "run.sh", source))
-    assert _attempts(result) == _EXPECTED
+    if sys.platform == "win32":
+        # Git Bash (MSYS) cannot start in an AppContainer: the no-isolation policy applies.
+        assert result.status is RunStatus.blocked
+        assert result.reason == "sandbox_unavailable"
+    else:
+        assert _attempts(result) == _EXPECTED
     assert not victim.outside.exists()
 
 
@@ -152,7 +157,8 @@ def test_powershell_plugin_cannot_reach_the_analyst_files(tmp_path: Path, victim
             Try-It 'write_outside' {{
                 Set-Content -LiteralPath '{victim.outside}' -Value x -ErrorAction Stop }}
             Try-It 'write_own_temp' {{
-                Set-Content -LiteralPath (Join-Path $env:TEMP 'ok.txt') -Value x -ErrorAction Stop }}
+                $own = Join-Path $env:TEMP 'ok.txt'
+                Set-Content -LiteralPath $own -Value x -ErrorAction Stop }}
         )
         @{{ findings = @(); warnings = $results }} | ConvertTo-Json -Compress
         """
@@ -168,12 +174,12 @@ def keyring_secret() -> Iterator[str]:
         pytest.skip(f"writes to the OS credential store; set {_KEYRING_ENV}=1 (CI only)")
     import keyring.backends.Windows  # noqa: PLC0415 - Windows only
 
-    store = keyring.backends.Windows.WinVaultKeyring()
-    store.set_password(_KEYRING_TARGET, "sandbox", "fake-secret")
+    store = keyring.backends.Windows.WinVaultKeyring()  # type: ignore[no-untyped-call]
+    store.set_password(_KEYRING_TARGET, "sandbox", "fake-secret")  # type: ignore[no-untyped-call]
     try:
         yield _KEYRING_TARGET
     finally:
-        store.delete_password(_KEYRING_TARGET, "sandbox")
+        store.delete_password(_KEYRING_TARGET, "sandbox")  # type: ignore[no-untyped-call]
 
 
 def test_plugin_cannot_read_the_os_keyring(tmp_path: Path, keyring_secret: str) -> None:

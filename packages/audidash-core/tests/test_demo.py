@@ -9,6 +9,7 @@ from audidash_core.cli import main
 from audidash_core.findings import Category, Finding, Severity
 from audidash_core.manifest import load_manifest
 from audidash_core.runner import RunInput, RunResult, RunStatus
+from audidash_core.testing import allow_loopback_targets
 from audidash_server.models import Asset, FindingRecord, Run
 from sqlalchemy import select
 from test_cli import REPO_PLUGINS, make_plugin
@@ -20,6 +21,12 @@ print(json.dumps({"findings": [{"id": "DEMO-1", "title": "Demo", "severity": "hi
     "category": "misconfiguration", "target": payload["target"],
     "evidence": json.dumps(params, sort_keys=True)}], "warnings": []}))
 """
+
+
+@pytest.fixture(autouse=True)
+def _lab_is_on_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lab targets are 127.0.0.1: reachable even where the sandbox blocks loopback."""
+    allow_loopback_targets(monkeypatch)
 
 
 @pytest.fixture

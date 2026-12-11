@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 import yaml
+from audidash_core import sandbox
 from audidash_core.findings import Category, Finding, Severity
 from audidash_core.manifest import Runtime, TargetType, compute_hashes, load_manifest
 from audidash_core.runner import (
@@ -68,6 +69,16 @@ def make_plugin(
     data.update(overrides)
     (plugin_dir / "plugin.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
     return plugin_dir
+
+
+@pytest.fixture
+def no_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run unsandboxed, for tests whose plugin must leave a trace outside its run folder.
+
+    The sandbox would deny that write, so "the plugin did not run" could not be told apart
+    from "the plugin ran but could not write". Callers pass ``allow_unsandboxed=True``.
+    """
+    monkeypatch.setattr(sandbox, "current", lambda: None)
 
 
 def _input(**kw: Any) -> RunInput:
@@ -184,21 +195,21 @@ def test_credentials_via_stdin_only(tmp_path: Path) -> None:
 
 
 def test_timeout_kills_tree(tmp_path: Path) -> None:
-    pid_file = tmp_path / "child.pid"
     body = """\
     import subprocess, time
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    with open(payload["parameters"]["pid_file"], "w") as fh:
-        fh.write(str(child.pid))
+    sys.stderr.write(f"child-pid={child.pid}\\n")
+    sys.stderr.flush()
     time.sleep(60)
     """
     plugin = make_plugin(tmp_path, body)
     started = time.monotonic()
-    result = run_local(plugin, _input(parameters={"pid_file": str(pid_file)}), timeout_s=2)
+    result = run_local(plugin, _input(), timeout_s=5)
     assert time.monotonic() - started < 30
     assert result.status is RunStatus.timeout
     assert result.findings == []
-    pid = int(pid_file.read_text())
+    assert "child-pid=" in result.stderr_tail, result
+    pid = int(result.stderr_tail.split("child-pid=", 1)[1].split()[0])
     deadline = time.monotonic() + 5
     while _pid_alive(pid) and time.monotonic() < deadline:
         time.sleep(0.2)
@@ -460,24 +471,26 @@ def _swap_code(plugin: Path, marker: Path) -> None:
     _rewrite_files(plugin, compute_hashes(plugin, ["run.py"]))
 
 
-def test_pinned_manifest_sha256_mismatch_blocks(tmp_path: Path) -> None:
+def test_pinned_manifest_sha256_mismatch_blocks(tmp_path: Path, no_sandbox: None) -> None:
     plugin = make_plugin(tmp_path, "emit()\n")
     reviewed_sha = _yaml_sha256(plugin)
     marker = tmp_path / "ran.marker"
     _swap_code(plugin, marker)
-    result = run_local(plugin, _input(), expected_manifest_sha256=reviewed_sha)
+    result = run_local(
+        plugin, _input(), expected_manifest_sha256=reviewed_sha, allow_unsandboxed=True
+    )
     assert result.status is RunStatus.blocked
     assert result.reason is not None and result.reason.startswith("integrity")
     assert result.manifest_sha256 is None
     assert not marker.exists()
 
 
-def test_pinned_manifest_object_mismatch_blocks(tmp_path: Path) -> None:
+def test_pinned_manifest_object_mismatch_blocks(tmp_path: Path, no_sandbox: None) -> None:
     plugin = make_plugin(tmp_path, "emit()\n")
     reviewed = load_manifest(plugin)
     marker = tmp_path / "ran.marker"
     _swap_code(plugin, marker)
-    result = run_local(plugin, _input(), expected_manifest=reviewed)
+    result = run_local(plugin, _input(), expected_manifest=reviewed, allow_unsandboxed=True)
     assert result.status is RunStatus.blocked
     assert result.reason is not None and result.reason.startswith("integrity")
     assert not marker.exists()
@@ -680,7 +693,7 @@ def test_nul_is_stripped_from_findings_warnings_and_stderr(tmp_path: Path) -> No
 # ---------------------------------------------------------------- cancellation
 
 
-def test_cancel_kills_sleeping_plugin(tmp_path: Path) -> None:
+def test_cancel_kills_sleeping_plugin(tmp_path: Path, no_sandbox: None) -> None:
     import threading
 
     pid_file = tmp_path / "child.pid"
@@ -706,7 +719,11 @@ def test_cancel_kills_sleeping_plugin(tmp_path: Path) -> None:
     thread = threading.Thread(target=trigger, daemon=True)
     thread.start()
     result = run_local(
-        plugin, _input(parameters={"pid_file": str(pid_file)}), timeout_s=60, cancel_event=cancel
+        plugin,
+        _input(parameters={"pid_file": str(pid_file)}),
+        timeout_s=60,
+        cancel_event=cancel,
+        allow_unsandboxed=True,
     )
     returned_at = time.monotonic()
     thread.join(5)
@@ -722,7 +739,7 @@ def test_cancel_kills_sleeping_plugin(tmp_path: Path) -> None:
     assert not _pid_alive(pid)
 
 
-def test_cancel_set_before_start_does_not_run(tmp_path: Path) -> None:
+def test_cancel_set_before_start_does_not_run(tmp_path: Path, no_sandbox: None) -> None:
     import threading
 
     marker = tmp_path / "ran.txt"
@@ -733,7 +750,12 @@ def test_cancel_set_before_start_does_not_run(tmp_path: Path) -> None:
     plugin = make_plugin(tmp_path, body)
     cancel = threading.Event()
     cancel.set()
-    result = run_local(plugin, _input(parameters={"marker": str(marker)}), cancel_event=cancel)
+    result = run_local(
+        plugin,
+        _input(parameters={"marker": str(marker)}),
+        cancel_event=cancel,
+        allow_unsandboxed=True,
+    )
     assert result.status is RunStatus.error
     assert result.reason == "cancelled"
     assert not marker.exists()

@@ -51,7 +51,20 @@ REASON_LABELS: dict[str, str] = {
     "cloud_credentials_missing": (
         "credenciais de nuvem ausentes ou inválidas no chaveiro — cadastre-as de novo"
     ),
+    "sandbox_unavailable": (
+        "isolamento indisponível neste sistema — plugins community só rodam isolados"
+    ),
+    "sandbox_loopback_blocked": (
+        "o isolamento bloqueia alvos nesta máquina (127.0.0.1); libere uma vez, como "
+        "administrador, com: audidash sandbox allow-loopback"
+    ),
 }
+
+# Shown before an official or verified plugin runs where it cannot be isolated.
+UNSANDBOXED_WARNING = (
+    "Isolamento indisponível: o plugin vai rodar com o seu usuário e poderá ler os seus "
+    "arquivos e o chaveiro."
+)
 
 
 def reason_label(reason: str) -> str:

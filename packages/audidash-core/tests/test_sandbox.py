@@ -76,7 +76,7 @@ def test_other_targets_are_not_loopback(target: str) -> None:
 
 
 def test_windows_has_an_appcontainer_sandbox() -> None:
-    backend = sandbox.current()
+    backend = sandbox._detect()  # the real detection, not the test stand-in
     if sys.platform == "win32":
         assert backend is not None
         assert backend.name == "AppContainer"
