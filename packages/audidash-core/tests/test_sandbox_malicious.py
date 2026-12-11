@@ -183,6 +183,12 @@ def keyring_secret() -> Iterator[str]:
 
 
 def test_plugin_cannot_read_the_os_keyring(tmp_path: Path, keyring_secret: str) -> None:
+    import ctypes  # noqa: PLC0415 - Windows only
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    cred = ctypes.c_void_p()
+    assert advapi.CredReadW(keyring_secret, 1, 0, ctypes.byref(cred)), "control: not readable here"
+    advapi.CredFree(cred)
     source = f"""\
         import ctypes, json, sys
         from ctypes import wintypes

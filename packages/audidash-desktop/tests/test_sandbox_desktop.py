@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from audidash_core import sandbox
-from audidash_core.messages import UNSANDBOXED_COMMUNITY, UNSANDBOXED_WARNING
+from audidash_core.messages import UNSANDBOXED_COMMUNITY, UNSANDBOXED_RAN, UNSANDBOXED_WARNING
 from audidash_core.runner import RunStatus
 from audidash_core.testing import PassthroughSandbox
 from audidash_desktop.catalog_model import CatalogModel
@@ -70,6 +70,7 @@ def test_run_page_warns_before_an_unisolated_official_run(
     result = run_to_end(qtbot, page, confirm(qtbot, page))
     assert result.status is RunStatus.ok, result
     assert result.sandboxed is False
+    assert page.sandbox_label.text() == UNSANDBOXED_RAN
 
 
 def test_run_page_says_community_plugins_cannot_run_unisolated(

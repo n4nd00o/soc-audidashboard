@@ -26,6 +26,9 @@ class _NoLoopback:
     def loopback_allowed(self) -> bool:
         return False
 
+    def exempt_loopback(self) -> bool:
+        return False
+
     def interpreter(self, runtime: Runtime, exe: Path) -> Path:
         return exe
 
@@ -38,6 +41,7 @@ class _NoLoopback:
         cwd: Path,
         env: Mapping[str, str],
         job: int | None,
+        loopback: bool,
     ) -> ChildProcess:
         raise AssertionError("a loopback target must be refused before spawning")
 
@@ -61,6 +65,12 @@ class _BrokenInterpreter(_NoLoopback):
         "http://127.0.0.1:8080/path",
         "https://localhost",
         "https://[::1]/",
+        "127.1",
+        "2130706433",
+        "0x7f.0.0.1",
+        "localhost.",
+        "//127.0.0.1",
+        "::ffff:127.0.0.1",
     ],
 )
 def test_loopback_targets_are_recognised(target: str) -> None:
@@ -69,7 +79,15 @@ def test_loopback_targets_are_recognised(target: str) -> None:
 
 @pytest.mark.parametrize(
     "target",
-    ["host-01", "10.0.0.5", "192.168.1.10:22", "https://example.com", "localhost.example.com", ""],
+    [
+        "host-01",
+        "10.0.0.5",
+        "192.168.1.10:22",
+        "https://example.com",
+        "localhost.example.com",
+        "",
+        "http://[bad",
+    ],
 )
 def test_other_targets_are_not_loopback(target: str) -> None:
     assert not sandbox.is_loopback_target(target)
@@ -108,6 +126,7 @@ def test_community_runs_are_blocked_without_isolation(
     result = run_local(plugin, _input())
     assert result.status is RunStatus.blocked
     assert result.reason == "sandbox_unavailable"
+    assert result.sandboxed is None  # it did not run at all
 
 
 def test_trusted_runs_proceed_without_isolation_and_say_so(
@@ -157,3 +176,11 @@ def test_windows_runs_are_sandboxed(tmp_path: Path) -> None:
 def test_sandbox_reasons_have_portuguese_labels(reason: str) -> None:
     assert reason in REASON_LABELS
     assert REASON_LABELS[reason] != reason
+
+
+def test_the_test_doubles_satisfy_the_protocol() -> None:
+    from audidash_core.testing import PassthroughSandbox
+
+    _fake: sandbox.Sandbox = _NoLoopback()
+    _passthrough: sandbox.Sandbox = PassthroughSandbox()
+    assert _fake.name and _passthrough.name

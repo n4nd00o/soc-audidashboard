@@ -74,6 +74,7 @@ def _spawn(backend: windows.AppContainerSandbox, root: Path, code: str) -> windo
         cwd=home,
         env={"SYSTEMROOT": r"C:\Windows", "TEMP": str(home), "TMP": str(home)},
         job=None,
+        loopback=False,
     )
 
 
@@ -140,3 +141,66 @@ def test_loopback_exemption_is_read_from_the_listing(listing: str, expected: boo
 
 def test_the_profile_sid_is_an_appcontainer_sid(backend: windows.AppContainerSandbox) -> None:
     assert backend.sid.startswith("S-1-15-2-")
+
+
+def test_exit_is_reported_consistently(
+    backend: windows.AppContainerSandbox, tmp_path: Path
+) -> None:
+    child = _spawn(backend, tmp_path / "run", "raise SystemExit(7)")
+    assert child.stdin is not None
+    child.stdin.close()
+    assert child.wait() == 7
+    assert child.wait(timeout=0) == 7
+    assert child.poll() == 7
+    child.kill()  # after exit: a no-op, never a stale handle
+    assert child.returncode == 7
+
+
+def test_concurrent_kill_poll_and_wait_are_safe(
+    backend: windows.AppContainerSandbox, tmp_path: Path
+) -> None:
+    import threading
+
+    child = _spawn(backend, tmp_path / "run", "import time; time.sleep(60)")
+    errors: list[BaseException] = []
+
+    def hammer() -> None:
+        try:
+            for _ in range(200):
+                child.poll()
+                child.kill()
+        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
+            errors.append(exc)
+
+    threads = [threading.Thread(target=hammer) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    child.wait(timeout=30)
+    for thread in threads:
+        thread.join(30)
+    assert errors == []
+    assert child.returncode is not None
+
+
+def test_the_loopback_profile_is_separate(backend: windows.AppContainerSandbox) -> None:
+    assert backend.loopback_sid.startswith("S-1-15-2-")
+    assert backend.loopback_sid != backend.sid
+
+
+def test_a_failed_exemption_returns_false(
+    backend: windows.AppContainerSandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(_sid: str) -> bool:
+        raise OSError("CheckNetIsolation missing")
+
+    monkeypatch.setattr(windows, "allow_loopback", boom)
+    assert backend.exempt_loopback() is False
+
+
+def test_exemption_targets_only_the_loopback_profile(
+    backend: windows.AppContainerSandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exempted: list[str] = []
+    monkeypatch.setattr(windows, "allow_loopback", lambda sid: exempted.append(sid) or True)
+    assert backend.exempt_loopback() is True
+    assert exempted == [backend.loopback_sid]

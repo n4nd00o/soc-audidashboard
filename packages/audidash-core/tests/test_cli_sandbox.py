@@ -7,7 +7,7 @@ import pytest
 from audidash_core import sandbox
 from audidash_core.catalog import build_index, sign_index
 from audidash_core.cli import main
-from audidash_core.messages import UNSANDBOXED_WARNING
+from audidash_core.messages import UNSANDBOXED_RAN, UNSANDBOXED_WARNING
 from audidash_core.testing import PassthroughSandbox
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -59,7 +59,7 @@ def test_official_plugins_run_unisolated_with_a_warning(
     code = _run_demo(plugins, "--public-key", str(public))
     captured = capsys.readouterr()
     assert code == 0, captured
-    assert UNSANDBOXED_WARNING in captured.err
+    assert UNSANDBOXED_RAN in captured.err
     assert "DEMO-1" in captured.out
 
 
@@ -76,6 +76,7 @@ def test_community_plugins_are_blocked_without_isolation(
     report = captured.out[captured.out.index("Status:") :]
     assert report.startswith("Status: blocked (isolamento indisponível neste sistema")
     assert "DEMO-1" not in report  # the source review above shows it; the report has no findings
+    assert UNSANDBOXED_RAN not in captured.err  # it never ran
 
 
 def test_isolated_runs_show_no_warning(
@@ -88,6 +89,7 @@ def test_isolated_runs_show_no_warning(
     code = _run_demo(plugins)
     captured = capsys.readouterr()
     assert code == 0, captured
+    assert UNSANDBOXED_RAN not in captured.err
     assert UNSANDBOXED_WARNING not in captured.err
 
 
