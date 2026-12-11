@@ -28,7 +28,7 @@ from audidash_core.cli_format import (
 from audidash_core.findings import FindingStatus
 from audidash_core.interpreter import python_for_plugins
 from audidash_core.manifest import Execution, PluginManifest, TargetType, matches_hashes
-from audidash_core.messages import UNSANDBOXED_WARNING, reason_label
+from audidash_core.messages import UNSANDBOXED_RAN, reason_label
 from audidash_core.params import ParameterError, convert_params
 from audidash_core.runner import RunInput, RunResult, RunStatus, run_local
 from audidash_core.scoring import Criticality, ScoredFinding, asset_score, band
@@ -140,7 +140,7 @@ def _execute(
             allow_unsandboxed=sandbox.may_run_unsandboxed(entry.trust),
         )
     if result.sandboxed is False:
-        err(f"aviso: {UNSANDBOXED_WARNING}")
+        err(f"aviso: {UNSANDBOXED_RAN}")
     return result.model_copy(update={"trust": entry.trust.value})
 
 

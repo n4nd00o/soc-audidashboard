@@ -11,6 +11,8 @@ backend yet.
 
 import contextlib
 import ipaddress
+import re
+import socket
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -44,7 +46,10 @@ class Sandbox(Protocol):
     protects_keyring: bool
 
     def loopback_allowed(self) -> bool:
-        """True when a contained plugin may connect to this machine (127.0.0.1, ::1)."""
+        """True when a contained plugin may connect to this machine (127.0.0.1, ::1).
+
+        May start a process (Windows): never call it from a GUI thread.
+        """
         ...
 
     def exempt_loopback(self) -> bool:
@@ -67,10 +72,12 @@ class Sandbox(Protocol):
         cwd: Path,
         env: Mapping[str, str],
         job: int | None,
+        loopback: bool,
     ) -> ChildProcess:
         """Start ``argv`` contained, with stdin, stdout and stderr pipes.
 
-        ``job`` is a Windows Job object handle the process must start in (or None).
+        ``job`` is a Windows Job object handle the process must start in (or None). ``loopback``
+        asks for a container that may reach this machine (only for a loopback target).
         """
         ...
 
@@ -127,23 +134,49 @@ def may_run_unsandboxed(trust: Trust) -> bool:
     return trust is not Trust.community
 
 
+_IPV4_SHORTHAND = re.compile(r"[0-9a-fx.]+")
+
+
 def _host(target: str) -> str:
     text = target.strip()
-    if "://" in text:
-        return (urlsplit(text).hostname or "").lower()
-    if text.startswith("["):  # [::1]:443
-        return text[1:].split("]", 1)[0].lower()
-    if text.count(":") == 1:  # host:port
-        return text.split(":", 1)[0].lower()
-    return text.lower()
+    if "://" in text or text.startswith("//"):
+        try:
+            host = urlsplit(text if "://" in text else f"x:{text}").hostname or ""
+        except ValueError:  # a malformed URL such as http://[bad
+            return ""
+    elif text.startswith("["):  # [::1]:443
+        host = text[1:].split("]", 1)[0]
+    elif text.count(":") == 1:  # host:port
+        host = text.split(":", 1)[0]
+    else:
+        host = text
+    return host.lower().rstrip(".")
+
+
+def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        # Spellings the resolver accepts too: 127.1, 2130706433, 0x7f.0.0.1.
+        if not _IPV4_SHORTHAND.fullmatch(host):
+            return None
+        try:
+            return ipaddress.IPv4Address(socket.inet_aton(host))
+        except OSError:
+            return None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    return address
 
 
 def is_loopback_target(target: str) -> bool:
-    """True when ``target`` names this machine: localhost, 127.0.0.0/8 or ::1."""
+    """True when ``target`` names this machine: localhost, 127.0.0.0/8 or ::1.
+
+    A hint for a clear refusal, not a gate: the AppContainer itself blocks loopback, and a
+    hostname that resolves to 127.0.0.1 is not recognised here.
+    """
     host = _host(target)
     if host == "localhost" or host.endswith(".localhost"):
         return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+    address = _address(host) if host else None
+    return address is not None and address.is_loopback

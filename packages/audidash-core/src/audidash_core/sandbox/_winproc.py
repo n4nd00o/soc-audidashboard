@@ -19,6 +19,9 @@ import os
 
 # Reason: list2cmdline and TimeoutExpired only; nothing is spawned through subprocess here.
 import subprocess  # nosec B404
+import threading
+import time
+import weakref
 from collections.abc import Mapping, Sequence
 from ctypes import wintypes
 from pathlib import Path
@@ -44,8 +47,8 @@ _ATTR_SECURITY_CAPABILITIES = 0x00020009
 _ATTR_JOB_LIST = 0x0002000D
 _WAIT_OBJECT_0 = 0
 _WAIT_TIMEOUT = 0x102
-_INFINITE = 0xFFFFFFFF
-_STILL_ACTIVE = 259
+_WAIT_STEP_S = 0.05  # a waiter releases the lock this often, so kill() is never held up
+_MAX_WAIT_MS = 0xFFFFFFFE
 
 
 class _SecurityCapabilities(ctypes.Structure):
@@ -139,8 +142,25 @@ def _declare() -> None:
 _declare()
 
 
+class _Handle:
+    """A process handle that is closed exactly once, by whichever thread gets there first."""
+
+    def __init__(self, value: int) -> None:
+        self.value: int | None = value
+
+    def close(self) -> None:
+        if self.value is not None:
+            kernel32.CloseHandle(self.value)
+            self.value = None
+
+
 class ContainedProcess:
-    """A running AppContainer process: the subset of ``subprocess.Popen`` the runner uses."""
+    """A running AppContainer process: the subset of ``subprocess.Popen`` the runner uses.
+
+    Thread-safe: the runner polls and waits from one thread while a cancel or timeout kills
+    from another. The handle is used and closed only under the lock, so a closed (and possibly
+    reused) handle value is never passed to Windows.
+    """
 
     def __init__(
         self,
@@ -149,7 +169,9 @@ class ContainedProcess:
         stdio: tuple[IO[bytes], IO[bytes], IO[bytes]],
     ) -> None:
         self.args = list(args)
-        self._handle: int | None = int(info.hProcess)
+        self._handle = _Handle(int(info.hProcess))
+        self._finalizer = weakref.finalize(self, self._handle.close)
+        self._lock = threading.Lock()
         self._pid = int(info.dwProcessId)
         self._returncode: int | None = None
         self.stdin: IO[bytes] | None = stdio[0]
@@ -164,45 +186,52 @@ class ContainedProcess:
     def returncode(self) -> int | None:
         return self._returncode
 
-    def _reap(self) -> int:
+    def _reap_locked(self) -> int:
         code = wintypes.DWORD()
-        if self._handle is None or not kernel32.GetExitCodeProcess(
-            self._handle, ctypes.byref(code)
-        ):
+        handle = self._handle.value
+        if handle is None or not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
             raise OSError(ctypes.get_last_error(), "GetExitCodeProcess failed")
         self._returncode = int(code.value)
-        self._close_handle()
+        self._handle.close()
         return self._returncode
 
     def poll(self) -> int | None:
-        if self._returncode is not None or self._handle is None:
-            return self._returncode
-        if kernel32.WaitForSingleObject(self._handle, 0) == _WAIT_OBJECT_0:
-            return self._reap()
-        return None
+        with self._lock:
+            handle = self._handle.value
+            if self._returncode is not None or handle is None:
+                return self._returncode
+            outcome = kernel32.WaitForSingleObject(handle, 0)
+            if outcome == _WAIT_OBJECT_0:
+                return self._reap_locked()
+            if outcome != _WAIT_TIMEOUT:
+                raise OSError(ctypes.get_last_error(), "WaitForSingleObject failed")
+            return None
 
     def wait(self, timeout: float | None = None) -> int:
-        if self._returncode is not None or self._handle is None:
-            return self._returncode if self._returncode is not None else -1
-        millis = _INFINITE if timeout is None else max(0, int(timeout * 1000))
-        outcome = kernel32.WaitForSingleObject(self._handle, millis)
-        if outcome == _WAIT_TIMEOUT:
-            raise subprocess.TimeoutExpired(self.args, timeout or 0)
-        if outcome != _WAIT_OBJECT_0:
-            raise OSError(ctypes.get_last_error(), "WaitForSingleObject failed")
-        return self._reap()
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            code = self.poll()  # under the lock; never blocks while holding it
+            if code is not None:
+                return code
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                raise subprocess.TimeoutExpired(self.args, timeout or 0)
+            step = _WAIT_STEP_S if remaining is None else min(_WAIT_STEP_S, remaining)
+            self._wait_step(step)
+
+    def _wait_step(self, seconds: float) -> None:
+        """Wait up to ``seconds`` (one short step) for the exit, holding the lock meanwhile."""
+        with self._lock:
+            handle = self._handle.value
+            if handle is None:
+                return
+            kernel32.WaitForSingleObject(handle, min(_MAX_WAIT_MS, max(0, int(seconds * 1000))))
 
     def kill(self) -> None:
-        if self._returncode is None and self._handle is not None:
-            kernel32.TerminateProcess(self._handle, 1)
-
-    def _close_handle(self) -> None:
-        if self._handle is not None:
-            kernel32.CloseHandle(self._handle)
-            self._handle = None
-
-    def __del__(self) -> None:
-        self._close_handle()
+        with self._lock:
+            handle = self._handle.value
+            if self._returncode is None and handle is not None:
+                kernel32.TerminateProcess(handle, 1)
 
 
 def _environment_block(env: Mapping[str, str]) -> ctypes.Array[ctypes.c_wchar]:
@@ -244,13 +273,20 @@ class _Pipes:
         self.parent = []
 
     def files(self) -> tuple[IO[bytes], IO[bytes], IO[bytes]]:
-        stdin, stdout, stderr = self.parent
-        self.parent = []
-        return (
-            open(msvcrt.open_osfhandle(stdin, 0), "wb"),  # noqa: SIM115 - owned by the process
-            open(msvcrt.open_osfhandle(stdout, os.O_RDONLY), "rb"),  # noqa: SIM115
-            open(msvcrt.open_osfhandle(stderr, os.O_RDONLY), "rb"),  # noqa: SIM115
-        )
+        """Wrap the parent ends as files; on failure, close what was not wrapped and raise."""
+        opened: list[IO[bytes]] = []
+        try:
+            for mode, flags in (("wb", 0), ("rb", os.O_RDONLY), ("rb", os.O_RDONLY)):
+                handle = self.parent[0]
+                stream = open(msvcrt.open_osfhandle(handle, flags), mode)  # noqa: SIM115
+                self.parent.pop(0)
+                opened.append(stream)
+        except OSError:
+            for stream in opened:
+                stream.close()
+            self.close_all()
+            raise
+        return opened[0], opened[1], opened[2]
 
 
 class _Attributes:
@@ -335,4 +371,10 @@ def start(
         sid.free()
     pipes.close_child()
     kernel32.CloseHandle(info.hThread)
-    return ContainedProcess(argv, info, pipes.files())
+    try:
+        stdio = pipes.files()
+    except OSError:
+        kernel32.TerminateProcess(info.hProcess, 1)
+        kernel32.CloseHandle(info.hProcess)
+        raise
+    return ContainedProcess(argv, info, stdio)

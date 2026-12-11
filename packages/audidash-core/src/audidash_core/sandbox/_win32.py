@@ -207,3 +207,14 @@ def grant(path: Path, sid_text: str, access: int) -> None:
             if pointer.value:
                 kernel32.LocalFree(pointer)
         sid.free()
+
+
+def system_directory() -> Path:
+    """``C:\\Windows\\System32`` from the API, not from the (inheritable) environment."""
+    kernel32.GetSystemDirectoryW.argtypes = [wintypes.LPWSTR, wintypes.UINT]
+    kernel32.GetSystemDirectoryW.restype = wintypes.UINT
+    buffer = ctypes.create_unicode_buffer(260)
+    length = kernel32.GetSystemDirectoryW(buffer, len(buffer))
+    if not 0 < length < len(buffer):
+        raise SandboxError("cannot locate the system directory")
+    return Path(buffer.value)

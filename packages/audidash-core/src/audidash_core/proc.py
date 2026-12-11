@@ -214,6 +214,7 @@ class ProcessGroup:
         allowed_write: Sequence[Path],
         cwd: Path,
         env: Mapping[str, str],
+        loopback: bool = False,
     ) -> ChildProcess:
         """Start ``argv`` inside ``backend`` and this group; the child has stdio pipes."""
         if self.proc is not None:
@@ -227,6 +228,7 @@ class ProcessGroup:
             cwd=cwd,
             env=env,
             job=self._job,
+            loopback=loopback,
         )
         self.proc = proc
         # A backend that hands back a plain Popen (the test stand-in) did not use the job.

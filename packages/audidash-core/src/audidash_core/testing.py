@@ -133,6 +133,7 @@ class PassthroughSandbox:
         cwd: Path,
         env: Mapping[str, str],
         job: int | None,
+        loopback: bool = False,
     ) -> ChildProcess:
         # Reason: test double; argv list, shell=False, same as ProcessGroup.spawn.
         return subprocess.Popen(  # noqa: S603  # nosec B603

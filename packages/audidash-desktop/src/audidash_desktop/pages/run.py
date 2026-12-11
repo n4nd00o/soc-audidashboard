@@ -13,8 +13,9 @@ from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import default_config_dir
 from audidash_core.interpreter import python_for_plugins
 from audidash_core.manifest import Execution, Runtime, TargetType
+from audidash_core.messages import UNSANDBOXED_RAN
 from audidash_core.params import ParameterError
-from audidash_core.runner import RunInput
+from audidash_core.runner import RunInput, RunResult
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QShowEvent
 from PySide6.QtWidgets import (
@@ -381,6 +382,8 @@ class RunPage(QWidget):
         self.controller.on_failed(message)
 
     def _on_result(self, result: object) -> None:
+        if isinstance(result, RunResult) and result.sandboxed is False:
+            self.sandbox_label.setText(UNSANDBOXED_RAN)
         self.controller.on_result(result)
 
     @staticmethod

@@ -201,6 +201,11 @@ def test_exemption_targets_only_the_loopback_profile(
     backend: windows.AppContainerSandbox, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     exempted: list[str] = []
-    monkeypatch.setattr(windows, "allow_loopback", lambda sid: exempted.append(sid) or True)
+
+    def record(sid: str) -> bool:
+        exempted.append(sid)
+        return True
+
+    monkeypatch.setattr(windows, "allow_loopback", record)
     assert backend.exempt_loopback() is True
     assert exempted == [backend.loopback_sid]

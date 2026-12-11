@@ -9,6 +9,7 @@ finding is sanitized before it leaves this module.
 
 import contextlib
 import importlib.util
+import logging
 import os
 import shutil
 
@@ -71,6 +72,8 @@ __all__ = [
     "run_plugin",
     "run_remote",
 ]
+
+log = logging.getLogger(__name__)
 
 _CHUNK = 64 * 1024
 
@@ -369,14 +372,16 @@ def _run_local(
         prepared = _prepare(run, plugin_dir, manifest, Path(tmp), local.python)
         if isinstance(prepared, RunResult):
             return prepared
-        contained = _contain(run, manifest.runtime, prepared[0], run_input.target, local)
+        plain_argv, env, home = prepared
+        contained = _contain(run, manifest.runtime, plain_argv, run_input.target, local)
         if isinstance(contained, RunResult):
             return contained
         backend, argv = contained
         if cancel_event is not None and cancel_event.is_set():
             return run.result(RunStatus.error, CANCELLED_REASON)
+        loopback = sandbox.is_loopback_target(run_input.target)
         try:
-            proc = _start(group, backend, argv, prepared[1], prepared[2])
+            proc = _start(group, backend, argv, env, home, loopback=loopback)
         except (OSError, sandbox.SandboxError) as exc:
             return run.result(RunStatus.error, f"spawn_failed: {_short(str(exc))}")
         outcome = _supervise(run, group, proc, payload, timeout_s, cancel_event, scrub)
@@ -396,15 +401,17 @@ def _contain(
     if backend is not None:
         try:
             contained = [str(backend.interpreter(runtime, Path(argv[0]))), *argv[1:]]
-        except sandbox.SandboxError:
+        except sandbox.SandboxError as exc:
+            log.warning("sandbox cannot run %s: %s", runtime.value, exc)
             backend = None
-    run.sandboxed = backend is not None
     if backend is None:
         if not local.allow_unsandboxed:
             return run.result(RunStatus.blocked, "sandbox_unavailable")
+        run.sandboxed = False
         return None, argv
     if sandbox.is_loopback_target(target) and not backend.loopback_allowed():
         return run.result(RunStatus.blocked, "sandbox_loopback_blocked")
+    run.sandboxed = True
     return backend, contained
 
 
@@ -414,6 +421,8 @@ def _start(
     argv: list[str],
     env: dict[str, str],
     home: Path,
+    *,
+    loopback: bool,
 ) -> ChildProcess:
     """Spawn the plugin, contained when there is a sandbox; stdio are pipes."""
     if backend is None:
@@ -428,7 +437,13 @@ def _start(
     root = home.parent
     readable = [path for path in (root / "plugin", root / "sdk") if path.is_dir()]
     return group.spawn_contained(
-        backend, argv, allowed_read=readable, allowed_write=[home], cwd=home, env=env
+        backend,
+        argv,
+        allowed_read=readable,
+        allowed_write=[home],
+        cwd=home,
+        env=env,
+        loopback=loopback,
     )
 
 

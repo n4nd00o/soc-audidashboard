@@ -68,6 +68,12 @@ UNSANDBOXED_WARNING = (
     "arquivos e o chaveiro."
 )
 
+# Shown after an official or verified plugin ran without isolation.
+UNSANDBOXED_RAN = (
+    "Este plugin rodou sem isolamento, com o seu usuário: ele pôde ler os seus arquivos e o "
+    "chaveiro."
+)
+
 # Shown for a community plugin where plugins cannot be isolated (the run would be blocked).
 UNSANDBOXED_COMMUNITY = "Isolamento indisponível neste sistema: plugins community não rodam aqui."
 
@@ -79,7 +85,7 @@ def sandbox_summary(mechanism: str | None) -> str:
             "Indisponível: plugins community são bloqueados; official e verified rodam com o "
             "seu usuário, sem isolamento."
         )
-    return f"Ativo ({mechanism}): cada plugin lê só a própria cópia e a pasta temporária."
+    return f"Ativo ({mechanism}): os plugins não leem os seus arquivos nem o chaveiro."
 
 
 def sandbox_status_lines(status: SandboxStatus) -> list[str]:

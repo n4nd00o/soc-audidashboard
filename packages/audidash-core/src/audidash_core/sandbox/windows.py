@@ -1,9 +1,12 @@
 """AppContainer sandbox for Windows.
 
 Every plugin runs in the AppContainer profile ``AudiDashboard.PluginSandbox`` with two network
-capabilities (``internetClient`` and ``privateNetworkClientServer``). An AppContainer reads only
-what grants it access: system files, folders granted to "ALL APPLICATION PACKAGES" (such as
-Program Files) and the folders this module grants to the profile:
+capabilities (``internetClient`` and ``privateNetworkClientServer``). A run whose target is on
+this machine uses ``AudiDashboard.PluginSandbox.Loopback`` instead: the only profile that is ever
+exempted from the loopback block, so the exemption never reaches the other runs.
+
+An AppContainer reads only what grants it access: system files, folders granted to "ALL
+APPLICATION PACKAGES" (such as Program Files) and the folders this module grants to the profile:
 
 * the run's plugin and SDK copies (read) and its home folder (write), granted before the start;
   they live in the run's temporary folder, which is deleted with the grants when the run ends;
@@ -12,7 +15,7 @@ Program Files) and the folders this module grants to the profile:
   usually not readable by an AppContainer and its permissions may not be changeable.
 
 Windows keeps an AppContainer from connecting to this machine (127.0.0.1) unless the profile
-is exempted, which needs an administrator once: :func:`allow_loopback`.
+is exempted, which needs an administrator once: :func:`allow_loopback` (loopback profile only).
 """
 
 import sys
@@ -35,7 +38,13 @@ from platformdirs import user_cache_dir
 
 from audidash_core.manifest import Runtime
 from audidash_core.sandbox import SandboxError
-from audidash_core.sandbox._win32 import GENERIC_ALL, GENERIC_READ_EXECUTE, grant, profile_sid
+from audidash_core.sandbox._win32 import (
+    GENERIC_ALL,
+    GENERIC_READ_EXECUTE,
+    grant,
+    profile_sid,
+    system_directory,
+)
 from audidash_core.sandbox._winproc import ContainedProcess, start
 
 __all__ = [
@@ -49,6 +58,8 @@ __all__ = [
 ]
 
 PROFILE_NAME = "AudiDashboard.PluginSandbox"
+LOOPBACK_PROFILE_NAME = "AudiDashboard.PluginSandbox.Loopback"
+_RUNTIME_LAYOUT = "v2"  # bump when the runtime copy or its grants change
 _SKIPPED = frozenset(
     {
         "site-packages",
@@ -90,7 +101,8 @@ def _python_dll(base: Path) -> Path | None:
 
 def _runtime_key(base: Path, dll: Path) -> str:
     stat = dll.stat()
-    seed = f"{str(base.resolve()).lower()}|{dll.name}|{stat.st_size}|{stat.st_mtime_ns}"
+    seed = f"{_RUNTIME_LAYOUT}|{str(base.resolve()).lower()}|{dll.name}|{stat.st_size}"
+    seed += f"|{stat.st_mtime_ns}"
     return hashlib.sha256(seed.encode()).hexdigest()[:16]
 
 
@@ -114,8 +126,7 @@ def sid_in_exemptions(listing: str, sid: str) -> bool:
 
 
 def _check_net_isolation() -> str:
-    root = os.environ.get("SYSTEMROOT", r"C:\Windows")
-    tool = Path(root) / "System32" / "CheckNetIsolation.exe"
+    tool = system_directory() / "CheckNetIsolation.exe"
     if not tool.is_file():
         raise SandboxError("CheckNetIsolation.exe not found")
     return str(tool)
@@ -141,6 +152,7 @@ class AppContainerSandbox:
 
     def __init__(self, runtime_cache: Path | None = None) -> None:
         self.sid = profile_sid(PROFILE_NAME)
+        self.loopback_sid = profile_sid(LOOPBACK_PROFILE_NAME)
         self._runtime_cache = runtime_cache
         self._loopback = False
 
@@ -157,14 +169,17 @@ class AppContainerSandbox:
             )
         except (OSError, SandboxError, subprocess.SubprocessError):
             return False
-        self._loopback = sid_in_exemptions(done.stdout.decode(errors="replace"), self.sid)
+        listing = done.stdout.decode(errors="replace")
+        self._loopback = sid_in_exemptions(listing, self.loopback_sid)
         return self._loopback
 
     def exempt_loopback(self) -> bool:
-        if allow_loopback(self.sid):
-            self._loopback = True
-            return True
-        return False
+        try:
+            done = allow_loopback(self.loopback_sid)
+        except (OSError, SandboxError, subprocess.SubprocessError):
+            return False
+        self._loopback = done
+        return done
 
     def interpreter(self, runtime: Runtime, exe: Path) -> Path:
         if runtime is Runtime.bash:
@@ -189,7 +204,8 @@ class AppContainerSandbox:
         staging = cache / f".staging-{uuid.uuid4().hex}"
         try:
             staging.mkdir(parents=True)
-            grant(staging, self.sid, GENERIC_READ_EXECUTE)  # copies below inherit the grant
+            for sid in (self.sid, self.loopback_sid):  # copies below inherit the grants
+                grant(staging, sid, GENERIC_READ_EXECUTE)
             _copy_runtime(base, staging)
             try:
                 staging.rename(final)
@@ -211,12 +227,14 @@ class AppContainerSandbox:
         cwd: Path,
         env: Mapping[str, str],
         job: int | None,
+        loopback: bool,
     ) -> ContainedProcess:
+        sid = self.loopback_sid if loopback else self.sid
         for path in allowed_read:
-            grant(path, self.sid, GENERIC_READ_EXECUTE)
+            grant(path, sid, GENERIC_READ_EXECUTE)
         for path in allowed_write:
-            grant(path, self.sid, GENERIC_ALL)
+            grant(path, sid, GENERIC_ALL)
         # CreateProcessW needs LOCALAPPDATA to create an AppContainer process (error 203
         # without it); Windows points it at the container's own folder inside the process.
         local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return start(argv, self.sid, cwd, {**env, "LOCALAPPDATA": local}, job)
+        return start(argv, sid, cwd, {**env, "LOCALAPPDATA": local}, job)

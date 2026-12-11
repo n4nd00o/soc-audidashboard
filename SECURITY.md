@@ -263,9 +263,12 @@ sistema que limita o que ele pode **ler e escrever**; rede, CPU e memória ficam
   only its three pipes. / No Windows, um AppContainer com rede de internet e local; o Python
   roda de uma cópia do runtime, feita uma vez por interpretador.
 - **Windows: loopback.** Windows blocks connections from an AppContainer to this machine
-  (127.0.0.1, `::1`). A run whose target is on loopback (such as the lab) is blocked with a
-  clear reason until an administrator runs `audidash sandbox allow-loopback` once. / Alvos em
-  127.0.0.1 precisam de uma liberação única, como administrador.
+  (127.0.0.1, `::1`). A run whose target is on loopback (such as the lab) uses a second profile,
+  `AudiDashboard.PluginSandbox.Loopback`, and is blocked with a clear reason until an
+  administrator runs `audidash sandbox allow-loopback` once. Only that profile is exempted:
+  plugins aimed at other targets still cannot reach local services (Docker, databases, a local
+  audidash server). A plugin aimed at loopback can reach every local service. / Alvos em
+  127.0.0.1 usam um perfil próprio, o único liberado (uma vez, como administrador).
 - **No isolation available.** On Linux and macOS (until their sandbox lands) and for a runtime
   the sandbox cannot start (Git Bash on Windows), `community` plugins are **blocked**
   (`sandbox_unavailable`). `official` and `verified` plugins run as your user, with a clear
