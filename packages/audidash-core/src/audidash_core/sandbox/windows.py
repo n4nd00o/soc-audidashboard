@@ -17,7 +17,8 @@ is exempted, which needs an administrator once: :func:`allow_loopback`.
 
 import sys
 
-assert sys.platform == "win32"  # noqa: S101 - lets mypy skip this module elsewhere
+# Reason: a platform guard, not a check; it lets mypy skip this module on other systems.
+assert sys.platform == "win32"  # noqa: S101  # nosec B101
 
 import hashlib
 import os
@@ -158,6 +159,12 @@ class AppContainerSandbox:
             return False
         self._loopback = sid_in_exemptions(done.stdout.decode(errors="replace"), self.sid)
         return self._loopback
+
+    def exempt_loopback(self) -> bool:
+        if allow_loopback(self.sid):
+            self._loopback = True
+            return True
+        return False
 
     def interpreter(self, runtime: Runtime, exe: Path) -> Path:
         if runtime is Runtime.bash:

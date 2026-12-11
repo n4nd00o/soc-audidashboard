@@ -174,12 +174,12 @@ def keyring_secret() -> Iterator[str]:
         pytest.skip(f"writes to the OS credential store; set {_KEYRING_ENV}=1 (CI only)")
     import keyring.backends.Windows  # noqa: PLC0415 - Windows only
 
-    store = keyring.backends.Windows.WinVaultKeyring()  # type: ignore[no-untyped-call]
-    store.set_password(_KEYRING_TARGET, "sandbox", "fake-secret")  # type: ignore[no-untyped-call]
+    store = keyring.backends.Windows.WinVaultKeyring()  # type: ignore[no-untyped-call,unused-ignore]
+    store.set_password(_KEYRING_TARGET, "sandbox", "fake-secret")  # type: ignore[no-untyped-call,unused-ignore]
     try:
         yield _KEYRING_TARGET
     finally:
-        store.delete_password(_KEYRING_TARGET, "sandbox")  # type: ignore[no-untyped-call]
+        store.delete_password(_KEYRING_TARGET, "sandbox")  # type: ignore[no-untyped-call,unused-ignore]
 
 
 def test_plugin_cannot_read_the_os_keyring(tmp_path: Path, keyring_secret: str) -> None:

@@ -6,6 +6,23 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Plugin isolation on Windows: every local plugin runs in an AppContainer
+  (`AudiDashboard.PluginSandbox`, internet and local-network capabilities). It reads only its
+  verified copy, the SDK and a cached copy of the Python runtime, writes only to its run
+  folder, and cannot read the user's files or the OS keyring. A hostile test plugin (Python,
+  Bash, PowerShell) checks it.
+- No-isolation policy: where plugins cannot be isolated (Linux and macOS for now, Git Bash on
+  Windows), `community` plugins are blocked (`sandbox_unavailable`) and `official` and
+  `verified` plugins run with a warning in the CLI and the desktop app. `RunResult.sandboxed`
+  records how a local run ran.
+- `audidash sandbox status` and `audidash sandbox allow-loopback` (Windows, as an
+  administrator, once: lets contained plugins reach 127.0.0.1). Configurações shows the state.
+
+### Changed
+- A run whose target is on loopback is blocked (`sandbox_loopback_blocked`) on Windows until
+  the loopback exemption is granted.
+
 ## [0.5.0-alpha.1] - 2026-12-10
 
 Fifth alpha: cloud audits for AWS, Azure and GCP (Plan 5). A student project: the cloud plugins

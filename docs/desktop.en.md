@@ -150,8 +150,8 @@ On **Alvos**, for each asset:
 3. **Executar**: `official` and `verified` plugins receive the tokens they declare. A `community`
    plugin opens the **Credenciais de nuvem** dialog, with one box per token, all unticked, and
    **Cancelar** as the default; "Permitir e executar" is enabled only once a box is ticked. The
-   dialog explains that a token reaches whatever the identity reaches and that the plugin runs
-   without a sandbox.
+   dialog explains that a token reaches whatever the identity reaches and that the sandbox protects
+   your files, not the cloud: the plugin gets the token even when isolated.
 
 Use a read-only identity for auditing. Step by step per provider in the
 [README](../README.en.md#cloud-audits).

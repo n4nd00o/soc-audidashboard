@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlsplit
 
+from audidash_core.catalog import Trust
 from audidash_core.manifest import Runtime
 from audidash_core.proc import ChildProcess
 
@@ -27,6 +28,7 @@ __all__ = [
     "SandboxStatus",
     "current",
     "is_loopback_target",
+    "may_run_unsandboxed",
     "status",
 ]
 
@@ -43,6 +45,10 @@ class Sandbox(Protocol):
 
     def loopback_allowed(self) -> bool:
         """True when a contained plugin may connect to this machine (127.0.0.1, ::1)."""
+        ...
+
+    def exempt_loopback(self) -> bool:
+        """Let contained plugins reach this machine (may need an administrator); True if done."""
         ...
 
     def interpreter(self, runtime: Runtime, exe: Path) -> Path:
@@ -114,6 +120,11 @@ def status() -> SandboxStatus:
         protects_keyring=backend.protects_keyring,
         loopback_allowed=backend.loopback_allowed(),
     )
+
+
+def may_run_unsandboxed(trust: Trust) -> bool:
+    """The no-isolation policy: official and verified plugins may run unisolated, community not."""
+    return trust is not Trust.community
 
 
 def _host(target: str) -> str:

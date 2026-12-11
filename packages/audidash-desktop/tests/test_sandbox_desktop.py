@@ -11,7 +11,14 @@ from audidash_desktop.catalog_model import CatalogModel
 from audidash_desktop.pages.settings import SettingsPanel
 from PySide6.QtCore import QSettings, Qt
 from pytestqt.qtbot import QtBot
-from test_run_page import confirm, make_page, make_plugin, run_to_end, sign_all
+from test_run_page import (  # noqa: F401 - isolated is a fixture used by name
+    confirm,
+    isolated,
+    make_page,
+    make_plugin,
+    run_to_end,
+    sign_all,
+)
 
 
 class _AppContainer(PassthroughSandbox):

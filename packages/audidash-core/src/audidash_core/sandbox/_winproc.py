@@ -8,7 +8,8 @@ the process starts inside the caller's kill-on-close Job object when one is give
 
 import sys
 
-assert sys.platform == "win32"  # noqa: S101 - lets mypy skip this module elsewhere
+# Reason: a platform guard, not a check; it lets mypy skip this module on other systems.
+assert sys.platform == "win32"  # noqa: S101  # nosec B101
 
 import _winapi
 import contextlib

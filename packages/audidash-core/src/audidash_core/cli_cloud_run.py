@@ -9,6 +9,7 @@ consents to the source review, not to handing a cloud token to unreviewed code.
 import argparse
 import sys
 
+from audidash_core import sandbox
 from audidash_core.catalog import CatalogEntry, Trust
 from audidash_core.cli_common import UsageError
 from audidash_core.cli_remote_run import ask_yes, say
@@ -97,6 +98,7 @@ def run_cloud_plugin(
             manifest_sha256=entry.manifest_sha256,
             approved_credentials=approved,
             python=python_for_plugins(),
+            allow_unsandboxed=sandbox.may_run_unsandboxed(entry.trust),
         )
     except ClientError as exc:
         raise ServerCliError(str(exc)) from None

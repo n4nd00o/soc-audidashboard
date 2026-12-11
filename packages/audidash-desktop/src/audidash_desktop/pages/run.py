@@ -44,6 +44,7 @@ from audidash_desktop.pages.run_labels import (
     STATUS_LABELS,
     TargetError,
     run_summary,
+    sandbox_note,
     validate_target,
 )
 from audidash_desktop.pages.run_remote import (
@@ -94,6 +95,7 @@ class RunPage(QWidget):
     cancel_button: QPushButton
     progress: QProgressBar
     trust_label: QLabel
+    sandbox_label: QLabel
     python_label: QLabel
     error_label: QLabel
     status_label: QLabel
@@ -196,6 +198,7 @@ class RunPage(QWidget):
 
     def _paint_trust(self) -> None:
         entry = self.current_entry()
+        self.sandbox_label.setText(sandbox_note(entry))
         if entry is None:
             self.trust_label.setText("")
             self.trust_label.setStyleSheet("")

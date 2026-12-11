@@ -2,12 +2,14 @@
 
 from audidash_core.cli_format import clean_line
 from audidash_core.runner_common import CANCELLED_REASON
+from audidash_core.sandbox import SandboxStatus
 
 # Shown before a community plugin may receive a cloud token. A token reaches whatever the stored
 # identity reaches: the pinned account only decides which account is verified and audited.
 CLOUD_CONSENT_NOTE = (
     "Os tokens são temporários, mas dão acesso a tudo que a identidade configurada alcança, "
-    "não só à conta fixada. O plugin roda com o seu usuário, sem isolamento. "
+    "não só à conta fixada. O isolamento protege os seus arquivos, não a nuvem: o plugin "
+    "recebe os tokens mesmo isolado. "
     "Use uma identidade só de leitura."
 )
 
@@ -65,6 +67,37 @@ UNSANDBOXED_WARNING = (
     "Isolamento indisponível: o plugin vai rodar com o seu usuário e poderá ler os seus "
     "arquivos e o chaveiro."
 )
+
+# Shown for a community plugin where plugins cannot be isolated (the run would be blocked).
+UNSANDBOXED_COMMUNITY = "Isolamento indisponível neste sistema: plugins community não rodam aqui."
+
+
+def sandbox_summary(mechanism: str | None) -> str:
+    """One line for Configurações: whether plugins run isolated (``mechanism``), and what then."""
+    if mechanism is None:
+        return (
+            "Indisponível: plugins community são bloqueados; official e verified rodam com o "
+            "seu usuário, sem isolamento."
+        )
+    return f"Ativo ({mechanism}): cada plugin lê só a própria cópia e a pasta temporária."
+
+
+def sandbox_status_lines(status: SandboxStatus) -> list[str]:
+    """``audidash sandbox status``: the isolation state, one fact per line."""
+    if not status.active:
+        return [
+            "isolamento: indisponível neste sistema",
+            "plugins community: bloqueados",
+            "plugins official e verified: rodam com o seu usuário, com aviso",
+        ]
+    keyring = "protegido" if status.protects_keyring else "não protegido"
+    loopback = "liberado" if status.loopback_allowed else "bloqueado"
+    return [
+        f"isolamento: ativo ({status.mechanism})",
+        f"chaveiro: {keyring}",
+        f"loopback (127.0.0.1): {loopback}",
+        "rede: liberada (o isolamento é de arquivos e chaveiro)",
+    ]
 
 
 def reason_label(reason: str) -> str:

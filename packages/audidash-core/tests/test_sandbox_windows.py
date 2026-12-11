@@ -7,15 +7,16 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="AppContainer is Windows only")
+if sys.platform != "win32":
+    pytest.skip("AppContainer is Windows only", allow_module_level=True)
+assert sys.platform == "win32"  # for mypy: the rest of the module is Windows only
 
-if sys.platform == "win32":
-    from audidash_core.manifest import Runtime
-    from audidash_core.sandbox import windows
+from audidash_core.manifest import Runtime  # noqa: E402
+from audidash_core.sandbox import SandboxError, windows  # noqa: E402
 
 
 @pytest.fixture
-def backend(tmp_path: Path) -> "windows.AppContainerSandbox":
+def backend(tmp_path: Path) -> windows.AppContainerSandbox:
     return windows.AppContainerSandbox(runtime_cache=tmp_path / "runtimes")
 
 
@@ -24,7 +25,7 @@ def _base_python() -> Path:
 
 
 def test_the_python_runtime_is_copied_once_and_reused(
-    backend: "windows.AppContainerSandbox", tmp_path: Path
+    backend: windows.AppContainerSandbox, tmp_path: Path
 ) -> None:
     first = backend.interpreter(Runtime.python, Path(sys.executable))
     second = backend.interpreter(Runtime.python, Path(sys.executable))
@@ -36,39 +37,33 @@ def test_the_python_runtime_is_copied_once_and_reused(
 
 
 def test_a_venv_launcher_resolves_to_its_base_runtime(
-    backend: "windows.AppContainerSandbox",
+    backend: windows.AppContainerSandbox,
 ) -> None:
     assert windows.base_runtime_dir(Path(sys.executable)) == _base_python().parent
 
 
 def test_a_folder_without_python_is_refused(
-    backend: "windows.AppContainerSandbox", tmp_path: Path
+    backend: windows.AppContainerSandbox, tmp_path: Path
 ) -> None:
     fake = tmp_path / "python.exe"
     fake.write_bytes(b"")
-    from audidash_core.sandbox import SandboxError
-
     with pytest.raises(SandboxError):
         backend.interpreter(Runtime.python, fake)
 
 
 def test_powershell_is_used_where_it_is(
-    backend: "windows.AppContainerSandbox", tmp_path: Path
+    backend: windows.AppContainerSandbox, tmp_path: Path
 ) -> None:
     exe = tmp_path / "pwsh.exe"
     assert backend.interpreter(Runtime.powershell, exe) == exe
 
 
-def test_bash_is_refused(backend: "windows.AppContainerSandbox", tmp_path: Path) -> None:
-    from audidash_core.sandbox import SandboxError
-
+def test_bash_is_refused(backend: windows.AppContainerSandbox, tmp_path: Path) -> None:
     with pytest.raises(SandboxError):
         backend.interpreter(Runtime.bash, tmp_path / "bash.exe")
 
 
-def _spawn(
-    backend: "windows.AppContainerSandbox", root: Path, code: str
-) -> windows.ContainedProcess:
+def _spawn(backend: windows.AppContainerSandbox, root: Path, code: str) -> windows.ContainedProcess:
     home = root / "home"
     home.mkdir(parents=True, exist_ok=True)
     python = backend.interpreter(Runtime.python, Path(sys.executable))
@@ -83,7 +78,7 @@ def _spawn(
 
 
 def test_a_contained_child_talks_over_pipes(
-    backend: "windows.AppContainerSandbox", tmp_path: Path
+    backend: windows.AppContainerSandbox, tmp_path: Path
 ) -> None:
     child = _spawn(
         backend,
@@ -102,7 +97,7 @@ def test_a_contained_child_talks_over_pipes(
 
 
 def test_wait_times_out_and_kill_stops_the_child(
-    backend: "windows.AppContainerSandbox", tmp_path: Path
+    backend: windows.AppContainerSandbox, tmp_path: Path
 ) -> None:
     child = _spawn(backend, tmp_path / "run", "import time; time.sleep(60)")
     started = time.monotonic()
@@ -115,7 +110,7 @@ def test_wait_times_out_and_kill_stops_the_child(
 
 
 def test_grants_are_given_only_to_the_listed_folders(
-    backend: "windows.AppContainerSandbox", tmp_path: Path
+    backend: windows.AppContainerSandbox, tmp_path: Path
 ) -> None:
     secret = tmp_path / "secret.txt"
     secret.write_text("x", encoding="utf-8")
@@ -143,5 +138,5 @@ def test_loopback_exemption_is_read_from_the_listing(listing: str, expected: boo
     assert windows.sid_in_exemptions(listing, "S-1-15-2-1-2-3") is expected
 
 
-def test_the_profile_sid_is_an_appcontainer_sid(backend: "windows.AppContainerSandbox") -> None:
+def test_the_profile_sid_is_an_appcontainer_sid(backend: windows.AppContainerSandbox) -> None:
     assert backend.sid.startswith("S-1-15-2-")

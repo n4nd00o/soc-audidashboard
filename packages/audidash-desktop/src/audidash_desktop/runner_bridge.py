@@ -10,6 +10,7 @@ import logging
 import threading
 from pathlib import Path
 
+from audidash_core import sandbox
 from audidash_core.catalog import CatalogEntry
 from audidash_core.client import cloud, remote
 from audidash_core.client.api import AssetInfo
@@ -92,6 +93,7 @@ class RunWorker(QThread):
             cancel_event=self._cancel,
             timeout_s=self._timeout_s,
             python=self._python(),
+            allow_unsandboxed=sandbox.may_run_unsandboxed(entry.trust),
         )
 
     def _run_local(self) -> RunResult:
@@ -105,6 +107,7 @@ class RunWorker(QThread):
             expected_manifest_sha256=entry.manifest_sha256,
             cancel_event=self._cancel,
             python=self._python(),
+            allow_unsandboxed=sandbox.may_run_unsandboxed(entry.trust),
         )
 
     def run(self) -> None:

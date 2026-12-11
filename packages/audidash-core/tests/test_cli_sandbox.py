@@ -73,8 +73,9 @@ def test_community_plugins_are_blocked_without_isolation(
     code = _run_demo(plugins)
     captured = capsys.readouterr()
     assert code == 1
-    assert "isolamento indisponível neste sistema" in captured.out
-    assert "DEMO-1" not in captured.out
+    report = captured.out[captured.out.index("Status:") :]
+    assert report.startswith("Status: blocked (isolamento indisponível neste sistema")
+    assert "DEMO-1" not in report  # the source review above shows it; the report has no findings
 
 
 def test_isolated_runs_show_no_warning(

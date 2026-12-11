@@ -4,7 +4,7 @@ import argparse
 import sys
 from typing import TextIO
 
-from audidash_core import cli_cloud_run, cli_remote_run, cli_server
+from audidash_core import cli_cloud_run, cli_remote_run, cli_server, sandbox
 from audidash_core.catalog import CatalogEntry, Trust
 from audidash_core.cli_common import (
     ETHICAL_NOTICE,
@@ -28,7 +28,7 @@ from audidash_core.cli_format import (
 from audidash_core.findings import FindingStatus
 from audidash_core.interpreter import python_for_plugins
 from audidash_core.manifest import Execution, PluginManifest, TargetType, matches_hashes
-from audidash_core.messages import reason_label
+from audidash_core.messages import UNSANDBOXED_WARNING, reason_label
 from audidash_core.params import ParameterError, convert_params
 from audidash_core.runner import RunInput, RunResult, RunStatus, run_local
 from audidash_core.scoring import Criticality, ScoredFinding, asset_score, band
@@ -137,7 +137,10 @@ def _execute(
             expected_manifest=entry.manifest,
             expected_manifest_sha256=entry.manifest_sha256,
             python=python_for_plugins(),
+            allow_unsandboxed=sandbox.may_run_unsandboxed(entry.trust),
         )
+    if result.sandboxed is False:
+        err(f"aviso: {UNSANDBOXED_WARNING}")
     return result.model_copy(update={"trust": entry.trust.value})
 
 

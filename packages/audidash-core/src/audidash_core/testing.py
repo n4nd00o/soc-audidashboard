@@ -118,6 +118,9 @@ class PassthroughSandbox:
     def loopback_allowed(self) -> bool:
         return True
 
+    def exempt_loopback(self) -> bool:
+        return True
+
     def interpreter(self, runtime: Runtime, exe: Path) -> Path:
         return exe
 

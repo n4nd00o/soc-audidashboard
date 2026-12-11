@@ -1,4 +1,4 @@
-"""Configurações (a section of the Conta page): plugins directory, Python interpreter, theme.
+"""Configurações (a section of the Conta page): plugins, Python, theme and isolation state.
 
 The interpreter path is validated in a worker (``<python> --version``, >= 3.12) and only stored
 once valid. Nothing here is a secret, but the QSettings keys are the only thing persisted.
@@ -6,6 +6,8 @@ once valid. Nothing here is a secret, but the QSettings keys are the only thing 
 
 from pathlib import Path
 
+from audidash_core import sandbox
+from audidash_core.messages import sandbox_summary
 from audidash_core.remote.hostkeys import HostKeyStore
 from PySide6.QtCore import QSettings, Signal
 from PySide6.QtWidgets import (
@@ -80,11 +82,16 @@ class SettingsPanel(QWidget):
         self.set_theme_display(theme)
         self.theme_combo.currentIndexChanged.connect(self._on_theme_index)
 
+        backend = sandbox.current()  # no loopback probe here: it starts a process
+        self.sandbox_label = plain_label(sandbox_summary(backend.name if backend else None))
+        self.sandbox_label.setWordWrap(True)
+
         form = QFormLayout()
         form.addRow(plain_label("Plugins"), plugins_row)
         form.addRow(plain_label("Python"), python_row)
         form.addRow(plain_label(""), self.python_status)
         form.addRow(plain_label("Tema"), self.theme_combo)
+        form.addRow(plain_label("Isolamento"), self.sandbox_label)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(form)

@@ -3,7 +3,7 @@
 import argparse
 from collections.abc import Callable, Mapping
 
-from audidash_core import cli_cloud, cli_creds, cli_remote, cli_server
+from audidash_core import cli_cloud, cli_creds, cli_remote, cli_sandbox, cli_server
 from audidash_core.cli_common import DEFAULT_PLUGINS_DIR
 from audidash_core.manifest import TargetType
 from audidash_core.scoring import Criticality
@@ -97,6 +97,7 @@ def build_parser(handlers: Mapping[str, Handler]) -> argparse.ArgumentParser:
     cli_remote.register(sub)
     cli_cloud.register(sub)
     cli_creds.register(sub)
+    cli_sandbox.register(sub)
     demo_cmd = sub.add_parser(
         "demo",
         parents=[common],

@@ -241,6 +241,44 @@ informa nome e endereço do ativo.
   **not against a real Windows Server**. / Fora do escopo: máquina comprometida, plugin malicioso
   com hash correto, WinRM ainda sem teste contra Windows Server real.
 
+## Plugin isolation / Isolamento de plugins
+
+A local plugin runs inside an operating-system sandbox that limits what it can **read and
+write**. It is not a network or resource sandbox. / Um plugin local roda num isolamento do
+sistema que limita o que ele pode **ler e escrever**; rede, CPU e memória ficam de fora.
+
+- **What a plugin can reach.** Its verified copy, the SDK copy and the interpreter (read); its
+  own temporary folder (write); the network. It cannot read your files (`~/.ssh`, the audidash
+  configuration folder with `device.key` and `token.json`, documents), list your home folder,
+  write elsewhere or read the OS keyring. A hostile test plugin (Python, Bash and PowerShell)
+  checks this in CI. / O plugin lê a própria cópia, o SDK e o interpretador, escreve só na sua
+  pasta temporária e usa a rede; não lê os seus arquivos nem o chaveiro.
+- **Windows: AppContainer.** Every run uses the profile `AudiDashboard.PluginSandbox` with the
+  `internetClient` and `privateNetworkClientServer` capabilities (internet and local network).
+  The run's folders are granted to the profile before the start and are deleted, with the
+  grants, when the run ends. Python is started from a copy of its runtime (standard library
+  only), made once per interpreter in the user's cache folder (`%LOCALAPPDATA%\audidash\Cache`)
+  and readable by the profile, because a Python outside Program Files is usually not readable
+  by an AppContainer. The process starts inside the run's kill-on-close Job Object and inherits
+  only its three pipes. / No Windows, um AppContainer com rede de internet e local; o Python
+  roda de uma cópia do runtime, feita uma vez por interpretador.
+- **Windows: loopback.** Windows blocks connections from an AppContainer to this machine
+  (127.0.0.1, `::1`). A run whose target is on loopback (such as the lab) is blocked with a
+  clear reason until an administrator runs `audidash sandbox allow-loopback` once. / Alvos em
+  127.0.0.1 precisam de uma liberação única, como administrador.
+- **No isolation available.** On Linux and macOS (until their sandbox lands) and for a runtime
+  the sandbox cannot start (Git Bash on Windows), `community` plugins are **blocked**
+  (`sandbox_unavailable`). `official` and `verified` plugins run as your user, with a clear
+  warning in the CLI and in the desktop app; `RunResult.sandboxed` records it. `audidash
+  sandbox status` and Configurações show the state. / Sem isolamento, plugins `community` são
+  bloqueados; `official` e `verified` rodam com aviso.
+- **Limits.** The network stays open, so a hostile plugin can still send what it can read in
+  its own run (its payload, including cloud tokens) anywhere. CPU and memory are not limited
+  beyond the timeout. The profile's own folder under `%LOCALAPPDATA%\Packages` is writable by
+  every run, so one run can leave data for a later one. A flaw in the operating system's
+  sandbox is out of scope. / Limites: rede aberta, sem limite de CPU e memória, a pasta do
+  perfil é compartilhada entre execuções, e falhas do próprio sistema ficam fora do escopo.
+
 ## Cloud audits / Auditoria de nuvem
 
 > Scope: cloud connections, the token broker and the 13 `cloud_api` plugins at `0.5.0-alpha.1`.
@@ -260,11 +298,13 @@ address. A **plugin** is trusted according to its tier, which comes from the sig
   them for short-lived tokens (AWS STS, Entra ID, Google OAuth) and checks that they belong to the
   pinned account; otherwise nothing runs. The run's timeout is cut so it ends before the tokens
   expire. / Segredos longos ficam no chaveiro; o plugin recebe só tokens temporários conferidos.
-- **What "never receives the key" means.** The long-lived key is never put in the plugin's payload.
-  But plugins run as **your user, without a sandbox**: a malicious plugin could read your files or
-  the keyring by other means. The controls are the catalog tier, your review of `community`
-  plugins and the per-token consent. / O plugin não recebe a chave pelo payload, mas roda como o
-  seu usuário, sem isolamento.
+- **What "never receives the key" means.** The long-lived key is never put in the plugin's payload,
+  and the [plugin sandbox](#plugin-isolation--isolamento-de-plugins) keeps it from reading the
+  keyring or your files. Where there is no sandbox, an `official` or `verified` plugin runs as
+  your user and could reach them by other means. The other controls are the catalog tier, your
+  review of `community` plugins and the per-token consent. / O plugin não recebe a chave pelo
+  payload, e o isolamento o impede de ler o chaveiro; sem isolamento, só plugins `official` e
+  `verified` rodam, como o seu usuário.
 - **A token reaches whatever the identity reaches**, not only the pinned account. The pin decides
   which account is verified and audited. Use an identity that can **only read**: it is the real
   boundary. / O token vale para tudo o que a identidade alcança; use uma identidade só de leitura.
@@ -293,10 +333,11 @@ address. A **plugin** is trusted according to its tier, which comes from the sig
 
 ## Known limitations / Limitações conhecidas
 
-- **Windows spawn race.** There is a short window between spawning a plugin process and
-  assigning it to its Job Object; a plugin that spawns children immediately could escape
-  the kill-on-close guarantee in that window. / Há uma janela curta entre criar o processo
-  do plugin e associá-lo ao Job Object no Windows.
+- **Windows spawn race (unisolated runs only).** A contained plugin starts inside its Job
+  Object. An unisolated one (`official` or `verified` where the sandbox cannot run it) is
+  assigned to it just after the start; a plugin that spawns children immediately could escape
+  the kill-on-close guarantee in that window. / Só sem isolamento há uma janela curta entre
+  criar o processo do plugin e associá-lo ao Job Object no Windows.
 - **POSIX `setsid()` escape.** On POSIX the whole process group is killed with `killpg`, but a
   child that calls `setsid()` leaves the group and survives. / Em POSIX, um filho que chama
   `setsid()` escapa do `killpg`.
