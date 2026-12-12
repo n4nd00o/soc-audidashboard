@@ -75,14 +75,23 @@ jobs:
         if: runner.os == 'Windows'
         run: uv run audidash sandbox allow-loopback
 
-      # Temporary while the macOS sandbox profile is tuned: print what Seatbelt denies.
+      # Temporary while the macOS sandbox profile is tuned: bisect which rule /usr/bin/true needs.
       - name: Seatbelt probe (macos)
         if: runner.os == 'macOS'
         continue-on-error: true
         run: |
-          uv run python -c "from audidash_core.sandbox._seatbelt import build_profile as b; print(b(interpreter_root='/usr', read=[], write=[]))" > /tmp/probe.sb
-          /usr/bin/sandbox-exec -f /tmp/probe.sb /usr/bin/true; echo "exit=$?"
-          /usr/bin/log show --last 2m --style compact --predicate 'sender == "Sandbox"' | tail -40
+          uv run python -c "from audidash_core.sandbox._seatbelt import build_profile as b; print(b(interpreter_root='/usr', read=[], write=[]))" > /tmp/ours.sb
+          try() { /usr/bin/sandbox-exec -p "$2" /usr/bin/true 2>/dev/null; echo "$1 exit=$?"; }
+          try allow-default '(version 1)(allow default)'
+          try broad '(version 1)(deny default)(allow process-exec*)(allow process-fork)(allow file-read*)(allow file-map-executable)(allow sysctl-read)(allow mach-lookup)'
+          try broad-no-mach '(version 1)(deny default)(allow process-exec*)(allow process-fork)(allow file-read*)(allow file-map-executable)(allow sysctl-read)'
+          try broad-no-map '(version 1)(deny default)(allow process-exec*)(allow process-fork)(allow file-read*)(allow sysctl-read)(allow mach-lookup)'
+          try ours "$(cat /tmp/ours.sb)"
+          try ours+read-all "$(cat /tmp/ours.sb)(allow file-read*)"
+          try ours+map-all "$(cat /tmp/ours.sb)(allow file-map-executable)"
+          try ours+mach-all "$(cat /tmp/ours.sb)(allow mach-lookup)"
+          try ours+exec-all "$(cat /tmp/ours.sb)(allow process-exec*)"
+          /usr/bin/log show --last 3m --style compact --predicate 'eventMessage CONTAINS "deny("' | grep -i true | tail -30
 
       - name: Tests with coverage
         env:
