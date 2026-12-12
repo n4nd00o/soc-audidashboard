@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import hmac
 import json
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -10,7 +11,7 @@ import httpx
 import pytest
 from audidash_server.auth.oidc import OidcClient, OidcConfig, OidcError, new_pkce
 from joserfc import jwt
-from joserfc.jwk import ECKey, KeySet, OctKey, RSAKey
+from joserfc.jwk import ECKey, KeySet, RSAKey
 
 ISSUER = "https://idp.example.com"
 CLIENT = "audidash"
@@ -56,8 +57,16 @@ class FakeProvider:
 
 
 def _claims(**over: Any) -> dict[str, Any]:
-    claims = {"iss": ISSUER, "aud": CLIENT, "sub": "user-123", "iat": NOW, "exp": NOW + 300,
-              "nonce": "n-1", "email": "ana@example.com", "groups": ["audidash-admins"]}  # fmt: skip
+    claims = {
+        "iss": ISSUER,
+        "aud": CLIENT,
+        "sub": "user-123",
+        "iat": NOW,
+        "exp": NOW + 300,
+        "nonce": "n-1",
+        "email": "ana@example.com",
+        "groups": ["audidash-admins"],
+    }
     claims.update(over)
     return claims
 
@@ -72,7 +81,7 @@ def client(provider: FakeProvider) -> OidcClient:
     config = OidcConfig(
         issuer=ISSUER,
         client_id=CLIENT,
-        client_secret="s3cret",
+        client_secret="s3cret",  # noqa: S106 - test value
         scopes="openid profile email",
         redirect_uri="https://audidash.example.com/login/sso/callback",
     )
@@ -153,10 +162,13 @@ def test_alg_none_and_hs256_with_the_public_key_are_refused(
     body = base64.urlsafe_b64encode(json.dumps(_claims()).encode()).rstrip(b"=").decode()
     with pytest.raises(OidcError):
         client.validate_id_token(f"{header}.{body}.", nonce="n-1")
+    # Algorithm confusion: an HS256 token keyed with the provider's public key, built by hand
+    # (the JOSE library itself refuses to do this).
     public_pem = provider.key.as_pem(private=False)
-    hmac_key = OctKey.import_key(public_pem)
-    forged = jwt.encode({"alg": "HS256", "kid": "k1"}, _claims(), hmac_key,
-                        algorithms=["HS256"])  # fmt: skip
+    hs_header = base64.urlsafe_b64encode(b'{"alg":"HS256","kid":"k1"}').rstrip(b"=").decode()
+    signing_input = f"{hs_header}.{body}".encode()
+    mac = hmac.new(public_pem, signing_input, hashlib.sha256).digest()
+    forged = f"{hs_header}.{body}." + base64.urlsafe_b64encode(mac).rstrip(b"=").decode()
     with pytest.raises(OidcError):
         client.validate_id_token(forged, nonce="n-1")
 
@@ -196,12 +208,12 @@ def test_discovery_endpoints_must_be_https(provider: FakeProvider, client: OidcC
 
 def test_the_issuer_must_be_https() -> None:
     with pytest.raises(OidcError):
-        OidcConfig(issuer="http://idp.example.com", client_id="a", client_secret="b",
+        OidcConfig(issuer="http://idp.example.com", client_id="a", client_secret="b",  # noqa: S106
                    scopes="openid", redirect_uri="https://x/cb").check()  # fmt: skip
 
 
 def test_errors_never_carry_the_client_secret(client: OidcClient, provider: FakeProvider) -> None:
-    provider.id_token = "not-a-jwt"
+    provider.id_token = "not-a-jwt"  # noqa: S105 - test value
     with pytest.raises(OidcError) as caught:
         client.exchange(code="c", code_verifier="v" * 43, nonce="n-1")
     assert "s3cret" not in str(caught.value)
