@@ -7,6 +7,11 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- SSO with OpenID Connect: "Entrar com a conta corporativa" (authorization code with PKCE, strict
+  ID token validation). Accounts are created at the first sign-in, linked by issuer and subject,
+  with the role from the provider's groups (no mapped group, no access); local accounts keep
+  working. SSO users sign the CLI (`audidash login --code`) and the desktop app in with a
+  one-time code from the new **Acesso pela CLI** page. Tested against a simulated provider only.
 - Alerts: when a run opens findings at or above a limit (critical by default, or high), the
   server sends one message per run by webhook (generic JSON, Slack, Teams Workflows, Discord)
   or e-mail (SMTP with TLS). Messages carry titles, severities, the asset, the plugin and a

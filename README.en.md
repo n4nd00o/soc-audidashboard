@@ -293,7 +293,9 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
   do not run (`audidash sandbox status`).
 - **Milestone 6**: alerts. When a run opens critical findings, the server tells the team by
   webhook (Slack, Teams, Discord or JSON) or e-mail, without evidence and without exposing tokens.
-- **Next:** SSO.
+- **Milestone 7**: SSO. The team signs in with the corporate account (OpenID Connect: Entra ID,
+  Okta, Keycloak), the role coming from groups; the CLI and the desktop app use a one-time login
+  code. Local accounts keep working.
 
 ## Contributing and security
 
