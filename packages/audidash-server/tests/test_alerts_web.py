@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from audidash_core.findings import Severity
-from audidash_server.alerts.secrets import decrypt_target
+from audidash_server.alerts.secrets import decrypt_target, mask_target
 from audidash_server.models import (
     AlertChannel,
     AlertChannelKind,
@@ -82,7 +82,7 @@ def test_a_channel_is_stored_encrypted_and_shown_masked(app_client: TestClient, 
     assert URL not in channel.target_enc
     assert decrypt_target(channel.target_enc, _key(app_client)) == URL
     page = app_client.get("/alerts", headers=HTML).text
-    assert "hooks.slack.com" in page
+    assert mask_target(URL) in page
     assert "SECRET-TOKEN" not in page
     (entry,) = [e for e in _all(app_client, AuditEntry) if e.action == "alert.channel.create"]
     assert "SECRET-TOKEN" not in str(entry.details) and entry.target == "ops"

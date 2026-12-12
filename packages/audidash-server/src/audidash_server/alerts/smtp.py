@@ -18,7 +18,11 @@ from typing import Literal
 from pydantic import SecretStr
 
 TIMEOUT_S = 15.0
-_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+MAX_ADDRESS = 254
+_LOCAL_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.!#$%&'*+/=?^_`{|}~-"
+)
+_LABEL = re.compile(r"[A-Za-z0-9-]{1,63}")
 
 
 class EmailError(RuntimeError):
@@ -36,7 +40,17 @@ class EmailConfig:
 
 
 def valid_address(address: str) -> bool:
-    return _ADDRESS.fullmatch(address) is not None
+    """A plain ``local@domain.tld`` address: linear checks, no backtracking regex."""
+    if not 0 < len(address) <= MAX_ADDRESS or address.count("@") != 1:
+        return False
+    local, domain = address.split("@")
+    labels = domain.split(".")
+    return (
+        0 < len(local) <= 64
+        and all(char in _LOCAL_CHARS for char in local)
+        and len(labels) >= 2
+        and all(_LABEL.fullmatch(label) for label in labels)
+    )
 
 
 def _message(
