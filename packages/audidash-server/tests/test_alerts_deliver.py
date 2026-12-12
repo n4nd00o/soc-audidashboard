@@ -1,4 +1,4 @@
-"""Delivery worker: claim due alerts atomically, send, retry with backoff, give up, report safely."""
+"""Delivery worker: claim due alerts atomically, send, retry with backoff, report safely."""
 
 import threading
 import uuid

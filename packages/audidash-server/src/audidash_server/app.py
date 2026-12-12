@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.types import ASGIApp
 
 from audidash_server import __version__
+from audidash_server.alerts.deliver import AlertWorker
 from audidash_server.api.assets import router as assets_router
 from audidash_server.api.auth_token import router as auth_token_router
 from audidash_server.api.enroll import router as enroll_router
@@ -50,9 +51,20 @@ class _OutermostHeadersFastAPI(FastAPI):
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """On shutdown, close the engine's pooled connections (no idle sessions left on the DB)."""
-    yield
-    app.state.engine.dispose()
+    """Run the alert delivery worker while serving; on shutdown stop it and close the pool."""
+    settings: Settings = app.state.settings
+    worker = None
+    if settings.alerts_poll_seconds > 0:
+        worker = AlertWorker(
+            app.state.sessionmaker, settings, interval_s=settings.alerts_poll_seconds
+        )
+        worker.start()
+    try:
+        yield
+    finally:
+        if worker is not None:
+            worker.stop()
+        app.state.engine.dispose()
 
 
 def create_app(settings: Settings) -> FastAPI:
