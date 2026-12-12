@@ -148,10 +148,10 @@ def test_killing_the_group_stops_every_descendant(
     home.mkdir(parents=True)
     python = backend.interpreter(Runtime.python, Path(sys.executable))
     marker = home / "alive"
+    loop = f"import time\nwhile True:\n open({str(marker)!r}, 'w').close(); time.sleep(0.1)"
     code = (
         "import subprocess, sys, time\n"
-        "subprocess.Popen([sys.executable, '-c', "
-        f"'import time\\nwhile True:\\n open({str(marker)!r}, \"w\").close(); time.sleep(0.1)'])\n"
+        f"subprocess.Popen([sys.executable, '-c', {loop!r}])\n"
         "time.sleep(60)"
     )
     with ProcessGroup() as group:

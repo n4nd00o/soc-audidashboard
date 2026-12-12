@@ -45,7 +45,7 @@ jobs:
 
       - name: Qt system libraries (ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 bubblewrap
 
       - name: Install (locked)
         run: uv sync --locked
@@ -67,8 +67,9 @@ jobs:
 
       - name: Tests with coverage
         env:
-          # Windows: fail instead of falling back to an unisolated run, and check the keyring.
-          AUDIDASH_REQUIRE_SANDBOX: ${{ runner.os == 'Windows' && '1' || '' }}
+          # Windows and Linux: fail instead of falling back to an unisolated run.
+          AUDIDASH_REQUIRE_SANDBOX: ${{ runner.os != 'macOS' && '1' || '' }}
+          # Windows: check the keyring with a throwaway credential.
           AUDIDASH_SANDBOX_KEYRING_TEST: ${{ runner.os == 'Windows' && '1' || '' }}
         run: uv run pytest --cov --cov-fail-under=85
 
