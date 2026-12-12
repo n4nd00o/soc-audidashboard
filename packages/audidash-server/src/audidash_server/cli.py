@@ -238,6 +238,7 @@ def purge(*, dry_run: bool) -> int:
                         "runs": result.runs,
                         "findings": result.findings,
                         "events": result.events,
+                        "alert_deliveries": result.alert_deliveries,
                     },
                 )
                 db.commit()
@@ -248,7 +249,8 @@ def purge(*, dry_run: bool) -> int:
     prefix = "[dry-run] seriam removidos" if dry_run else "removidos"
     print(
         f"{prefix}: {result.runs} execuções, {result.findings} achados, "
-        f"{result.events} eventos (anteriores a {result.cutoff.isoformat()})"
+        f"{result.events} eventos, {result.alert_deliveries} alertas entregues ou com falha "
+        f"(anteriores a {result.cutoff.isoformat()})"
     )
     return 0
 
