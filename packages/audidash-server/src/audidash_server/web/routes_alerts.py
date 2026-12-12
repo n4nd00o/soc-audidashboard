@@ -75,6 +75,7 @@ URL_MESSAGE = "Endereço inválido: use uma URL https:// sem usuário e senha."
 EMAIL_MESSAGE = f"Destinatários inválidos: até {MAX_RECIPIENTS} e-mails separados por vírgula."
 DUPLICATE_MESSAGE = "Já existe um canal com esse nome."
 LIMIT_MESSAGE = "Limite inválido."
+DISABLED_MESSAGE = "Ative o canal antes de enviar um alerta de teste."
 
 
 def _see_other() -> RedirectResponse:
@@ -255,8 +256,12 @@ def delete_channel(channel_id: uuid.UUID, db: Db, user: CurrentUser) -> Response
 
 
 @router.post("/channels/{channel_id}/test")
-def send_test(channel_id: uuid.UUID, db: Db, user: CurrentUser) -> Response:
+def send_test(
+    channel_id: uuid.UUID, request: Request, db: Db, user: CurrentUser, sess: CurrentSession
+) -> Response:
     channel = _channel(db, channel_id)
+    if not channel.enabled:
+        return _render_page(request, db, user, sess, status_code=409, error=DISABLED_MESSAGE)
     now = clock.now()
     db.add(
         AlertDelivery(

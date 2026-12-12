@@ -5,17 +5,18 @@ from __future__ import annotations
 import uuid
 from collections import Counter
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from audidash_core.findings import Severity
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server.models import AlertChannel, AlertDelivery, AlertSettings, FindingRecord
 
 DEFAULT_MIN_SEVERITY = Severity.critical
 MAX_LISTED = 10
+MAX_PER_CHANNEL_HOUR = 20  # flood control: a device uploading many runs cannot spam
 _ORDER = [Severity.info, Severity.low, Severity.medium, Severity.high, Severity.critical]
 
 
@@ -27,6 +28,16 @@ def min_severity(db: DbSession) -> Severity:
 
 def at_or_above(severity: Severity, limit: Severity) -> bool:
     return _ORDER.index(severity) >= _ORDER.index(limit)
+
+
+def _recent(db: DbSession, channel_id: uuid.UUID, at: datetime) -> int:
+    since = at - timedelta(hours=1)
+    query = (
+        select(func.count())
+        .select_from(AlertDelivery)
+        .where(AlertDelivery.channel_id == channel_id, AlertDelivery.created_at >= since)
+    )
+    return db.scalar(query) or 0
 
 
 def build_payload(
@@ -64,7 +75,11 @@ def enqueue(
     alerting = [f for f in opened if at_or_above(f.severity, limit)]
     if not alerting:
         return 0
-    channels = db.scalars(select(AlertChannel.id).where(AlertChannel.enabled.is_(True))).all()
+    channels = [
+        channel_id
+        for channel_id in db.scalars(select(AlertChannel.id).where(AlertChannel.enabled.is_(True)))
+        if _recent(db, channel_id, at) < MAX_PER_CHANNEL_HOUR
+    ]
     payload = build_payload(
         asset_name=asset_name,
         asset_id=asset_id,

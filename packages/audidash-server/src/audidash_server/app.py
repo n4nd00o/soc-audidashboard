@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -60,11 +61,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.sessionmaker, settings, interval_s=settings.alerts_poll_seconds
         )
         worker.start()
+    app.state.alert_worker = worker
     try:
         yield
     finally:
         if worker is not None:
-            worker.stop()
+            await asyncio.to_thread(worker.stop)  # never block the event loop on the join
         app.state.engine.dispose()
 
 

@@ -1,24 +1,46 @@
 """Turn a queued alert payload into each channel's message (PT-BR, plain, escaped, short).
 
-Titles come from plugins: control characters are removed and each title is cut to
-:data:`MAX_TITLE`. Slack markup is escaped (no injected links or ``<!channel>``), Discord
-mentions are disabled, and the e-mail subject never holds a line break.
+Titles, asset names and plugin ids come from uploaded runs, so a compromised device controls
+them. Before they reach a team chat they are neutralised: control, invisible and bidi
+characters are removed, links are defanged (``hxxps://evil[.]tld``), markdown and mention
+characters are replaced, and each text is cut to :data:`MAX_TITLE`. Slack markup is escaped,
+Discord mentions are disabled, every message says the titles are unverified, and the e-mail
+subject never holds a line break.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 from audidash_server.models import AlertChannelKind
 
 MAX_TITLE = 200
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 EVENT = "findings.opened"
+UNVERIFIED = "Títulos vêm dos plugins e não verificados: confira no dashboard."
+_HIDDEN = frozenset({"Cc", "Cf", "Zl", "Zp", "Co", "Cs"})  # control, format (bidi), separators
+_SCHEME = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*)://")
+_DOMAIN_DOT = re.compile(r"(?i)(?<=[a-z0-9])\.(?=[a-z0-9-]+\b)")
+_MARKUP = str.maketrans({"[": "(", "]": ")", "`": "'", "*": "·", "_": " ", "~": "-",
+                         "|": "/", "@": "(at)", "<": "‹", ">": "›"})  # fmt: skip
+
+
+def _visible(text: str) -> str:
+    return "".join(" " if unicodedata.category(char) in _HIDDEN else char for char in text)
+
+
+def _defang(text: str) -> str:
+    """No clickable link survives: hxxps:// and dotted names with [.] (only next to a scheme
+    or www.), then markdown and mention characters swapped for harmless look-alikes."""
+    text = text.translate(_MARKUP)
+    text = _SCHEME.sub(lambda m: m.group(1).replace("t", "x", 2) + "[:]//", text)
+    text = re.sub(r"(?i)\bwww\.", "www[.]", text)
+    return re.sub(r"(?i)\[:\]//\S+", lambda m: _DOMAIN_DOT.sub("[.]", m.group(0)), text)
 
 
 def _clean(text: object, limit: int = MAX_TITLE) -> str:
-    value = _CONTROL.sub(" ", str(text)).strip()
+    value = " ".join(_defang(_visible(str(text))).split())
     return value if len(value) <= limit else value[: limit - 1] + "…"
 
 
@@ -48,6 +70,7 @@ def _text(payload: dict[str, Any], link: str | None) -> str:
         f"AudiDashboard: {_headline(payload)} (plugin {_clean(payload['plugin'], 128)})",
         *(f"• {line}" for line in _lines(payload)),
     ]
+    parts.append(UNVERIFIED)
     if link:
         parts.append(link)
     return "\n".join(parts)
@@ -63,6 +86,7 @@ def _teams_card(payload: dict[str, Any], link: str | None) -> dict[str, Any]:
          "wrap": True},
         {"type": "TextBlock", "text": f"Plugin {_clean(payload['plugin'], 128)}", "wrap": True},
         *({"type": "TextBlock", "text": line, "wrap": True} for line in _lines(payload)),
+        {"type": "TextBlock", "text": UNVERIFIED, "wrap": True, "isSubtle": True},
     ]  # fmt: skip
     card: dict[str, Any] = {
         "type": "AdaptiveCard",
@@ -111,5 +135,5 @@ def render_webhook(
 
 def render_email(payload: dict[str, Any], dashboard_url: str) -> tuple[str, str]:
     """``(subject, body)`` of the alert e-mail; the subject is a single clean line."""
-    subject = f"[AudiDashboard] {_headline(payload)}"
-    return _clean(subject, 200), _text(payload, dashboard_link(payload, dashboard_url)) + "\n"
+    subject = f"[AudiDashboard] {_headline(payload)}"  # the headline is already cleaned
+    return subject, _text(payload, dashboard_link(payload, dashboard_url)) + "\n"

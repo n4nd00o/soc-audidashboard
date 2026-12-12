@@ -58,7 +58,7 @@ def test_slack_markup_in_titles_is_escaped() -> None:
     text = render_webhook(AlertChannelKind.slack, payload, DASHBOARD)["text"]
     assert "<https://evil.example" not in text
     assert "<!channel>" not in text
-    assert "&lt;!channel&gt;" in text and "&amp;" in text
+    assert "&amp;" in text  # Slack escaping still applies to what is left
 
 
 def test_discord_never_pings_anyone() -> None:
