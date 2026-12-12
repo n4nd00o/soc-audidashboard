@@ -99,3 +99,27 @@ def test_run_page_is_quiet_when_plugins_run_isolated(
     monkeypatch.setattr(sandbox, "current", _AppContainer)
     page, _ = make_page(qtbot, settings, root, isolated)
     assert page.sandbox_label.text() == ""
+
+
+class _FilesOnly(PassthroughSandbox):
+    name = "Landlock"
+    protects_keyring = False
+
+
+def test_a_files_only_sandbox_is_announced(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from audidash_core.messages import KEYRING_UNPROTECTED
+
+    root = tmp_path / "plugins"
+    make_plugin(root)
+    monkeypatch.setattr(sandbox, "current", _FilesOnly)
+    page, _ = make_page(qtbot, settings, root, isolated)
+    assert page.sandbox_label.text() == KEYRING_UNPROTECTED
+    panel = _settings_panel(qtbot, settings, isolated)
+    assert "Landlock" in panel.sandbox_label.text()
+    assert "chaveiro" in panel.sandbox_label.text()

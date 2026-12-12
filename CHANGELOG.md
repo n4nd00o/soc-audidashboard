@@ -12,7 +12,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
   verified copy, the SDK and a cached copy of the Python runtime, writes only to its run
   folder, and cannot read the user's files or the OS keyring. A hostile test plugin (Python,
   Bash, PowerShell) checks it.
-- No-isolation policy: where plugins cannot be isolated (Linux and macOS for now, Git Bash on
+- Plugin isolation on Linux with bubblewrap (files and keyring), or Landlock without it (files
+  only, with a "keyring not protected" warning in the CLI, the desktop app and Configurações),
+  and on macOS with `sandbox-exec` (files and keychain).
+- No-isolation policy: where plugins cannot be isolated (no backend works, or Git Bash on
   Windows), `community` plugins are blocked (`sandbox_unavailable`) and `official` and
   `verified` plugins run with a warning in the CLI and the desktop app. `RunResult.sandboxed`
   records how a local run ran.

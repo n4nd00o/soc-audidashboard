@@ -148,3 +148,24 @@ def test_allow_loopback_without_isolation(
     monkeypatch.setattr(sandbox, "current", lambda: None)
     assert main(["sandbox", "allow-loopback"]) == 0
     assert "nada a liberar" in capsys.readouterr().out
+
+
+class _FilesOnly(_Exemptable):
+    name = "Landlock"
+    protects_keyring = False
+
+
+def test_a_files_only_sandbox_warns_that_the_keyring_is_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from audidash_core.messages import KEYRING_UNPROTECTED
+
+    plugins = tmp_path / "plugins"
+    make_plugin(plugins)
+    monkeypatch.setattr(sandbox, "current", _FilesOnly)
+
+    code = _run_demo(plugins)
+    captured = capsys.readouterr()
+    assert code == 0, captured
+    assert KEYRING_UNPROTECTED in captured.err
+    assert UNSANDBOXED_RAN not in captured.err
