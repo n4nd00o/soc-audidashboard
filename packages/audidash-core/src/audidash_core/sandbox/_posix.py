@@ -43,6 +43,11 @@ def safe_root(exe: Path) -> Path:
     raise SandboxError(f"cannot expose the folder of {exe} without the user's home")
 
 
+def stderr_tail(raw: bytes, limit: int = 400) -> str:
+    """The end of a wrapper's stderr, for an error message (never holds plugin data)."""
+    return raw.decode(errors="replace").strip()[-limit:]
+
+
 def piped(argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> subprocess.Popen[bytes]:
     """Start ``argv`` (the sandbox wrapper) in its own session with stdio pipes."""
     # Reason: argv list built by the backend, shell=False; the plugin path is verified.

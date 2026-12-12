@@ -230,4 +230,4 @@ def test_bubblewrap_is_usable_where_ci_requires_it() -> None:
     """In CI (AUDIDASH_REQUIRE_SANDBOX=1) an installed bwrap must work, not silently skip."""
     if os.environ.get("AUDIDASH_REQUIRE_SANDBOX") != "1" or not Path("/usr/bin/bwrap").exists():
         pytest.skip("only where CI requires the sandbox and bubblewrap is installed")
-    assert _bwrap_works()
+    linux.BwrapSandbox()  # raises with bwrap's own error message when it cannot run

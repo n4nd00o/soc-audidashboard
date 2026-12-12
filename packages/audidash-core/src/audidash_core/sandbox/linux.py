@@ -36,7 +36,13 @@ from pathlib import Path
 
 from audidash_core.manifest import Runtime
 from audidash_core.sandbox import SandboxError, landlock_launcher
-from audidash_core.sandbox._posix import interpreter_root, piped, real_interpreter, safe_root
+from audidash_core.sandbox._posix import (
+    interpreter_root,
+    piped,
+    real_interpreter,
+    safe_root,
+    stderr_tail,
+)
 
 __all__ = ["BwrapSandbox", "LandlockSandbox", "interpreter_root", "real_interpreter", "safe_root"]
 
@@ -104,11 +110,15 @@ class BwrapSandbox:
         self._disable_userns = self._supports_disable_userns()
 
     def _probe(self) -> None:
-        if not self._runs(extra=[]):
-            raise SandboxError("bubblewrap cannot create its namespaces here")
+        error = self._failure(extra=[])
+        if error is not None:
+            raise SandboxError(f"bubblewrap cannot create its namespaces here: {error}")
 
     def _runs(self, extra: list[str]) -> bool:
-        """True when bwrap starts /bin/true with the namespace arguments plus ``extra``."""
+        return self._failure(extra) is None
+
+    def _failure(self, extra: list[str]) -> str | None:
+        """None when bwrap starts /bin/true with the namespace arguments plus ``extra``."""
         true = "/usr/bin/true" if os.path.exists("/usr/bin/true") else "/bin/true"
         argv = [str(self._bwrap), *self._namespace_args(), *extra, *_system_args(), "--", true]
         try:
@@ -116,9 +126,9 @@ class BwrapSandbox:
             done = subprocess.run(  # noqa: S603  # nosec B603
                 argv, capture_output=True, check=False, timeout=_PROBE_TIMEOUT_S, env=_WRAPPER_ENV
             )
-        except (OSError, subprocess.SubprocessError):
-            return False
-        return done.returncode == 0
+        except (OSError, subprocess.SubprocessError) as exc:
+            return str(exc)
+        return None if done.returncode == 0 else stderr_tail(done.stderr)
 
     def _supports_disable_userns(self) -> bool:
         """bubblewrap 0.8+ can forbid nested user namespaces; it needs a writable /proc/sys."""

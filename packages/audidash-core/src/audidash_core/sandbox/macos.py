@@ -22,7 +22,7 @@ from pathlib import Path
 
 from audidash_core.manifest import Runtime
 from audidash_core.sandbox import SandboxError
-from audidash_core.sandbox._posix import piped, real_interpreter, safe_root
+from audidash_core.sandbox._posix import piped, real_interpreter, safe_root, stderr_tail
 from audidash_core.sandbox._seatbelt import build_profile
 
 __all__ = ["SeatbeltSandbox"]
@@ -60,7 +60,7 @@ class SeatbeltSandbox:
         except (OSError, subprocess.SubprocessError) as exc:
             raise SandboxError(f"sandbox-exec cannot start: {exc}") from exc
         if done.returncode != 0:
-            raise SandboxError("sandbox-exec refused the profile")
+            raise SandboxError(f"sandbox-exec refused the profile: {stderr_tail(done.stderr)}")
 
     def loopback_allowed(self) -> bool:
         return True  # the profile allows all network access

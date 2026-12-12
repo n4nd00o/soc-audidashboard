@@ -47,6 +47,7 @@ def _run(backend: macos.SeatbeltSandbox, root: Path, code: str) -> tuple[int, st
 def test_macos_detects_seatbelt() -> None:
     from audidash_core import sandbox
 
+    macos.SeatbeltSandbox()  # raises with sandbox-exec's own message when it refuses
     detected = sandbox._detect()
     assert detected is not None
     assert detected.name == "Seatbelt"
