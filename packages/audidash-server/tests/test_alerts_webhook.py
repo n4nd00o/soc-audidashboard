@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from audidash_server.alerts import webhook
 from audidash_server.alerts.webhook import WebhookError, send_webhook
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -116,7 +115,7 @@ def hooks_test_resolves_to_loopback(monkeypatch: pytest.MonkeyPatch) -> list[str
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
         return real(host, port, *args, **kwargs)
 
-    monkeypatch.setattr(webhook.socket, "getaddrinfo", fake)
+    monkeypatch.setattr(socket, "getaddrinfo", fake)
     return asked
 
 
@@ -131,7 +130,8 @@ def test_a_post_reaches_the_pinned_address_with_the_real_host(
     assert request["path"] == "/services/T/B/XYZ"
     assert request["host"] == f"{HOST}:{srv.port}"
     assert request["type"] == "application/json"
-    assert hooks_test_resolves_to_loopback == [HOST]  # resolved once, then pinned
+    # The name is resolved once; the connection then uses the pinned address (numeric lookup).
+    assert [name for name in hooks_test_resolves_to_loopback if name != "127.0.0.1"] == [HOST]
 
 
 def test_redirects_are_not_followed(

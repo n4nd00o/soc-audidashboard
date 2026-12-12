@@ -1,9 +1,9 @@
 """E-mail delivery: TLS always (STARTTLS or implicit), login only with the env password."""
 
+import smtplib
 from typing import Any
 
 import pytest
-from audidash_server.alerts import smtp
 from audidash_server.alerts.smtp import EmailConfig, EmailError, send_email
 from pydantic import SecretStr
 
@@ -41,8 +41,8 @@ class _FakeSMTP:
 @pytest.fixture(autouse=True)
 def fake_smtp(monkeypatch: pytest.MonkeyPatch) -> None:
     _FakeSMTP.instances = []
-    monkeypatch.setattr(smtp.smtplib, "SMTP", _FakeSMTP)
-    monkeypatch.setattr(smtp.smtplib, "SMTP_SSL", _FakeSMTP)
+    monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _FakeSMTP)
 
 
 def _config(**over: Any) -> EmailConfig:
@@ -97,7 +97,7 @@ def test_bad_recipients_are_refused(bad: str) -> None:
 
 def test_a_failure_never_shows_the_password(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(self: _FakeSMTP, user: str, password: str) -> None:
-        raise smtp.smtplib.SMTPAuthenticationError(535, f"bad {password}".encode())
+        raise smtplib.SMTPAuthenticationError(535, f"bad {password}".encode())
 
     monkeypatch.setattr(_FakeSMTP, "login", boom)
     with pytest.raises(EmailError) as caught:
