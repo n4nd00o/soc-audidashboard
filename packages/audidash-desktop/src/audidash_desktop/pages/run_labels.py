@@ -1,9 +1,13 @@
 """Texts, labels and pure formatting helpers of the Executar page (PT-BR, plain text)."""
 
+from audidash_core import sandbox
+from audidash_core.catalog import CatalogEntry, Trust
 from audidash_core.cli_format import clean_line
 from audidash_core.client.api import UploadSummary
 from audidash_core.findings import FindingStatus
+from audidash_core.manifest import Execution
 from audidash_core.messages import REASON_LABELS as CORE_REASON_LABELS
+from audidash_core.messages import UNSANDBOXED_COMMUNITY, UNSANDBOXED_WARNING
 from audidash_core.runner import RunResult, RunStatus
 from audidash_core.scoring import Band, Criticality, ScoredFinding, asset_score, band
 
@@ -86,3 +90,12 @@ def upload_summary(summary: UploadSummary) -> str:
         f"{summary.auto_resolved} resolvido(s) automaticamente — pontuação do ativo "
         f"{summary.asset_score:.1f} ({BAND_LABELS[band(summary.asset_score)]})"
     )
+
+
+def sandbox_note(entry: CatalogEntry | None) -> str:
+    """What the Executar page says about isolation for ``entry`` ("" when it runs isolated)."""
+    if entry is None or entry.manifest.execution is Execution.remote:
+        return ""  # a remote plugin runs on its target, not on this machine
+    if sandbox.current() is not None:
+        return ""
+    return UNSANDBOXED_COMMUNITY if entry.trust is Trust.community else UNSANDBOXED_WARNING

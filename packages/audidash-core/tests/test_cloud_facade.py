@@ -638,3 +638,31 @@ def test_an_unavailable_keyring_is_reported_without_details() -> None:
         cloud.set_cloud_credential(ASSET_ID, "aws_access_key_id", SecretStr("AKIAEXAMPLE0000001"))
 
     assert "secret-detail" not in str(raised.value)
+
+
+def test_without_isolation_a_cloud_run_is_blocked_unless_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audidash_core import sandbox
+
+    monkeypatch.setattr(sandbox, "current", lambda: None)
+    _configure(tmp_path)
+    plugin = _plugin(tmp_path, "emit()\n", credentials=[])
+
+    blocked = _run(tmp_path, _asset(), FakeBroker(), plugin=plugin, approved=frozenset())
+    _blocked(blocked, "sandbox_unavailable")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(cloud, "_broker", FakeBroker)
+        allowed = cloud.run_cloud_for_asset(
+            plugin[0],
+            RunInput(target="prod", target_type="aws"),
+            _asset(),
+            directory=tmp_path / "cfg",
+            manifest=plugin[1],
+            manifest_sha256=plugin[2],
+            approved_credentials=frozenset(),
+            allow_unsandboxed=True,
+        )
+    assert allowed.status is RunStatus.ok, allowed
+    assert allowed.sandboxed is False

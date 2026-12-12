@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import os
+
+# Reason: the passthrough test double starts plugins with Popen (argv list, shell=False).
+import subprocess  # nosec B404
+import sys
 import threading
 import time
-from collections.abc import Callable
+import warnings
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
+from audidash_core import sandbox
+from audidash_core.manifest import Runtime
+from audidash_core.proc import ChildProcess, isolation_kwargs
 from audidash_core.remote import RemoteOutput, RemoteRequest
 
 
@@ -91,3 +102,87 @@ class FakeTransport:
         if self._output is None:
             raise AssertionError("FakeTransport has no output configured")
         return self._output
+
+
+class PassthroughSandbox:
+    """A stand-in sandbox that isolates nothing, for tests of the code above the sandbox.
+
+    Installed only where the system has no sandbox (Linux and macOS until they get one) or, on
+    Windows, for tests whose targets are on loopback when the AppContainer is not exempted. The
+    tests of the sandbox itself never use it.
+    """
+
+    name = "passthrough"
+    protects_keyring = False
+
+    def loopback_allowed(self) -> bool:
+        return True
+
+    def exempt_loopback(self) -> bool:
+        return True
+
+    def interpreter(self, runtime: Runtime, exe: Path) -> Path:
+        return exe
+
+    def spawn(
+        self,
+        argv: Sequence[str],
+        *,
+        allowed_read: Sequence[Path],
+        allowed_write: Sequence[Path],
+        cwd: Path,
+        env: Mapping[str, str],
+        job: int | None,
+        loopback: bool = False,
+    ) -> ChildProcess:
+        # Reason: test double; argv list, shell=False, same as ProcessGroup.spawn.
+        return subprocess.Popen(  # noqa: S603  # nosec B603
+            list(argv),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=cwd,
+            env=dict(env),
+            **isolation_kwargs(),
+        )
+
+
+_REQUIRE_SANDBOX_ENV = "AUDIDASH_REQUIRE_SANDBOX"
+
+
+def prepare_sandbox_for_tests(factory: Any, monkeypatch: Any) -> None:
+    """Autouse setup: runtime copies in the session folder; a stand-in where there is no sandbox.
+
+    ``factory`` is a ``pytest.TempPathFactory`` and ``monkeypatch`` a ``pytest.MonkeyPatch``
+    (typed loosely: pytest is not a runtime dependency).
+    """
+    if sys.platform == "win32":
+        from audidash_core.sandbox import windows  # noqa: PLC0415 - Windows only
+
+        cache = Path(factory.getbasetemp()) / "sandbox-runtimes"
+        monkeypatch.setattr(windows, "default_runtime_cache", lambda: cache)
+    if sandbox.current() is None:
+        monkeypatch.setattr(sandbox, "current", PassthroughSandbox)
+
+
+def allow_loopback_targets(monkeypatch: Any) -> None:
+    """For tests whose targets are 127.0.0.1: reach them even where the sandbox blocks loopback.
+
+    Without the exemption (``audidash sandbox allow-loopback``, as an administrator) the run uses
+    :class:`PassthroughSandbox`, with a warning; where ``AUDIDASH_REQUIRE_SANDBOX=1`` (CI) it
+    fails instead, so CI always runs these plugins contained.
+    """
+    backend = sandbox.current()
+    if backend is None or backend.loopback_allowed():
+        return
+    if os.environ.get(_REQUIRE_SANDBOX_ENV) == "1":
+        raise AssertionError(
+            f"{_REQUIRE_SANDBOX_ENV}=1 but the {backend.name} sandbox blocks loopback: "
+            "run `audidash sandbox allow-loopback` as an administrator first"
+        )
+    warnings.warn(
+        f"{backend.name} blocks loopback here; running loopback tests without isolation "
+        "(run `audidash sandbox allow-loopback` as an administrator to contain them)",
+        stacklevel=2,
+    )
+    monkeypatch.setattr(sandbox, "current", PassthroughSandbox)

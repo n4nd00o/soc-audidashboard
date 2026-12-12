@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import keyring
 import pytest
-from audidash_core.testing import InMemoryKeyring
+from audidash_core.testing import InMemoryKeyring, prepare_sandbox_for_tests
 
 
 @pytest.fixture(autouse=True)
@@ -19,5 +19,6 @@ def _isolated_user_files(
     memory = InMemoryKeyring()
     previous = keyring.get_keyring()
     keyring.set_keyring(memory)
+    prepare_sandbox_for_tests(tmp_path_factory, monkeypatch)
     yield
     keyring.set_keyring(previous)

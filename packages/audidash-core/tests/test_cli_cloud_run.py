@@ -174,8 +174,8 @@ def test_the_real_reach_of_a_token_is_shown_once_before_the_questions(
     _, out, err = run_cli([*_plugins(tmp_path), "--json"], capsys)
 
     assert err.count("tudo que a identidade configurada alcança") == 1
-    assert "sem isolamento" in err and "sem isolamento" not in out
-    assert err.index("sem isolamento") < err.index("Permitir?")
+    assert "mesmo isolado" in err and "mesmo isolado" not in out
+    assert err.index("mesmo isolado") < err.index("Permitir?")
 
 
 def test_community_plugin_declined_is_blocked_with_the_portuguese_reason(

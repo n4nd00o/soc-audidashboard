@@ -148,7 +148,8 @@ projeto. Em **Alvos**, para cada ativo:
 3. **Executar**: plugins `official` e `verified` recebem os tokens que declaram. Um plugin
    `community` abre a janela **Credenciais de nuvem**, com uma caixa por token, todas desmarcadas,
    e **Cancelar** como padrão; "Permitir e executar" só fica ativo com uma caixa marcada. A janela
-   explica que o token vale para tudo o que a identidade alcança e que o plugin roda sem isolamento.
+   explica que o token vale para tudo o que a identidade alcança e que o isolamento protege os seus
+   arquivos, não a nuvem: o plugin recebe o token mesmo isolado.
 
 Use uma identidade só de leitura para a auditoria. Passo a passo por provedor no
 [README](../README.md#auditoria-de-nuvem).

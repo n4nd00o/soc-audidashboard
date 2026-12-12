@@ -13,8 +13,9 @@ from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import default_config_dir
 from audidash_core.interpreter import python_for_plugins
 from audidash_core.manifest import Execution, Runtime, TargetType
+from audidash_core.messages import UNSANDBOXED_RAN
 from audidash_core.params import ParameterError
-from audidash_core.runner import RunInput
+from audidash_core.runner import RunInput, RunResult
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QShowEvent
 from PySide6.QtWidgets import (
@@ -44,6 +45,7 @@ from audidash_desktop.pages.run_labels import (
     STATUS_LABELS,
     TargetError,
     run_summary,
+    sandbox_note,
     validate_target,
 )
 from audidash_desktop.pages.run_remote import (
@@ -94,6 +96,7 @@ class RunPage(QWidget):
     cancel_button: QPushButton
     progress: QProgressBar
     trust_label: QLabel
+    sandbox_label: QLabel
     python_label: QLabel
     error_label: QLabel
     status_label: QLabel
@@ -196,6 +199,7 @@ class RunPage(QWidget):
 
     def _paint_trust(self) -> None:
         entry = self.current_entry()
+        self.sandbox_label.setText(sandbox_note(entry))
         if entry is None:
             self.trust_label.setText("")
             self.trust_label.setStyleSheet("")
@@ -378,6 +382,8 @@ class RunPage(QWidget):
         self.controller.on_failed(message)
 
     def _on_result(self, result: object) -> None:
+        if isinstance(result, RunResult) and result.sandboxed is False:
+            self.sandbox_label.setText(UNSANDBOXED_RAN)
         self.controller.on_result(result)
 
     @staticmethod

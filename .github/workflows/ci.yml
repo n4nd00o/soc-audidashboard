@@ -59,7 +59,17 @@ jobs:
       - name: Type check (mypy)
         run: uv run mypy packages tools
 
+      # The runner is an administrator: exempt the plugin AppContainer from the loopback block,
+      # so the plugin tests (local servers on 127.0.0.1) run contained.
+      - name: Let contained plugins reach loopback (windows)
+        if: runner.os == 'Windows'
+        run: uv run audidash sandbox allow-loopback
+
       - name: Tests with coverage
+        env:
+          # Windows: fail instead of falling back to an unisolated run, and check the keyring.
+          AUDIDASH_REQUIRE_SANDBOX: ${{ runner.os == 'Windows' && '1' || '' }}
+          AUDIDASH_SANDBOX_KEYRING_TEST: ${{ runner.os == 'Windows' && '1' || '' }}
         run: uv run pytest --cov --cov-fail-under=85
 
       - name: SAST (bandit)

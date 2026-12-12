@@ -442,7 +442,7 @@ def test_the_consent_states_the_real_reach_of_a_token(
 
     text = " ".join(label.text() for label in dialog.findChildren(QLabel))
 
-    assert "tudo que a identidade configurada alcança" in text and "sem isolamento" in text
+    assert "tudo que a identidade configurada alcança" in text and "mesmo isolado" in text
     assert "apenas para a conta fixada" not in text
     dialog.reject()
 

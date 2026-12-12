@@ -288,7 +288,10 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
   catálogo oficial.
 - **Plano 5** (`0.5.0-alpha.1`): auditoria de nuvem com 13 plugins só de leitura (6 AWS, 4 Azure,
   3 GCP), conta fixada, tokens temporários e verificação parcial que mantém os demais achados abertos.
-- **Próximo:** isolamento de plugins, alertas e SSO.
+- **Marco 5** (em andamento): isolamento de plugins. No Windows cada plugin local roda num
+  AppContainer e não lê os seus arquivos nem o chaveiro; Linux e macOS vêm a seguir. Sem
+  isolamento, plugins `community` não rodam (`audidash sandbox status`).
+- **Próximo:** alertas e SSO.
 
 ## Contribuindo e segurança
 

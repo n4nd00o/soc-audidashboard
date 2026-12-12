@@ -377,6 +377,7 @@ Paste the result into `files` in `plugin.yaml`. Any change to a listed file with
 - Credentials arrive only via stdin. Never put them in argv or environment variables, and never print, log or write them to findings, warnings or stderr.
 - Do not modify the audited system; request only the permissions you need and list them in `permissions`.
 - Do not write outside your temporary working directory.
+- A local plugin runs isolated (an AppContainer on Windows): it reads only its own copy, the SDK and the interpreter, writes only to its temporary folder (`TEMP`/`HOME`) and uses the network. Do not read the user's files: the read is denied. On Windows the `NUL` device may be denied (use pipes instead of `subprocess.DEVNULL`). Targets on 127.0.0.1 need `audidash sandbox allow-loopback` (once, as an administrator). Where there is no isolation, `community` plugins do not run. Details in [SECURITY.md](../SECURITY.md#plugin-isolation--isolamento-de-plugins).
 - Do not download or execute code at run time.
 - Keep evidence minimal: do not include secrets or personal data.
 
