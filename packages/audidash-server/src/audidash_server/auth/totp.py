@@ -23,7 +23,8 @@ VALID_WINDOW = 1
 _CODE_RE = re.compile(r"^\d{6}$")
 
 
-def _fernet(secret_key: str, info: bytes) -> Fernet:
+def derived_fernet(secret_key: str, info: bytes) -> Fernet:
+    """A Fernet keyed by HKDF-SHA256(secret_key, info): one independent key per purpose."""
     raw = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(
         secret_key.encode("utf-8")
     )
@@ -32,12 +33,12 @@ def _fernet(secret_key: str, info: bytes) -> Fernet:
 
 def totp_fernet(secret_key: str) -> Fernet:
     """Fernet keyed by HKDF-SHA256(secret_key, info=b"audidash-totp")."""
-    return _fernet(secret_key, b"audidash-totp")
+    return derived_fernet(secret_key, b"audidash-totp")
 
 
 def setup_fernet(secret_key: str) -> Fernet:
     """Separate key for the short-lived TOTP enrolment token carried by the setup form."""
-    return _fernet(secret_key, b"audidash-totp-setup")
+    return derived_fernet(secret_key, b"audidash-totp-setup")
 
 
 def encrypt_totp_secret(secret: str, secret_key: str) -> str:
