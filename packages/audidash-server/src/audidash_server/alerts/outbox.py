@@ -85,3 +85,19 @@ def enqueue(
             )
         )
     return len(channels)
+
+
+TEST_ASSET_ID = uuid.UUID(int=0)
+
+
+def sample_payload() -> dict[str, Any]:
+    """The payload of the dashboard's "Enviar alerta de teste" button."""
+    return {
+        "asset": "teste",
+        "asset_id": str(TEST_ASSET_ID),
+        "plugin": "audidash",
+        "run_id": str(TEST_ASSET_ID),
+        "total": 1,
+        "counts": {"info": 1},
+        "findings": [{"title": "Alerta de teste do AudiDashboard", "severity": "info"}],
+    }

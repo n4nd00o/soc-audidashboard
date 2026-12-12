@@ -61,6 +61,11 @@ def _parse(url: str) -> tuple[str, int, str]:
     return parts.hostname, port, path
 
 
+def validate_url(url: str) -> None:
+    """Raise :class:`WebhookError` unless ``url`` is an acceptable webhook URL (no lookup)."""
+    _parse(url)
+
+
 def _resolve(host: str, port: int, *, allow_private: bool) -> str:
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)

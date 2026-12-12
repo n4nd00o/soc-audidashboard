@@ -28,6 +28,7 @@ from audidash_server.auth.sessions import NotAuthenticated, not_authenticated_ha
 from audidash_server.db import init_db, make_engine, make_sessionmaker
 from audidash_server.security_headers import SecurityHeadersMiddleware
 from audidash_server.settings import Settings
+from audidash_server.web.routes_alerts import router as web_alerts_router
 from audidash_server.web.routes_assets import router as web_assets_router
 from audidash_server.web.routes_audit import router as web_audit_router
 from audidash_server.web.routes_devices import router as web_devices_router
@@ -102,6 +103,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(web_plugins_router)
     app.include_router(web_devices_router)
     app.include_router(web_users_router)
+    app.include_router(web_alerts_router)
     app.include_router(web_audit_router)
     app.include_router(enroll_router)
     app.include_router(auth_token_router)
