@@ -102,8 +102,10 @@ def test_each_system_detects_its_sandbox() -> None:
     elif sys.platform.startswith("linux"):
         assert backend is not None, "neither bubblewrap nor Landlock works here"
         assert backend.name in ("bubblewrap", "Landlock")
-    else:  # macOS arrives in Task 3
-        assert backend is None
+    else:
+        assert backend is not None
+        assert backend.name == "Seatbelt"
+        assert backend.protects_keyring
 
 
 def test_status_describes_the_current_backend(monkeypatch: pytest.MonkeyPatch) -> None:
