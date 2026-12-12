@@ -60,7 +60,7 @@ def _subpaths(paths: Sequence[str]) -> str:
 
 def build_profile(*, interpreter_root: str, read: Sequence[str], write: Sequence[str]) -> str:
     """The profile text; every path must be absolute and already resolved (no symlinks)."""
-    read_paths = [*_SYSTEM_READ, interpreter_root, *read]
+    read_paths = [*_SYSTEM_READ, interpreter_root, *read, *write]  # write does not imply read
     links = " ".join(f"(literal {_quote(link)})" for link in _LINKS)
     devices = " ".join(f"(literal {_quote(device)})" for device in _DEVICES)
     mach = " ".join(f'(global-name "{name}")' for name in _MACH)

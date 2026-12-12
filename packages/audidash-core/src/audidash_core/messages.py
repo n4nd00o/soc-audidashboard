@@ -77,14 +77,14 @@ UNSANDBOXED_RAN = (
 # Shown where the sandbox protects the files but not the keyring (Linux with Landlock only).
 KEYRING_UNPROTECTED = (
     "Isolamento parcial: o plugin não lê os seus arquivos, mas ainda pode chegar ao chaveiro. "
-    "Instale o bubblewrap para proteger também o chaveiro."
+    "Instale ou habilite o bubblewrap (namespaces de usuário) para proteger também o chaveiro."
 )
 
 # Shown for a community plugin where plugins cannot be isolated (the run would be blocked).
 UNSANDBOXED_COMMUNITY = "Isolamento indisponível neste sistema: plugins community não rodam aqui."
 
 
-def sandbox_summary(mechanism: str | None, protects_keyring: bool = True) -> str:
+def sandbox_summary(mechanism: str | None, *, protects_keyring: bool) -> str:
     """One line for Configurações: whether plugins run isolated (``mechanism``), and what then."""
     if mechanism is None:
         return (
@@ -94,7 +94,7 @@ def sandbox_summary(mechanism: str | None, protects_keyring: bool = True) -> str
     if not protects_keyring:
         return (
             f"Parcial ({mechanism}): os plugins não leem os seus arquivos, mas o chaveiro não "
-            "está protegido. Instale o bubblewrap."
+            "está protegido. Instale ou habilite o bubblewrap."
         )
     return f"Ativo ({mechanism}): os plugins não leem os seus arquivos nem o chaveiro."
 

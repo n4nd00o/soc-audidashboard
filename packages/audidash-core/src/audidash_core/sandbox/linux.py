@@ -169,6 +169,8 @@ class BwrapSandbox:
         for path in allowed_write:
             args += ["--bind", str(path), str(path)]
         args += ["--chdir", str(cwd)]
+        # The plugin environment is visible in bwrap's argv (/proc/<pid>/cmdline): it holds only
+        # PATH and the run's own folders; credentials travel on stdin, never in the environment.
         for key, value in env.items():
             args += ["--setenv", key, value]
         return [*args, "--", *argv]

@@ -33,7 +33,10 @@ def safe_root(exe: Path) -> Path:
     ``/bin/bash`` on a non-merged system would give ``/``, and ``~/bin/python3`` would give
     ``~``: fall back to the executable's own folder, and refuse if even that holds the home.
     """
-    home = Path.home().resolve()
+    try:
+        home = Path.home().resolve()
+    except (RuntimeError, OSError) as exc:  # no HOME and no passwd entry
+        raise SandboxError("cannot tell where the user's home is") from exc
     for candidate in (interpreter_root(exe), exe.parent):
         if candidate != Path("/") and not home.is_relative_to(candidate):
             return candidate

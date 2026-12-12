@@ -84,9 +84,9 @@ class SettingsPanel(QWidget):
 
         backend = sandbox.current()  # no loopback probe here: it starts a process
         summary = (
-            sandbox_summary(backend.name, backend.protects_keyring)
+            sandbox_summary(backend.name, protects_keyring=backend.protects_keyring)
             if backend
-            else sandbox_summary(None)
+            else sandbox_summary(None, protects_keyring=False)
         )
         self.sandbox_label = plain_label(summary)
         self.sandbox_label.setWordWrap(True)
