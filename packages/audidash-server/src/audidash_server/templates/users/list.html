@@ -34,7 +34,7 @@
       <tr>
         <td data-label="Usuário">{{ u.username }}</td>
         <td data-label="Perfil">{{ role_labels[u.role] }}</td>
-        <td data-label="TOTP">{{ "Configurado" if u.totp_secret_enc else "Pendente" }}</td>
+        <td data-label="TOTP">{% if u.auth_source == "sso" %}Conta corporativa (SSO){% else %}{{ "Configurado" if u.totp_secret_enc else "Pendente" }}{% endif %}</td>
         <td data-label="Criado em">{{ u.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
         <td data-label="Situação">{{ "Desativado" if u.disabled else "Ativo" }}</td>
         <td data-label="Ações" class="row-actions">

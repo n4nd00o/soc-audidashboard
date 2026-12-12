@@ -22,10 +22,12 @@ from audidash_server.api.enroll import router as enroll_router
 from audidash_server.api.errors import validation_error_handler
 from audidash_server.api.ingest import router as ingest_router
 from audidash_server.api.verified import router as verified_router
+from audidash_server.auth.oidc import OidcClient, OidcConfig, OidcError
 from audidash_server.auth.passwords import dummy_hash
 from audidash_server.auth.ratelimit import LoginRateLimiter
 from audidash_server.auth.routes import router as auth_router
 from audidash_server.auth.sessions import NotAuthenticated, not_authenticated_handler
+from audidash_server.auth.sso_routes import router as sso_router
 from audidash_server.db import init_db, make_engine, make_sessionmaker
 from audidash_server.security_headers import SecurityHeadersMiddleware
 from audidash_server.settings import Settings
@@ -70,6 +72,25 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine.dispose()
 
 
+def _oidc_client(settings: Settings) -> OidcClient | None:
+    """The OpenID Connect client when SSO is configured (no network call here)."""
+    if not settings.sso_enabled:
+        return None
+    if not settings.public_dashboard_url:
+        raise ValueError("SSO needs AUDIDASH_PUBLIC_DASHBOARD_URL (the redirect URI's base)")
+    config = OidcConfig(
+        issuer=settings.oidc_issuer,
+        client_id=settings.oidc_client_id,
+        client_secret=settings.oidc_client_secret.get_secret_value(),
+        scopes=settings.oidc_scopes,
+        redirect_uri=f"{settings.public_dashboard_url}/login/sso/callback",
+    )
+    try:
+        return OidcClient(config)
+    except OidcError as exc:
+        raise ValueError(f"invalid SSO configuration: {exc}") from None
+
+
 def create_app(settings: Settings) -> FastAPI:
     docs = settings.dev_mode
     if not settings.dev_mode:
@@ -94,10 +115,12 @@ def create_app(settings: Settings) -> FastAPI:
     )
     app.state.templates = Jinja2Templates(env=env)
     app.state.login_limiter = LoginRateLimiter()
+    app.state.oidc = _oidc_client(settings)
     dummy_hash()  # precompute so the first unknown-user login is not measurably slower
     app.add_exception_handler(NotAuthenticated, not_authenticated_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.include_router(auth_router)
+    app.include_router(sso_router)
     app.include_router(overview_router)
     app.include_router(web_assets_router)
     app.include_router(web_findings_router)

@@ -87,7 +87,12 @@ def _login_page(
     response = render(
         request,
         "login.html",
-        {"login_csrf": token, "error": error, "username": username},
+        {
+            "login_csrf": token,
+            "error": error,
+            "username": username,
+            "sso": getattr(request.app.state, "oidc", None) is not None,
+        },
         status_code,
     )
     if fresh_cookie is not None:
