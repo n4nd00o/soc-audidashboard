@@ -6,7 +6,9 @@ the dynamic loader, ``passwd``), the interpreter's installation, the run's plugi
 (read-only) and its home folder (read-write), with a private ``/proc``, ``/dev`` and ``/tmp``.
 The user's home, ``/run/user`` and the D-Bus session socket are not there, so neither are the
 analyst's files nor the keyring. The network namespace is shared: plugins need the network,
-loopback included. ``--die-with-parent`` and the PID namespace end every descendant with it.
+loopback included. That also shares *abstract* unix sockets (an X server's ``@/tmp/.X11-unix``,
+a D-Bus bus configured with ``unix:abstract=``); the usual session bus is a path socket.
+``--die-with-parent`` and the PID namespace end every descendant with it.
 
 Ubuntu 24.04 restricts unprivileged user namespaces, so a ``bwrap`` binary is not enough: the
 backend runs a real probe before it is used.
@@ -44,9 +46,11 @@ _SYSTEM_FILES = (
     "/etc/ld.so.cache",
     "/etc/ld.so.conf",
     "/etc/ld.so.conf.d",
-    "/etc/ssl",
+    "/etc/ssl/certs",  # not /etc/ssl as a whole: /etc/ssl/private holds keys
+    "/etc/ssl/openssl.cnf",
     "/etc/ca-certificates",
-    "/etc/pki",
+    "/etc/pki/tls/certs",
+    "/etc/pki/ca-trust",
     "/etc/crypto-policies",
     "/etc/resolv.conf",
     "/etc/hosts",
@@ -95,20 +99,30 @@ class BwrapSandbox:
         self._bwrap = bwrap if bwrap is not None else _find_bwrap()
         if not self._bwrap.is_file():
             raise SandboxError(f"bubblewrap not found: {self._bwrap}")
+        self._disable_userns = False
         self._probe()
+        self._disable_userns = self._supports_disable_userns()
 
     def _probe(self) -> None:
+        if not self._runs(extra=[]):
+            raise SandboxError("bubblewrap cannot create its namespaces here")
+
+    def _runs(self, extra: list[str]) -> bool:
+        """True when bwrap starts /bin/true with the namespace arguments plus ``extra``."""
         true = "/usr/bin/true" if os.path.exists("/usr/bin/true") else "/bin/true"
-        argv = [str(self._bwrap), *self._namespace_args(), *_system_args(), "--", true]
+        argv = [str(self._bwrap), *self._namespace_args(), *extra, *_system_args(), "--", true]
         try:
             # Reason: fixed argv (bwrap and /bin/true); shell=False.
             done = subprocess.run(  # noqa: S603  # nosec B603
                 argv, capture_output=True, check=False, timeout=_PROBE_TIMEOUT_S, env=_WRAPPER_ENV
             )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise SandboxError(f"bubblewrap cannot start: {exc}") from exc
-        if done.returncode != 0:
-            raise SandboxError("bubblewrap cannot create its namespaces here")
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return done.returncode == 0
+
+    def _supports_disable_userns(self) -> bool:
+        """bubblewrap 0.8+ can forbid nested user namespaces; it needs a writable /proc/sys."""
+        return self._runs(extra=["--unshare-user", "--disable-userns"])
 
     @staticmethod
     def _namespace_args() -> list[str]:
@@ -146,6 +160,8 @@ class BwrapSandbox:
     ) -> list[str]:
         """The full ``bwrap`` command line for ``argv``."""
         args = [str(self._bwrap), *self._namespace_args(), *_system_args()]
+        if self._disable_userns:  # needs an explicit user namespace (--unshare-all only tries)
+            args += ["--unshare-user", "--disable-userns"]
         root = safe_root(Path(argv[0]))
         args += ["--ro-bind", str(root), str(root)]
         for path in allowed_read:

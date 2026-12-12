@@ -156,3 +156,17 @@ def test_environment_is_only_what_was_given(
     code = "import os; print(os.environ.get('AUDIDASH_LEAK_CHECK', 'absent'))"
     assert _run(backend, tmp_path / "run", code)[:2] == (0, "absent")
     assert os.environ["AUDIDASH_LEAK_CHECK"] == "leaked"
+
+
+def test_the_plugin_reads_back_what_it_wrote(
+    backend: macos.SeatbeltSandbox, tmp_path: Path
+) -> None:
+    code = (
+        "import os, tempfile\n"
+        "home = os.environ['HOME']\n"
+        "open(home + '/a.txt', 'w').write('x')\n"
+        "with tempfile.NamedTemporaryFile(dir=home) as handle:\n"
+        "    handle.write(b'y'); handle.flush()\n"
+        "print(open(home + '/a.txt').read(), sorted(os.listdir(home))[:1])"
+    )
+    assert _run(backend, tmp_path / "run", code)[:2] == (0, "x ['a.txt']")

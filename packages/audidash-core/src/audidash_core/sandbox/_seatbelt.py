@@ -5,7 +5,7 @@ Deny by default. Allowed:
   interpreter's installation, and the run's plugin and SDK copies;
 - **write:** only the run's home folder, plus a few device files;
 - **exec:** the interpreter and the system tools;
-- **network:** all of it;
+- **network:** IP (TCP and UDP) and the DNS resolver's socket, but no other unix socket;
 - **file metadata:** everywhere (``stat``), so paths resolve, but not file contents or
   folder listings;
 - **mach services:** a few that the C library uses for user and DNS lookups.
@@ -76,7 +76,11 @@ def build_profile(*, interpreter_root: str, read: Sequence[str], write: Sequence
         f"(allow file-read* {_subpaths(read_paths)} {links})",
         f"(allow file-read* file-write-data file-ioctl {devices})",
         f"(allow file-write* {_subpaths(write)})" if write else "",
-        "(allow network*)",
+        # IP only: a unix socket (docker.sock, an agent's socket) is a network operation too.
+        "(allow network-outbound (remote ip))",
+        "(allow network-bind (local ip))",
+        "(allow network-inbound (local ip))",
+        '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',  # DNS
         "(allow system-socket)",
         f"(allow mach-lookup {mach})",
         '(allow ipc-posix-shm-read-data (ipc-posix-name "apple.shm.notification_center"))',

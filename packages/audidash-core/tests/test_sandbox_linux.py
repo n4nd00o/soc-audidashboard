@@ -224,3 +224,10 @@ def test_nested_user_namespaces_are_disabled_when_supported(
         "print('allowed' if libc.unshare(0x10000000) == 0 else 'denied')"  # CLONE_NEWUSER
     )
     assert _run(backend, tmp_path / "run", code) == (0, "denied")
+
+
+def test_bubblewrap_is_usable_where_ci_requires_it() -> None:
+    """In CI (AUDIDASH_REQUIRE_SANDBOX=1) an installed bwrap must work, not silently skip."""
+    if os.environ.get("AUDIDASH_REQUIRE_SANDBOX") != "1" or not Path("/usr/bin/bwrap").exists():
+        pytest.skip("only where CI requires the sandbox and bubblewrap is installed")
+    assert _bwrap_works()

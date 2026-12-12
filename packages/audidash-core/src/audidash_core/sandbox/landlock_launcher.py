@@ -5,7 +5,8 @@ it runs without site-packages. SPEC_JSON is ``{"read": [...], "write": [...], "d
 folders and files the plugin may read (and execute), may write, and device files it may read
 and write. Missing paths are skipped. ``/proc/self`` (this process, kept by ``execv``) is
 readable. Network access is not restricted, nor is connecting to a path socket such as the
-D-Bus session bus: Landlock controls files only.
+D-Bus session bus. On ABI 6+ the process cannot signal processes or reach abstract unix sockets
+outside its domain; ptrace of outside processes is always denied by Landlock.
 
 Any failure exits with status 126 before the plugin starts; nothing runs unrestricted.
 """
@@ -43,7 +44,15 @@ _READ = EXECUTE | READ_FILE | READ_DIR
 
 
 class _RulesetAttr(ctypes.Structure):
-    _fields_ = [("handled_access_fs", ctypes.c_uint64)]  # net and scope stay unhandled
+    _fields_ = [
+        ("handled_access_fs", ctypes.c_uint64),
+        ("handled_access_net", ctypes.c_uint64),  # 0: the network stays open
+        ("scoped", ctypes.c_uint64),  # ABI 6+: no signals or abstract sockets out of the domain
+    ]
+
+
+_SCOPE_ABSTRACT_UNIX_SOCKET = 1 << 0
+_SCOPE_SIGNAL = 1 << 1
 
 
 class _PathBeneathAttr(ctypes.Structure):
@@ -100,8 +109,13 @@ def restrict(read: Sequence[str], write: Sequence[str], devices: Sequence[str]) 
     libc = _libc()
     if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0):
         raise OSError(ctypes.get_errno(), "PR_SET_NO_NEW_PRIVS failed")
-    attr = _RulesetAttr(handled)
-    ruleset = libc.syscall(_SYS_CREATE_RULESET, ctypes.byref(attr), ctypes.sizeof(attr), 0)
+    if version >= 6:
+        attr = _RulesetAttr(handled, 0, _SCOPE_ABSTRACT_UNIX_SOCKET | _SCOPE_SIGNAL)
+        size = ctypes.sizeof(_RulesetAttr)
+    else:  # older kernels reject the fields they do not know
+        attr = _RulesetAttr(handled, 0, 0)
+        size = ctypes.sizeof(ctypes.c_uint64)
+    ruleset = libc.syscall(_SYS_CREATE_RULESET, ctypes.byref(attr), size, 0)
     if ruleset < 0:
         raise OSError(ctypes.get_errno(), "landlock_create_ruleset failed")
     try:

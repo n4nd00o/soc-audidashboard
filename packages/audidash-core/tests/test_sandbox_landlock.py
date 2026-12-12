@@ -71,7 +71,7 @@ def test_a_contained_child_runs_and_writes_only_home(
     code = (
         "import os\n"
         "out = []\n"
-        f"for path in ({str(secret)!r}, os.path.expanduser('~root'), '/proc/1/environ'):\n"
+        f"for path in ({str(secret)!r}, {str(tmp_path)!r}, {str(Path.home())!r}):\n"
         "    try:\n"
         "        open(path).read() if os.path.isfile(path) else os.listdir(path)\n"
         "        out.append('allowed')\n"
@@ -104,7 +104,7 @@ def test_a_bad_spec_is_refused_before_exec() -> None:
         check=False,
         timeout=30,
     )
-    assert done.returncode != 0
+    assert done.returncode == 126
 
 
 def test_the_hostile_plugin_cannot_read_the_analyst_files(
@@ -167,3 +167,14 @@ def test_signals_to_processes_outside_the_sandbox_are_scoped(
         "    print('denied')"
     )
     assert _run(backend, tmp_path / "run", code)[:2] == (0, "denied")
+
+
+@pytest.mark.parametrize("spec", ['{"read": "not-a-list"}', '{"write": [1]}', "[]"])
+def test_a_malformed_spec_exits_126(spec: str) -> None:
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-I", "-S", landlock_launcher.__file__, spec, "/bin/true"],
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert done.returncode == 126

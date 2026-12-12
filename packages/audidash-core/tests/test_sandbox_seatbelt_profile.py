@@ -48,3 +48,10 @@ def test_ip_networking_is_open_but_unix_sockets_are_not() -> None:
 def test_paths_that_could_break_the_profile_are_refused(bad: str) -> None:
     with pytest.raises(SandboxError):
         build_profile(interpreter_root="/usr", read=[bad], write=[])
+
+
+def test_the_home_folder_is_readable_too() -> None:
+    read_rule = next(
+        line for line in _profile().splitlines() if line.startswith("(allow file-read* (subpath")
+    )
+    assert '(subpath "/private/var/folders/x/run/home")' in read_rule
