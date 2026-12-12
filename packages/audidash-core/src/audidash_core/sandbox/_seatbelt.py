@@ -74,6 +74,8 @@ def build_profile(*, interpreter_root: str, read: Sequence[str], write: Sequence
         "(allow sysctl-read)",
         "(allow file-read-metadata)",
         f"(allow file-read* {_subpaths(read_paths)} {links})",
+        # dyld maps libraries executable: a separate operation that deny default also blocks.
+        f"(allow file-map-executable {_subpaths([*_SYSTEM_READ, interpreter_root])})",
         f"(allow file-read* file-write-data file-ioctl {devices})",
         f"(allow file-write* {_subpaths(write)})" if write else "",
         # IP only: a unix socket (docker.sock, an agent's socket) is a network operation too.

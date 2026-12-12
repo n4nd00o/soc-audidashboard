@@ -1,5 +1,6 @@
 """Linux backends: bubblewrap (preferred) and the shared POSIX pieces."""
 
+import json
 import os
 import subprocess
 import sys
@@ -112,13 +113,20 @@ def test_the_session_bus_and_the_real_home_are_hidden(
     backend: linux.BwrapSandbox, tmp_path: Path
 ) -> None:
     runtime_dir = f"/run/user/{os.getuid()}"
-    real_home = str(Path.home())
+    real_home = Path.home().resolve()
     code = (
-        "import os\n"
-        f"print(os.path.exists({runtime_dir!r}), os.path.exists({real_home!r} + '/.ssh'),"
-        f" os.path.isdir({real_home!r}) and bool(os.listdir({real_home!r})))"
+        "import os, json\n"
+        f"home = {str(real_home)!r}\n"
+        f"print(json.dumps([os.path.exists({runtime_dir!r}), os.path.exists(home + '/.ssh'),"
+        " sorted(os.listdir(home)) if os.path.isdir(home) else []]))"
     )
-    assert _run(backend, tmp_path / "run", code) == (0, "False False False")
+    returncode, out = _run(backend, tmp_path / "run", code)
+    bus_visible, ssh_visible, listing = json.loads(out)
+    assert (returncode, bus_visible, ssh_visible) == (0, False, False)
+    # Only the empty mount-point skeleton of an interpreter installed under the home may show.
+    root = linux.safe_root(linux.real_interpreter(Path(sys.executable)))
+    allowed = {root.relative_to(real_home).parts[0]} if root.is_relative_to(real_home) else set()
+    assert set(listing) <= allowed
 
 
 @needs_bwrap

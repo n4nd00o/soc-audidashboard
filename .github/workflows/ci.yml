@@ -75,6 +75,15 @@ jobs:
         if: runner.os == 'Windows'
         run: uv run audidash sandbox allow-loopback
 
+      # Temporary while the macOS sandbox profile is tuned: print what Seatbelt denies.
+      - name: Seatbelt probe (macos)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          uv run python -c "from audidash_core.sandbox._seatbelt import build_profile as b; print(b(interpreter_root='/usr', read=[], write=[]))" > /tmp/probe.sb
+          /usr/bin/sandbox-exec -f /tmp/probe.sb /usr/bin/true; echo "exit=$?"
+          /usr/bin/log show --last 2m --style compact --predicate 'sender == "Sandbox"' | tail -40
+
       - name: Tests with coverage
         env:
           # Every system: fail instead of falling back to an unisolated run.
