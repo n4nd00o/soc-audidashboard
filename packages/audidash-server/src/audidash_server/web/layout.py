@@ -23,6 +23,7 @@ NAV_ITEMS: tuple[NavItem, ...] = (
     NavItem("runs", "Execuções", "/runs"),
     NavItem("plugins", "Plugins", "/plugins"),
     NavItem("devices", "Dispositivos", "/devices"),
+    NavItem("cli_access", "Acesso pela CLI", "/cli-access"),
     NavItem("users", "Usuários", "/users", admin_only=True),
     NavItem("alerts", "Alertas", "/alerts", admin_only=True),
     NavItem("audit", "Auditoria", "/audit", admin_only=True),
