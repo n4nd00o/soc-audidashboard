@@ -6,6 +6,7 @@ import logging
 import re
 import secrets
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import SecretStr, field_validator, model_validator
@@ -43,6 +44,16 @@ class Settings(BaseSettings):
     # Public URLs shown in the device-enrolment command; empty = derive from the request.
     public_dashboard_url: str = ""
     public_api_url: str = ""
+    # Alerts: the e-mail channel's SMTP server (the password only from the environment) and
+    # whether webhooks may target private addresses (off: blocks SSRF into the local network).
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_tls: Literal["starttls", "implicit"] = "starttls"
+    smtp_from: str = ""
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    alerts_allow_private_webhooks: bool = False
+    alerts_poll_seconds: float = 5.0  # 0 disables the delivery worker
 
     @field_validator("public_dashboard_url", "public_api_url")
     @classmethod

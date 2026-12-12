@@ -101,6 +101,46 @@ impressão digital e pede confirmação; o token vai só por TLS verificado com 
 (confiança no primeiro uso). Sem conferência de verdade, um atacante no primeiro contato pode
 apresentar a própria CA, capturar o token e inscrever o próprio dispositivo.
 
+### Alerts / Alertas
+
+When a run opens findings at or above the limit (critical by default), the server sends one
+message per run and channel by webhook (generic JSON, Slack, Teams, Discord) or e-mail. /
+Quando uma execução abre achados no limite ou acima, o servidor avisa por webhook ou e-mail.
+
+- **What leaves the server.** Titles, severities, the asset, the plugin, counts and a link to
+  the dashboard. Evidence and recommendations never do. / Só títulos, severidade, ativo,
+  plugin e link; nunca evidência nem recomendação.
+- **Titles are untrusted.** They come from uploaded runs, so a compromised device controls
+  them and could try to phish the team. Control, invisible and bidi characters are removed,
+  links are defanged (`hxxps[:]//evil[.]tld`), markdown and mention characters are replaced,
+  Slack markup is escaped, Discord mentions are disabled, and every message says the titles are
+  unverified. / Títulos não são confiáveis: links e markdown são neutralizados.
+- **Flood control.** At most 20 alerts per channel per hour; a 429 answer's `Retry-After` is
+  honoured. / No máximo 20 alertas por canal por hora.
+- **Channel secrets.** A webhook URL usually embeds a token: it is encrypted at rest with a
+  key derived from `AUDIDASH_SECRET_KEY` (HKDF, its own purpose), shown masked, and kept out
+  of logs and the audit log. The SMTP password comes only from `AUDIDASH_SMTP_PASSWORD`.
+  Only admins manage channels. / A URL do webhook fica cifrada e mascarada; a senha do SMTP
+  vem só do ambiente.
+- **SSRF.** Only `https://` URLs without credentials. The host is resolved once and every
+  address must be public (not private, loopback, link-local or reserved) unless
+  `AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS=1`; the connection goes to that address (no DNS
+  rebinding) with TLS verified for the real host, redirects are not followed and the answer
+  is discarded. / Só HTTPS, sem destinos internos, sem redirecionamentos.
+- **E-mail.** Always TLS with certificate checks (STARTTLS or implicit); recipients are
+  validated, and no header can be injected through the subject. / E-mail sempre com TLS.
+- **Delivery.** Alerts are queued in the ingest transaction (nothing is queued for a run that
+  is not stored), sent by a background worker with retries (1 min to 12 h) and claimed
+  atomically, so several server processes never send one at the same time. Delivery is
+  *at least once*: a crash after a send and before it is recorded sends it again after the
+  5-minute lease. A send has a total deadline of 20 s. Stored errors name a host at most, and
+  stay generic when private destinations are allowed. A disabled channel keeps its alerts
+  waiting. / Fila na mesma transação da ingestão, novas tentativas; entrega "pelo menos uma vez".
+- **Limits.** Changing `AUDIDASH_SECRET_KEY` makes stored channel targets unreadable: their
+  alerts fail and the channels must be added again. A finding that is already open and whose
+  severity rises does not alert again. / Trocar a `AUDIDASH_SECRET_KEY` exige recadastrar os
+  canais.
+
 ### Known server limitations / Limitações conhecidas do servidor
 
 - **Per-process, in-memory rate limiter.** The per-IP login limiter lives in process memory: it

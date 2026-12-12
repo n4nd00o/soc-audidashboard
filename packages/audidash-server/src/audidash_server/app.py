@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.types import ASGIApp
 
 from audidash_server import __version__
+from audidash_server.alerts.deliver import AlertWorker
 from audidash_server.api.assets import router as assets_router
 from audidash_server.api.auth_token import router as auth_token_router
 from audidash_server.api.enroll import router as enroll_router
@@ -27,6 +29,7 @@ from audidash_server.auth.sessions import NotAuthenticated, not_authenticated_ha
 from audidash_server.db import init_db, make_engine, make_sessionmaker
 from audidash_server.security_headers import SecurityHeadersMiddleware
 from audidash_server.settings import Settings
+from audidash_server.web.routes_alerts import router as web_alerts_router
 from audidash_server.web.routes_assets import router as web_assets_router
 from audidash_server.web.routes_audit import router as web_audit_router
 from audidash_server.web.routes_devices import router as web_devices_router
@@ -50,9 +53,21 @@ class _OutermostHeadersFastAPI(FastAPI):
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """On shutdown, close the engine's pooled connections (no idle sessions left on the DB)."""
-    yield
-    app.state.engine.dispose()
+    """Run the alert delivery worker while serving; on shutdown stop it and close the pool."""
+    settings: Settings = app.state.settings
+    worker = None
+    if settings.alerts_poll_seconds > 0:
+        worker = AlertWorker(
+            app.state.sessionmaker, settings, interval_s=settings.alerts_poll_seconds
+        )
+        worker.start()
+    app.state.alert_worker = worker
+    try:
+        yield
+    finally:
+        if worker is not None:
+            await asyncio.to_thread(worker.stop)  # never block the event loop on the join
+        app.state.engine.dispose()
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -90,6 +105,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(web_plugins_router)
     app.include_router(web_devices_router)
     app.include_router(web_users_router)
+    app.include_router(web_alerts_router)
     app.include_router(web_audit_router)
     app.include_router(enroll_router)
     app.include_router(auth_token_router)

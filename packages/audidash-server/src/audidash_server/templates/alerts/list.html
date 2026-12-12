@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Alertas · SOC AudiDashboard{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="page-head"><h1>Alertas</h1></div>
+  <p class="hint">Quando uma execução abre achados no limite escolhido ou acima dele, cada canal ativo recebe uma mensagem com os títulos, a severidade, o ativo e um link. Evidência e recomendação nunca saem do servidor.</p>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form class="asset-form" method="post" action="/alerts/settings">
+    <h2>Limite</h2>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="min-severity">Alertar a partir de</label>
+    <select id="min-severity" name="min_severity">
+      {% for severity, label in limits.items() %}<option value="{{ severity.value }}"{% if limit == severity %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <div class="form-actions"><button type="submit">Salvar limite</button></div>
+  </form>
+</section>
+<section class="card">
+  <form class="asset-form" method="post" action="/alerts/channels" autocomplete="off">
+    <h2>Novo canal</h2>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="channel-name">Nome</label>
+    <input id="channel-name" name="name" type="text" value="{{ form_name }}" maxlength="64" required>
+    <label for="channel-kind">Tipo</label>
+    <select id="channel-kind" name="kind" required>
+      {% for kind, label in kinds.items() %}<option value="{{ kind.value }}"{% if form_kind == kind.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <label for="channel-target">URL do webhook ou e-mails (separados por vírgula)</label>
+    <input id="channel-target" name="target" type="text" maxlength="2048" autocomplete="off" required>
+    <p class="hint">A URL do webhook costuma conter um token: ela fica cifrada no servidor e aparece mascarada. Endereços internos (rede privada, loopback) são recusados no envio.{% if not smtp_configured %} O e-mail precisa do servidor SMTP configurado no ambiente (AUDIDASH_SMTP_HOST).{% endif %}</p>
+    <div class="form-actions"><button type="submit">Adicionar canal</button></div>
+  </form>
+</section>
+<section class="card">
+  <div class="page-head"><h2>Canais</h2></div>
+  <div class="table-wrap">
+  <table class="data">
+    <thead><tr><th scope="col">Nome</th><th scope="col">Tipo</th><th scope="col">Destino</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
+    <tbody>
+      {% for channel, masked in channels %}
+      <tr>
+        <td data-label="Nome">{{ channel.name }}</td>
+        <td data-label="Tipo">{{ kinds[channel.kind] }}</td>
+        <td data-label="Destino">{{ masked }}</td>
+        <td data-label="Situação">{{ "Ativo" if channel.enabled else "Desativado" }}</td>
+        <td data-label="Ações" class="row-actions">
+          <form method="post" action="/alerts/channels/{{ channel.id }}/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Enviar alerta de teste</button></form>
+          <form method="post" action="/alerts/channels/{{ channel.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">{{ "Desativar" if channel.enabled else "Ativar" }}</button></form>
+          <form method="post" action="/alerts/channels/{{ channel.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Remover</button></form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5">Nenhum canal cadastrado.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+<section class="card">
+  <div class="page-head"><h2>Últimas entregas</h2></div>
+  <div class="table-wrap">
+  <table class="data">
+    <thead><tr><th scope="col">Criado em</th><th scope="col">Canal</th><th scope="col">Ativo</th><th scope="col">Situação</th><th scope="col">Tentativas</th><th scope="col">Último erro</th></tr></thead>
+    <tbody>
+      {% for delivery, channel_name in history %}
+      <tr>
+        <td data-label="Criado em">{{ delivery.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td data-label="Canal">{{ channel_name }}</td>
+        <td data-label="Ativo">{{ delivery.payload.get("asset", "") }}</td>
+        <td data-label="Situação">{{ status_labels.get(delivery.status, delivery.status) }}</td>
+        <td data-label="Tentativas">{{ delivery.attempts }}</td>
+        <td data-label="Último erro">{{ delivery.last_error or "—" }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6">Nenhuma entrega ainda.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

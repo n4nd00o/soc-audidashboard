@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import audit, clock
+from audidash_server.alerts import outbox
 from audidash_server.models import Asset, Device, FindingEvent, FindingRecord, Run, User
 from audidash_server.services import lifecycle
 
@@ -177,7 +178,8 @@ def ingest_run(
         known = {rec.fingerprint: rec for rec in db.scalars(query)}
 
     new = updated = auto_resolved = 0
-    reopen: list[uuid.UUID] = []
+    reopen: list[FindingRecord] = []
+    opened: list[FindingRecord] = []  # new or re-opened in this run: candidates for an alert
     for fp, finding in reported.items():
         rec = known.get(fp)
         if rec is None:
@@ -196,13 +198,14 @@ def ingest_run(
             _apply(rec, finding)
             db.add(rec)
             event(rec, None, FindingStatus.open)
+            opened.append(rec)
             new += 1
             continue
         _apply(rec, finding)
         rec.last_seen = now
         rec.last_run_id = run_id
         if rec.status is FindingStatus.auto_resolved:
-            reopen.append(rec.id)
+            reopen.append(rec)
         updated += 1
 
     try:
@@ -210,17 +213,18 @@ def ingest_run(
     except IntegrityError:
         db.rollback()  # a concurrent run created the same fingerprint first
         raise IngestError(409, "concurrent upload for this asset; retry") from None
-    for finding_pk in reopen:  # guarded: only a finding still auto_resolved is re-opened
-        lifecycle.transition(
+    for reopened in reopen:  # guarded: only a finding still auto_resolved is re-opened
+        if lifecycle.transition(
             db,
-            finding_pk,
+            reopened.id,
             to_status=FindingStatus.open,
             allowed_from={FindingStatus.auto_resolved},
             user_id=None,
             run_id=run_id,
             justification=None,
             at=now,
-        )
+        ):
+            opened.append(reopened)
 
     if result.status is RunStatus.ok:
         stale = db.scalars(
@@ -264,6 +268,15 @@ def ingest_run(
     run = db.get(Run, run_id)
     assert run is not None  # noqa: S101 - inserted above in this transaction  # nosec B101
     run.ingest_summary = summary
+    outbox.enqueue(
+        db,
+        asset_name=asset.name,
+        asset_id=asset.id,
+        plugin_id=result.plugin_id,
+        run_id=run_id,
+        opened=opened,
+        at=now,
+    )
     audit.record(
         db,
         action="run.ingest",
