@@ -81,17 +81,20 @@ jobs:
         continue-on-error: true
         run: |
           uv run python -c "from audidash_core.sandbox._seatbelt import build_profile as b; print(b(interpreter_root='/usr', read=[], write=[]))" > /tmp/ours.sb
+          set +e
           try() { /usr/bin/sandbox-exec -p "$2" /usr/bin/true 2>/dev/null; echo "$1 exit=$?"; }
-          try allow-default '(version 1)(allow default)'
-          try broad '(version 1)(deny default)(allow process-exec*)(allow process-fork)(allow file-read*)(allow file-map-executable)(allow sysctl-read)(allow mach-lookup)'
-          try broad-no-mach '(version 1)(deny default)(allow process-exec*)(allow process-fork)(allow file-read*)(allow file-map-executable)(allow sysctl-read)'
-          try broad-no-map '(version 1)(deny default)(allow process-exec*)(allow process-fork)(allow file-read*)(allow sysctl-read)(allow mach-lookup)'
-          try ours "$(cat /tmp/ours.sb)"
-          try ours+read-all "$(cat /tmp/ours.sb)(allow file-read*)"
-          try ours+map-all "$(cat /tmp/ours.sb)(allow file-map-executable)"
-          try ours+mach-all "$(cat /tmp/ours.sb)(allow mach-lookup)"
-          try ours+exec-all "$(cat /tmp/ours.sb)(allow process-exec*)"
-          /usr/bin/log show --last 3m --style compact --predicate 'eventMessage CONTAINS "deny("' | grep -i true | tail -30
+          O="$(cat /tmp/ours.sb)"
+          try ours "$O"
+          try ours+read-all "$O(allow file-read*)"
+          try ours+exec-all "$O(allow process-exec*)"
+          try ours+root "$O(allow file-read* (literal \"/\"))"
+          try ours+preboot "$O(allow file-read* (subpath \"/private/preboot\"))"
+          try ours+volumes "$O(allow file-read* (subpath \"/System/Volumes/Preboot\"))"
+          try ours+cryptexes "$O(allow file-read* (subpath \"/System/Cryptexes\") (subpath \"/private/preboot\"))"
+          try ours+var "$O(allow file-read* (subpath \"/private/var\"))"
+          try ours+library "$O(allow file-read* (subpath \"/Library\"))"
+          /usr/bin/sandbox-exec -p "$O" /usr/bin/true; echo "ours-with-stderr exit=$?"
+          /usr/bin/log show --last 3m --style compact --predicate 'eventMessage CONTAINS "deny("' | tail -40
 
       - name: Tests with coverage
         env:
