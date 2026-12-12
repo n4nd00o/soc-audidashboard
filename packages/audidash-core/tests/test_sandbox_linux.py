@@ -1,7 +1,6 @@
 """Linux backends: bubblewrap (preferred) and the shared POSIX pieces."""
 
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -192,7 +191,7 @@ def test_no_bwrap_is_refused(tmp_path: Path) -> None:
         linux.BwrapSandbox(bwrap=tmp_path / "missing")
 
 
-@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+@needs_bwrap
 def test_linux_detects_bubblewrap_first() -> None:
     from audidash_core import sandbox
 

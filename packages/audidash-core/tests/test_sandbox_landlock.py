@@ -1,6 +1,7 @@
 """Linux fallback backend: Landlock (files only; the keyring stays reachable, with a warning)."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -85,7 +86,8 @@ def test_a_contained_child_runs_and_writes_only_home(
 
 
 def test_missing_paths_in_the_spec_are_skipped() -> None:
-    spec = {"read": ["/nonexistent-dir"], "write": [], "devices": []}
+    system = sorted({os.path.realpath(path) for path in ("/usr", "/bin", "/lib", "/lib64")})
+    spec = {"read": ["/nonexistent-dir", *system], "write": [], "devices": []}
     done = subprocess.run(  # noqa: S603
         [sys.executable, "-I", "-S", landlock_launcher.__file__, json.dumps(spec), "/bin/true"],
         capture_output=True,

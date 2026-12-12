@@ -10,6 +10,11 @@ loopback included. ``--die-with-parent`` and the PID namespace end every descend
 
 Ubuntu 24.04 restricts unprivileged user namespaces, so a ``bwrap`` binary is not enough: the
 backend runs a real probe before it is used.
+
+**Landlock** (kernel 5.13+) is the fallback without bubblewrap: :mod:`landlock_launcher` restricts
+the process to the same files and then execs the plugin. It controls files only: a path socket
+such as the D-Bus session bus stays connectable, so the keyring is **not** protected
+(``protects_keyring`` is False and the CLI and the desktop app say so).
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ import sys
 # Reason: a platform guard, not a check; it lets mypy skip this module on other systems.
 assert sys.platform == "linux"  # noqa: S101  # nosec B101
 
+import json
 import os
 
 # Reason: runs bwrap from a fixed system path with an argv list; no shell.
@@ -27,10 +33,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from audidash_core.manifest import Runtime
-from audidash_core.sandbox import SandboxError
+from audidash_core.sandbox import SandboxError, landlock_launcher
 from audidash_core.sandbox._posix import interpreter_root, piped, real_interpreter
 
-__all__ = ["BwrapSandbox", "interpreter_root", "real_interpreter", "safe_root"]
+__all__ = ["BwrapSandbox", "LandlockSandbox", "interpreter_root", "real_interpreter", "safe_root"]
 
 _BWRAP_CANDIDATES = (Path("/usr/bin/bwrap"), Path("/bin/bwrap"))
 _SYSTEM_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32")
@@ -179,3 +185,64 @@ class BwrapSandbox:
             argv, allowed_read=allowed_read, allowed_write=allowed_write, cwd=cwd, env=env
         )
         return piped(command, cwd, _WRAPPER_ENV)
+
+
+_DEVICES = ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty")
+
+
+def _real_system_paths() -> list[str]:
+    """The system folders and files a contained plugin may read, symlinks resolved."""
+    paths = [os.path.realpath(name) for name in (*_SYSTEM_DIRS, *_SYSTEM_FILES)]
+    return sorted({path for path in paths if os.path.exists(path)})
+
+
+class LandlockSandbox:
+    """The Linux Landlock backend (files only); see the module docstring."""
+
+    name = "Landlock"
+    protects_keyring = False
+
+    def __init__(self) -> None:
+        if landlock_launcher.abi() < 1:
+            raise SandboxError("Landlock is not available in this kernel")
+        if getattr(sys, "frozen", False):
+            raise SandboxError("the Landlock launcher needs a Python interpreter")
+        self._launcher = Path(landlock_launcher.__file__)
+        base = Path(getattr(sys, "_base_executable", sys.executable))
+        self._python = real_interpreter(base)
+
+    def loopback_allowed(self) -> bool:
+        return True  # Landlock does not restrict the network
+
+    def exempt_loopback(self) -> bool:
+        return True
+
+    def interpreter(self, runtime: Runtime, exe: Path) -> Path:
+        return real_interpreter(exe)
+
+    def command(
+        self,
+        argv: Sequence[str],
+        *,
+        allowed_read: Sequence[Path],
+        allowed_write: Sequence[Path],
+    ) -> list[str]:
+        """The launcher command line that restricts itself and then execs ``argv``."""
+        read = [*_real_system_paths(), str(safe_root(Path(argv[0]))), *map(str, allowed_read)]
+        spec = {"read": read, "write": [str(p) for p in allowed_write], "devices": list(_DEVICES)}
+        launcher = [str(self._python), "-I", "-S", str(self._launcher)]
+        return [*launcher, json.dumps(spec), *argv]
+
+    def spawn(
+        self,
+        argv: Sequence[str],
+        *,
+        allowed_read: Sequence[Path],
+        allowed_write: Sequence[Path],
+        cwd: Path,
+        env: Mapping[str, str],
+        job: int | None,
+        loopback: bool,
+    ) -> subprocess.Popen[bytes]:
+        command = self.command(argv, allowed_read=allowed_read, allowed_write=allowed_write)
+        return piped(command, cwd, env)
