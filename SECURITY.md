@@ -269,16 +269,35 @@ sistema que limita o que ele pode **ler e escrever**; rede, CPU e memória ficam
   plugins aimed at other targets still cannot reach local services (Docker, databases, a local
   audidash server). A plugin aimed at loopback can reach every local service. / Alvos em
   127.0.0.1 usam um perfil próprio, o único liberado (uma vez, como administrador).
-- **No isolation available.** On Linux and macOS (until their sandbox lands) and for a runtime
-  the sandbox cannot start (Git Bash on Windows), `community` plugins are **blocked**
+- **Linux: bubblewrap, or Landlock.** With a working `bwrap` (install the `bubblewrap`
+  package), the plugin runs in new namespaces with a minimal view of the system: `/usr`, a
+  short list of `/etc` files (DNS, TLS certificates), the interpreter's installation, the
+  run's copies (read-only) and its home (read-write), a private `/proc`, `/dev` and `/tmp`,
+  and a cleared environment. Your home, `/run/user` and the D-Bus socket are not there, so
+  neither your files nor the keyring are. The interpreter's folder is never one that holds
+  your home. Without bubblewrap (or where user namespaces are blocked), Landlock (kernel
+  5.13+) restricts the same files, but it cannot block a path socket: the D-Bus session bus,
+  and with it the **keyring, stays reachable**. The CLI, the desktop app and Configurações
+  then say "isolamento parcial". / No Linux, bubblewrap protege arquivos e chaveiro; só com
+  Landlock, o chaveiro não fica protegido e o app avisa.
+- **macOS: `sandbox-exec`.** A deny-by-default Seatbelt profile: the plugin reads the system,
+  the interpreter's installation and the run's copies, writes only its home, may use the
+  network and a few lookup services, and never reaches the keychain services. File metadata
+  (`stat`) stays readable everywhere, but not contents or folder listings. Apple marks
+  `sandbox-exec` as deprecated; without it, the no-isolation policy applies. / No macOS, um
+  perfil do `sandbox-exec` que nega tudo por padrão e o chaveiro.
+- **No isolation available.** Where no backend works (no bubblewrap and no Landlock on Linux,
+  no `sandbox-exec` on macOS) and for a runtime the sandbox cannot start (Git Bash on
+  Windows), `community` plugins are **blocked**
   (`sandbox_unavailable`). `official` and `verified` plugins run as your user, with a clear
   warning in the CLI and in the desktop app; `RunResult.sandboxed` records it. `audidash
   sandbox status` and Configurações show the state. / Sem isolamento, plugins `community` são
   bloqueados; `official` e `verified` rodam com aviso.
 - **Limits.** The network stays open, so a hostile plugin can still send what it can read in
   its own run (its payload, including cloud tokens) anywhere. CPU and memory are not limited
-  beyond the timeout. The profile's own folder under `%LOCALAPPDATA%\Packages` is writable by
-  every run, so one run can leave data for a later one. A flaw in the operating system's
+  beyond the timeout. On Windows the profile's own folder under `%LOCALAPPDATA%\Packages` is
+  writable by every run, so one run can leave data for a later one. On Windows a contained
+  plugin may be denied the `NUL` device. A flaw in the operating system's
   sandbox is out of scope. / Limites: rede aberta, sem limite de CPU e memória, a pasta do
   perfil é compartilhada entre execuções, e falhas do próprio sistema ficam fora do escopo.
 
