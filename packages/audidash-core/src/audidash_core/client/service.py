@@ -326,6 +326,17 @@ def login(
     return grant
 
 
+def login_with_code(
+    code: str, *, directory: Path, transport: httpx.BaseTransport | None = None
+) -> TokenGrant:
+    """Log in with a one-time code from the dashboard (SSO users) and store the API token."""
+    config = require_enrolled(directory)
+    with ApiClient(config, transport) as client:
+        grant = client.login_with_code(code)
+    client_config.save_token(directory, grant.access_token, grant.expires_at)
+    return grant
+
+
 # ---------------------------------------------------------------- assets
 
 
