@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from audidash_server.alerts import webhook as webhook_module
 from audidash_server.alerts.webhook import WebhookError, send_webhook
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -206,3 +207,52 @@ def test_an_error_never_echoes_the_url_path(hooks_test_resolves_to_loopback: lis
     with pytest.raises(WebhookError) as caught:
         send_webhook(f"https://{HOST}/services/T/B/SECRET-TOKEN", {}, allow_private=False)
     assert "SECRET-TOKEN" not in str(caught.value)
+
+
+@pytest.mark.parametrize("address", ["64:ff9b::a00:1", "::a00:1", "::ffff:10.0.0.1"])
+def test_ipv6_forms_of_private_ipv4_are_refused(
+    address: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *a, **k: [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (address, port))],
+    )
+    with pytest.raises(WebhookError, match="private"):
+        send_webhook("https://hooks.example.com/x", {}, allow_private=False)
+
+
+def test_a_slow_server_is_cut_at_the_total_deadline(
+    monkeypatch: pytest.MonkeyPatch, hooks_test_resolves_to_loopback: list[str]
+) -> None:
+    import time
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    port = listener.getsockname()[1]
+    monkeypatch.setattr(webhook_module, "TOTAL_DEADLINE_S", 1.0)
+    started = time.monotonic()
+    with pytest.raises(WebhookError):  # accepts the TCP connection, never answers the TLS hello
+        send_webhook(f"https://{HOST}:{port}/x", {}, allow_private=True)
+    assert time.monotonic() - started < 5
+    listener.close()
+
+
+def test_with_private_targets_allowed_errors_stay_generic(
+    hooks_test_resolves_to_loopback: list[str],
+) -> None:
+    with pytest.raises(WebhookError) as caught:
+        send_webhook(f"https://{HOST}:1/x", {}, allow_private=True)
+    assert "Refused" not in str(caught.value) and "Timeout" not in str(caught.value)
+
+
+def test_a_429_carries_the_retry_after(
+    server: Any, hooks_test_resolves_to_loopback: list[str]
+) -> None:
+    srv = server(429, {"Retry-After": "120"})
+    with pytest.raises(WebhookError) as caught:
+        send_webhook(
+            f"https://{HOST}:{srv.port}/x", {}, allow_private=True, ssl_context=srv.client_context()
+        )
+    assert caught.value.retry_after == 120

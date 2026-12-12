@@ -115,3 +115,29 @@ def test_an_email_subject_never_carries_header_injection() -> None:
 def test_email_is_not_a_webhook_format(kind: AlertChannelKind) -> None:
     with pytest.raises(ValueError):
         render_webhook(kind, _payload(), DASHBOARD)
+
+
+def test_links_and_markup_in_titles_are_neutralised() -> None:
+    payload = _payload(
+        findings=[{"title": "Reautentique em https://evil.tld/login [aqui](https://x.y) @all *já*",
+                   "severity": "critical"}]
+    )  # fmt: skip
+    for kind in (AlertChannelKind.slack, AlertChannelKind.discord, AlertChannelKind.teams):
+        text = json.dumps(render_webhook(kind, payload, DASHBOARD), ensure_ascii=False)
+        assert "https://evil.tld" not in text
+        assert "](https://x.y)" not in text
+        assert "@all" not in text
+        assert "evil[.]tld" in text or "evil.tld" not in text
+    _, body = render_email(payload, DASHBOARD)
+    assert "https://evil.tld" not in body
+
+
+def test_messages_say_that_titles_are_unverified() -> None:
+    text = render_webhook(AlertChannelKind.slack, _payload(), DASHBOARD)["text"]
+    assert "não verificados" in text
+
+
+def test_invisible_and_bidi_characters_are_removed() -> None:
+    payload = _payload(findings=[{"title": "ok‮gnp.exe​ fim", "severity": "critical"}])
+    text = render_webhook(AlertChannelKind.slack, payload, DASHBOARD)["text"]
+    assert "‮" not in text and "​" not in text and " " not in text

@@ -168,3 +168,12 @@ def test_only_the_first_ten_titles_are_listed(api: Any) -> None:
     (delivery,) = _deliveries(api)
     assert delivery.payload["total"] == 14
     assert len(delivery.payload["findings"]) == 10
+
+
+def test_a_flood_of_runs_is_capped_per_channel_and_hour(api: Any) -> None:
+    from audidash_server.alerts.outbox import MAX_PER_CHANNEL_HOUR
+
+    _add_channel(api)
+    for i in range(MAX_PER_CHANNEL_HOUR + 5):
+        _upload(api, _result([_finding(f"F-{i:03d}")]))
+    assert len(_deliveries(api)) == MAX_PER_CHANNEL_HOUR

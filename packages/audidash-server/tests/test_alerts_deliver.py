@@ -151,13 +151,36 @@ def test_alerts_not_yet_due_wait(env: Any) -> None:
     assert env.sent == []
 
 
-def test_a_disabled_channel_drops_its_alerts(env: Any) -> None:
-    delivery = env.queue(env.channel(enabled=False))
-    env.run()
+def test_a_disabled_channel_keeps_its_alerts_waiting(env: Any) -> None:
+    channel = env.channel(enabled=False)
+    delivery = env.queue(channel)
+    assert env.run() == 0
     assert env.sent == []
     row = env.get(delivery)
-    assert row.status == "failed"
-    assert row.last_error == "canal desativado"
+    assert (row.status, row.attempts) == ("pending", 0)
+    with env.maker() as db:
+        db.get(AlertChannel, channel).enabled = True
+        db.commit()
+    assert env.run() == 1
+    assert env.get(delivery).status == "sent"
+
+
+def test_a_channel_deleted_mid_send_does_not_break_the_cycle(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = env.channel()
+    env.queue(channel)
+
+    def delete_then_send(url: str, body: Any, *, allow_private: bool) -> None:
+        from sqlalchemy import delete
+
+        with env.maker() as db:
+            db.execute(delete(AlertDelivery))
+            db.execute(delete(AlertChannel))
+            db.commit()
+
+    monkeypatch.setattr(deliver, "send_webhook", delete_then_send)
+    assert env.run() == 0  # nothing left to record, and no exception
 
 
 def test_an_unreadable_target_fails_without_retry(env: Any) -> None:
@@ -220,3 +243,49 @@ def test_smtp_settings_keep_the_password_secret() -> None:
     assert settings.smtp_port == 587
     assert settings.smtp_tls == "starttls"
     assert settings.alerts_allow_private_webhooks is False
+
+
+def test_a_rate_limited_webhook_waits_for_retry_after(env: Any) -> None:
+    delivery = env.queue(env.channel())
+    error = WebhookError("hooks.slack.com answered 429")
+    error.retry_after = 900
+    env.failures.append(error)
+    env.run()
+    row = env.get(delivery)
+    assert row.status == "pending"
+    assert row.next_attempt_at == NOW + timedelta(seconds=900)
+
+
+def test_the_retry_time_counts_from_after_the_send(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    delivery = env.queue(env.channel())
+
+    def slow_failure(url: str, body: Any, *, allow_private: bool) -> None:
+        env.current["now"] = NOW + timedelta(seconds=40)  # the send took 40 s
+        raise WebhookError("down")
+
+    monkeypatch.setattr(deliver, "send_webhook", slow_failure)
+    env.run()
+    expected = NOW + timedelta(seconds=40 + BACKOFF_S[0])
+    assert env.get(delivery).next_attempt_at == expected
+
+
+def test_one_broken_delivery_does_not_stop_the_others(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = env.queue(env.channel())
+    second = env.queue(env.channel())
+    real = deliver.deliver_one
+    calls: list[uuid.UUID] = []
+
+    def flaky(maker: Any, delivery_id: uuid.UUID, settings: Any) -> bool:
+        calls.append(delivery_id)
+        if delivery_id == first:
+            raise RuntimeError("database hiccup")
+        return real(maker, delivery_id, settings)
+
+    monkeypatch.setattr(deliver, "deliver_one", flaky)
+    assert env.run() == 1
+    assert set(calls) == {first, second}
+    assert env.get(second).status == "sent"

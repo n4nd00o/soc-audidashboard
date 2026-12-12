@@ -168,3 +168,24 @@ def test_the_history_shows_deliveries_escaped(app_client: TestClient, admin: str
     page = app_client.get("/alerts", headers=HTML).text
     assert "&lt;b&gt;hooks.slack.com answered 500" in page
     assert "Falhou" in page
+
+
+def test_a_disabled_channel_cannot_be_tested(app_client: TestClient, admin: str) -> None:
+    _add(app_client, admin)
+    (channel,) = _all(app_client, AlertChannel)
+    _post(app_client, f"/alerts/channels/{channel.id}/toggle", admin)
+    assert _post(app_client, f"/alerts/channels/{channel.id}/test", admin).status_code == 409
+    assert _all(app_client, AlertDelivery) == []
+
+
+def test_the_app_lifespan_starts_and_stops_the_worker(settings: Any) -> None:
+    from audidash_server.app import create_app
+
+    app = create_app(settings.model_copy(update={"alerts_poll_seconds": 0.05}))
+    with TestClient(app):
+        worker = app.state.alert_worker
+        assert worker is not None and worker.alive
+    assert not worker.alive
+    idle = create_app(settings.model_copy(update={"alerts_poll_seconds": 0}))
+    with TestClient(idle):
+        assert idle.state.alert_worker is None
