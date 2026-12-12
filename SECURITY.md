@@ -278,7 +278,10 @@ sistema que limita o que ele pode **ler e escrever**; rede, CPU e memória ficam
   your home. Without bubblewrap (or where user namespaces are blocked), Landlock (kernel
   5.13+) restricts the same files, but it cannot block a path socket: the D-Bus session bus,
   and with it the **keyring, stays reachable**. The CLI, the desktop app and Configurações
-  then say "isolamento parcial". / No Linux, bubblewrap protege arquivos e chaveiro; só com
+  then say "isolamento parcial". Ubuntu 24.04 blocks bubblewrap's user namespaces until an
+  AppArmor profile allows them (`/etc/apparmor.d/bwrap` with `profile bwrap /usr/bin/bwrap
+  flags=(unconfined) { userns, }`, then `sudo apparmor_parser -r /etc/apparmor.d/bwrap`);
+  `audidash sandbox status` shows which mechanism is in use. / No Linux, bubblewrap protege arquivos e chaveiro; só com
   Landlock, o chaveiro não fica protegido e o app avisa.
 - **macOS: `sandbox-exec`.** A deny-by-default Seatbelt profile: the plugin reads the system,
   the interpreter's installation and the run's copies, writes only its home, may use the
