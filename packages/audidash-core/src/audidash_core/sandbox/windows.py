@@ -18,6 +18,8 @@ Windows keeps an AppContainer from connecting to this machine (127.0.0.1) unless
 is exempted, which needs an administrator once: :func:`allow_loopback` (loopback profile only).
 """
 
+from __future__ import annotations
+
 import sys
 
 # Reason: a platform guard, not a check; it lets mypy skip this module on other systems.

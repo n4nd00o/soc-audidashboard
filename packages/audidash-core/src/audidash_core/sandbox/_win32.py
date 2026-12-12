@@ -1,5 +1,7 @@
 """ctypes bindings for the AppContainer backend: profile, SIDs and folder grants (Windows only)."""
 
+from __future__ import annotations
+
 import sys
 
 # Reason: a platform guard, not a check; it lets mypy skip this module on other systems.

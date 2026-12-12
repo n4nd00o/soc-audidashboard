@@ -6,6 +6,8 @@ interface the runner uses. Only the three pipe ends are inherited (an explicit h
 the process starts inside the caller's kill-on-close Job object when one is given.
 """
 
+from __future__ import annotations
+
 import sys
 
 # Reason: a platform guard, not a check; it lets mypy skip this module on other systems.
