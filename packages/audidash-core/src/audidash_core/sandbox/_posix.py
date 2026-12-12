@@ -27,6 +27,19 @@ def interpreter_root(exe: Path) -> Path:
     return parent.parent if parent.name == "bin" else parent
 
 
+def safe_root(exe: Path) -> Path:
+    """The folder to expose for interpreter ``exe``, never one that holds the user's home.
+
+    ``/bin/bash`` on a non-merged system would give ``/``, and ``~/bin/python3`` would give
+    ``~``: fall back to the executable's own folder, and refuse if even that holds the home.
+    """
+    home = Path.home().resolve()
+    for candidate in (interpreter_root(exe), exe.parent):
+        if candidate != Path("/") and not home.is_relative_to(candidate):
+            return candidate
+    raise SandboxError(f"cannot expose the folder of {exe} without the user's home")
+
+
 def piped(argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> subprocess.Popen[bytes]:
     """Start ``argv`` (the sandbox wrapper) in its own session with stdio pipes."""
     # Reason: argv list built by the backend, shell=False; the plugin path is verified.

@@ -34,7 +34,7 @@ from pathlib import Path
 
 from audidash_core.manifest import Runtime
 from audidash_core.sandbox import SandboxError, landlock_launcher
-from audidash_core.sandbox._posix import interpreter_root, piped, real_interpreter
+from audidash_core.sandbox._posix import interpreter_root, piped, real_interpreter, safe_root
 
 __all__ = ["BwrapSandbox", "LandlockSandbox", "interpreter_root", "real_interpreter", "safe_root"]
 
@@ -62,19 +62,6 @@ _SYSTEM_FILES = (
 )
 _PROBE_TIMEOUT_S = 15
 _WRAPPER_ENV = {"PATH": "/usr/bin:/bin"}
-
-
-def safe_root(exe: Path) -> Path:
-    """The folder to expose for interpreter ``exe``, never one that holds the user's home.
-
-    ``/bin/bash`` on a non-merged system would give ``/``, and ``~/bin/python3`` would give
-    ``~``: fall back to the executable's own folder, and refuse if even that holds the home.
-    """
-    home = Path.home().resolve()
-    for candidate in (interpreter_root(exe), exe.parent):
-        if candidate != Path("/") and not home.is_relative_to(candidate):
-            return candidate
-    raise SandboxError(f"cannot expose the folder of {exe} without the user's home")
 
 
 def _system_args() -> list[str]:

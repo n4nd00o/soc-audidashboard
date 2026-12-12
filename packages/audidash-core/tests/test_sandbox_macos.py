@@ -74,7 +74,9 @@ def test_files_outside_the_grants_are_denied(
     code = (
         "import os\n"
         "out = []\n"
-        f"for action in (lambda: open({str(secret)!r}).read(), lambda: os.listdir({real_home!r})):\n"
+        f"read = lambda: open({str(secret)!r}).read()\n"
+        f"listing = lambda: os.listdir({real_home!r})\n"
+        "for action in (read, listing):\n"
         "    try:\n"
         "        action(); out.append('allowed')\n"
         "    except OSError:\n"

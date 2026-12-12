@@ -67,8 +67,8 @@ jobs:
 
       - name: Tests with coverage
         env:
-          # Windows and Linux: fail instead of falling back to an unisolated run.
-          AUDIDASH_REQUIRE_SANDBOX: ${{ runner.os != 'macOS' && '1' || '' }}
+          # Every system: fail instead of falling back to an unisolated run.
+          AUDIDASH_REQUIRE_SANDBOX: "1"
           # Windows: check the keyring with a throwaway credential.
           AUDIDASH_SANDBOX_KEYRING_TEST: ${{ runner.os == 'Windows' && '1' || '' }}
         run: uv run pytest --cov --cov-fail-under=85

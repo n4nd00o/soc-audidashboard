@@ -6,7 +6,8 @@ port and cloud plugins need it). ``current()`` is the backend of this system, or
 is none; the runner then applies the no-isolation policy (community plugins are blocked).
 
 Windows uses an AppContainer (:mod:`audidash_core.sandbox.windows`); Linux uses bubblewrap, or
-Landlock without it (:mod:`audidash_core.sandbox.linux`). macOS has no backend yet.
+Landlock without it (:mod:`audidash_core.sandbox.linux`); macOS uses ``sandbox-exec``
+(:mod:`audidash_core.sandbox.macos`).
 """
 
 import contextlib
@@ -112,6 +113,11 @@ def _detect() -> Sandbox | None:
             return linux.BwrapSandbox()
         with contextlib.suppress(SandboxError, OSError):
             return linux.LandlockSandbox()
+    elif sys.platform == "darwin":
+        from audidash_core.sandbox import macos  # noqa: PLC0415 - macOS only
+
+        with contextlib.suppress(SandboxError, OSError):
+            return macos.SeatbeltSandbox()
     return None
 
 

@@ -40,7 +40,7 @@ def test_the_network_is_open() -> None:
     assert "(allow network*)" in _profile()
 
 
-@pytest.mark.parametrize("bad", ['/tmp/a"b', "/tmp/a\nb", "/tmp/a\\b", "relative/path"])
+@pytest.mark.parametrize("bad", ['/var/a"b', "/var/a\nb", "/var/a\\b", "relative/path"])
 def test_paths_that_could_break_the_profile_are_refused(bad: str) -> None:
     with pytest.raises(SandboxError):
         build_profile(interpreter_root="/usr", read=[bad], write=[])
