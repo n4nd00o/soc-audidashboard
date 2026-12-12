@@ -163,7 +163,10 @@ def prepare_sandbox_for_tests(factory: Any, monkeypatch: Any) -> None:
         monkeypatch.setattr(windows, "default_runtime_cache", lambda: cache)
     if sandbox.current() is None:
         if os.environ.get(_REQUIRE_SANDBOX_ENV) == "1":
-            raise AssertionError(f"{_REQUIRE_SANDBOX_ENV}=1 but this system has no sandbox")
+            reasons = "; ".join(sandbox.detection_errors()) or "no backend for this system"
+            raise AssertionError(
+                f"{_REQUIRE_SANDBOX_ENV}=1 but this system has no sandbox: {reasons}"
+            )
         monkeypatch.setattr(sandbox, "current", PassthroughSandbox)
 
 

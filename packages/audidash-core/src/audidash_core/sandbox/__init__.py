@@ -10,12 +10,11 @@ Landlock without it (:mod:`audidash_core.sandbox.linux`); macOS uses ``sandbox-e
 (:mod:`audidash_core.sandbox.macos`).
 """
 
-import contextlib
 import ipaddress
 import re
 import socket
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -100,25 +99,37 @@ _backend: Sandbox | None = None
 _probed = False
 
 
+_errors: list[str] = []
+
+
+def _try(factory: Callable[[], Sandbox]) -> Sandbox | None:
+    try:
+        return factory()
+    except (SandboxError, OSError) as exc:
+        _errors.append(f"{type(exc).__name__}: {exc}")
+        return None
+
+
 def _detect() -> Sandbox | None:
+    _errors.clear()
     if sys.platform == "win32":
         from audidash_core.sandbox import windows  # noqa: PLC0415 - Windows only
 
-        with contextlib.suppress(SandboxError, OSError):
-            return windows.AppContainerSandbox()
-    elif sys.platform == "linux":
+        return _try(windows.AppContainerSandbox)
+    if sys.platform == "linux":
         from audidash_core.sandbox import linux  # noqa: PLC0415 - Linux only
 
-        with contextlib.suppress(SandboxError, OSError):
-            return linux.BwrapSandbox()
-        with contextlib.suppress(SandboxError, OSError):
-            return linux.LandlockSandbox()
-    elif sys.platform == "darwin":
+        return _try(linux.BwrapSandbox) or _try(linux.LandlockSandbox)
+    if sys.platform == "darwin":
         from audidash_core.sandbox import macos  # noqa: PLC0415 - macOS only
 
-        with contextlib.suppress(SandboxError, OSError):
-            return macos.SeatbeltSandbox()
+        return _try(macos.SeatbeltSandbox)
     return None
+
+
+def detection_errors() -> list[str]:
+    """Why each backend tried by the last detection could not be used (for diagnostics)."""
+    return list(_errors)
 
 
 def current() -> Sandbox | None:
