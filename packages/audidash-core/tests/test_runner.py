@@ -73,7 +73,8 @@ def make_plugin(
 
 @pytest.fixture
 def no_sandbox(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run unsandboxed, for tests whose plugin must leave a trace outside its run folder.
+    """Run unsandboxed, for tests whose plugin must leave a trace outside its run folder, or
+    report a host PID (a PID namespace, as with bubblewrap, renumbers the plugin's processes).
 
     The sandbox would deny that write, so "the plugin did not run" could not be told apart
     from "the plugin ran but could not write". Callers pass ``allow_unsandboxed=True``.
@@ -194,7 +195,7 @@ def test_credentials_via_stdin_only(tmp_path: Path) -> None:
     assert secret not in result.model_dump_json()
 
 
-def test_timeout_kills_tree(tmp_path: Path) -> None:
+def test_timeout_kills_tree(tmp_path: Path, no_sandbox: None) -> None:
     body = """\
     import subprocess, time
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -204,7 +205,7 @@ def test_timeout_kills_tree(tmp_path: Path) -> None:
     """
     plugin = make_plugin(tmp_path, body)
     started = time.monotonic()
-    result = run_local(plugin, _input(), timeout_s=5)
+    result = run_local(plugin, _input(), timeout_s=5, allow_unsandboxed=True)
     assert time.monotonic() - started < 30
     assert result.status is RunStatus.timeout
     assert result.findings == []
@@ -352,7 +353,7 @@ def test_unexpected_exception_becomes_internal_error(
     assert result.reason == "internal_error:RuntimeError"
 
 
-def test_leftover_children_killed_after_normal_exit(tmp_path: Path) -> None:
+def test_leftover_children_killed_after_normal_exit(tmp_path: Path, no_sandbox: None) -> None:
     body = """\
     import subprocess
     kwargs = {}
@@ -370,7 +371,7 @@ def test_leftover_children_killed_after_normal_exit(tmp_path: Path) -> None:
     """
     plugin = make_plugin(tmp_path, body)
     started = time.monotonic()
-    result = run_local(plugin, _input(), timeout_s=20)
+    result = run_local(plugin, _input(), timeout_s=20, allow_unsandboxed=True)
     assert time.monotonic() - started < 15
     assert result.status is RunStatus.ok, (result.reason, result.stderr_tail)
     pid = int(result.warnings[0].removeprefix("pid:"))

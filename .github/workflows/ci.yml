@@ -45,7 +45,17 @@ jobs:
 
       - name: Qt system libraries (ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 bubblewrap
+
+      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; this is the
+      # documented way to let bubblewrap (and only it) create them, as SECURITY.md tells users.
+      - name: Allow bubblewrap user namespaces (ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' \
+            | sudo tee /etc/apparmor.d/bwrap >/dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
 
       - name: Install (locked)
         run: uv sync --locked
@@ -67,8 +77,9 @@ jobs:
 
       - name: Tests with coverage
         env:
-          # Windows: fail instead of falling back to an unisolated run, and check the keyring.
-          AUDIDASH_REQUIRE_SANDBOX: ${{ runner.os == 'Windows' && '1' || '' }}
+          # Every system: fail instead of falling back to an unisolated run.
+          AUDIDASH_REQUIRE_SANDBOX: "1"
+          # Windows: check the keyring with a throwaway credential.
           AUDIDASH_SANDBOX_KEYRING_TEST: ${{ runner.os == 'Windows' && '1' || '' }}
         run: uv run pytest --cov --cov-fail-under=85
 

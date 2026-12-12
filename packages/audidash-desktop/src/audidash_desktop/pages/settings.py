@@ -83,7 +83,12 @@ class SettingsPanel(QWidget):
         self.theme_combo.currentIndexChanged.connect(self._on_theme_index)
 
         backend = sandbox.current()  # no loopback probe here: it starts a process
-        self.sandbox_label = plain_label(sandbox_summary(backend.name if backend else None))
+        summary = (
+            sandbox_summary(backend.name, protects_keyring=backend.protects_keyring)
+            if backend
+            else sandbox_summary(None, protects_keyring=False)
+        )
+        self.sandbox_label = plain_label(summary)
         self.sandbox_label.setWordWrap(True)
 
         form = QFormLayout()

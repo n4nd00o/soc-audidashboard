@@ -287,9 +287,10 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
   official catalog.
 - **Plan 5** (`0.5.0-alpha.1`): cloud audits with 13 read-only plugins (6 AWS, 4 Azure, 3 GCP),
   a pinned account, short-lived tokens and partial checks that keep the other findings open.
-- **Milestone 5** (in progress): plugin isolation. On Windows every local plugin runs in an
-  AppContainer and cannot read your files or the keyring; Linux and macOS come next. Without
-  isolation, `community` plugins do not run (`audidash sandbox status`).
+- **Milestone 5**: plugin isolation. Every local plugin runs isolated and cannot read your
+  files or the keyring: an AppContainer on Windows, bubblewrap on Linux (Landlock without it,
+  protecting files only) and `sandbox-exec` on macOS. Without isolation, `community` plugins
+  do not run (`audidash sandbox status`).
 - **Next:** alerts and SSO.
 
 ## Contributing and security

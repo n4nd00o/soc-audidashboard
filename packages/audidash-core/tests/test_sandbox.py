@@ -93,14 +93,19 @@ def test_other_targets_are_not_loopback(target: str) -> None:
     assert not sandbox.is_loopback_target(target)
 
 
-def test_windows_has_an_appcontainer_sandbox() -> None:
+def test_each_system_detects_its_sandbox() -> None:
     backend = sandbox._detect()  # the real detection, not the test stand-in
     if sys.platform == "win32":
         assert backend is not None
         assert backend.name == "AppContainer"
         assert backend.protects_keyring
-    else:  # Linux and macOS arrive in the next PR; until then the no-isolation policy applies
-        assert backend is None
+    elif sys.platform.startswith("linux"):
+        assert backend is not None, "neither bubblewrap nor Landlock works here"
+        assert backend.name in ("bubblewrap", "Landlock")
+    else:
+        assert backend is not None
+        assert backend.name == "Seatbelt"
+        assert backend.protects_keyring
 
 
 def test_status_describes_the_current_backend(monkeypatch: pytest.MonkeyPatch) -> None:

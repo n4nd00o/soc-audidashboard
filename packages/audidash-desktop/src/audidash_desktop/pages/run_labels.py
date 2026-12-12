@@ -6,8 +6,8 @@ from audidash_core.cli_format import clean_line
 from audidash_core.client.api import UploadSummary
 from audidash_core.findings import FindingStatus
 from audidash_core.manifest import Execution
+from audidash_core.messages import KEYRING_UNPROTECTED, UNSANDBOXED_COMMUNITY, UNSANDBOXED_WARNING
 from audidash_core.messages import REASON_LABELS as CORE_REASON_LABELS
-from audidash_core.messages import UNSANDBOXED_COMMUNITY, UNSANDBOXED_WARNING
 from audidash_core.runner import RunResult, RunStatus
 from audidash_core.scoring import Band, Criticality, ScoredFinding, asset_score, band
 
@@ -96,6 +96,7 @@ def sandbox_note(entry: CatalogEntry | None) -> str:
     """What the Executar page says about isolation for ``entry`` ("" when it runs isolated)."""
     if entry is None or entry.manifest.execution is Execution.remote:
         return ""  # a remote plugin runs on its target, not on this machine
-    if sandbox.current() is not None:
-        return ""
+    backend = sandbox.current()
+    if backend is not None:
+        return "" if backend.protects_keyring else KEYRING_UNPROTECTED
     return UNSANDBOXED_COMMUNITY if entry.trust is Trust.community else UNSANDBOXED_WARNING

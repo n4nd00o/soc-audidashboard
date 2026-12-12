@@ -5,16 +5,16 @@ interpreter, and it can write only to its own temporary folder. The network stay
 port and cloud plugins need it). ``current()`` is the backend of this system, or None when there
 is none; the runner then applies the no-isolation policy (community plugins are blocked).
 
-Windows uses an AppContainer (:mod:`audidash_core.sandbox.windows`). Linux and macOS have no
-backend yet.
+Windows uses an AppContainer (:mod:`audidash_core.sandbox.windows`); Linux uses bubblewrap, or
+Landlock without it (:mod:`audidash_core.sandbox.linux`); macOS uses ``sandbox-exec``
+(:mod:`audidash_core.sandbox.macos`).
 """
 
-import contextlib
 import ipaddress
 import re
 import socket
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -99,13 +99,37 @@ _backend: Sandbox | None = None
 _probed = False
 
 
+_errors: list[str] = []
+
+
+def _try(factory: Callable[[], Sandbox]) -> Sandbox | None:
+    try:
+        return factory()
+    except (SandboxError, OSError) as exc:
+        _errors.append(f"{type(exc).__name__}: {exc}")
+        return None
+
+
 def _detect() -> Sandbox | None:
+    _errors.clear()
     if sys.platform == "win32":
         from audidash_core.sandbox import windows  # noqa: PLC0415 - Windows only
 
-        with contextlib.suppress(SandboxError, OSError):
-            return windows.AppContainerSandbox()
+        return _try(windows.AppContainerSandbox)
+    if sys.platform == "linux":
+        from audidash_core.sandbox import linux  # noqa: PLC0415 - Linux only
+
+        return _try(linux.BwrapSandbox) or _try(linux.LandlockSandbox)
+    if sys.platform == "darwin":
+        from audidash_core.sandbox import macos  # noqa: PLC0415 - macOS only
+
+        return _try(macos.SeatbeltSandbox)
     return None
+
+
+def detection_errors() -> list[str]:
+    """Why each backend tried by the last detection could not be used (for diagnostics)."""
+    return list(_errors)
 
 
 def current() -> Sandbox | None:
@@ -127,6 +151,12 @@ def status() -> SandboxStatus:
         protects_keyring=backend.protects_keyring,
         loopback_allowed=backend.loopback_allowed(),
     )
+
+
+def status_protects_keyring() -> bool:
+    """True unless the current sandbox protects files only (cheap: starts no process)."""
+    backend = current()
+    return backend is None or backend.protects_keyring
 
 
 def may_run_unsandboxed(trust: Trust) -> bool:
