@@ -198,3 +198,29 @@ def test_linux_detects_bubblewrap_first() -> None:
     detected = sandbox._detect()
     assert detected is not None
     assert detected.name == "bubblewrap"
+
+
+def test_only_the_tls_certificates_of_etc_ssl_are_bound(tmp_path: Path) -> None:
+    command = linux.BwrapSandbox.__new__(linux.BwrapSandbox)
+    command._bwrap = Path("/usr/bin/bwrap")
+    command._disable_userns = False
+    args = command.command(
+        [sys.executable], allowed_read=[], allowed_write=[tmp_path], cwd=tmp_path, env={}
+    )
+    bound = {args[i + 1] for i, arg in enumerate(args) if arg == "--ro-bind"}
+    assert "/etc/ssl" not in bound
+    assert not any(path.startswith("/etc/ssl/private") for path in bound)
+
+
+@needs_bwrap
+def test_nested_user_namespaces_are_disabled_when_supported(
+    backend: linux.BwrapSandbox, tmp_path: Path
+) -> None:
+    if not backend._disable_userns:
+        pytest.skip("this bwrap has no --disable-userns")
+    code = (
+        "import ctypes, os\n"
+        "libc = ctypes.CDLL(None, use_errno=True)\n"
+        "print('allowed' if libc.unshare(0x10000000) == 0 else 'denied')"  # CLONE_NEWUSER
+    )
+    assert _run(backend, tmp_path / "run", code) == (0, "denied")

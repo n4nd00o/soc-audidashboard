@@ -36,8 +36,12 @@ def test_the_keychain_and_the_users_home_are_not_granted() -> None:
     assert '(subpath "/Users/u")' not in profile
 
 
-def test_the_network_is_open() -> None:
-    assert "(allow network*)" in _profile()
+def test_ip_networking_is_open_but_unix_sockets_are_not() -> None:
+    profile = _profile()
+    assert "(allow network*)" not in profile
+    assert "(allow network-outbound (remote ip))" in profile
+    assert '(allow network-outbound (literal "/private/var/run/mDNSResponder"))' in profile
+    assert "docker.sock" not in profile
 
 
 @pytest.mark.parametrize("bad", ['/var/a"b', "/var/a\nb", "/var/a\\b", "relative/path"])

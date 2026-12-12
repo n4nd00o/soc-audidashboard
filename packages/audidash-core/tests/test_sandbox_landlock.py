@@ -152,3 +152,18 @@ def test_no_landlock_means_no_backend(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(landlock_launcher, "abi", lambda: 0)
     with pytest.raises(SandboxError):
         linux.LandlockSandbox()
+
+
+def test_signals_to_processes_outside_the_sandbox_are_scoped(
+    backend: linux.LandlockSandbox, tmp_path: Path
+) -> None:
+    if landlock_launcher.abi() < 6:
+        pytest.skip("signal scoping needs Landlock ABI 6")
+    code = (
+        "import os\n"
+        "try:\n"
+        f"    os.kill({os.getpid()}, 0); print('allowed')\n"
+        "except PermissionError:\n"
+        "    print('denied')"
+    )
+    assert _run(backend, tmp_path / "run", code)[:2] == (0, "denied")
