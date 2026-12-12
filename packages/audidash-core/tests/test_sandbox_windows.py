@@ -91,7 +91,9 @@ def test_a_contained_child_talks_over_pipes(
     child.stdin.write(b"hello")
     child.stdin.close()
     assert child.stdout.read() == b"HELLO"
-    assert child.stderr.read() == b"note"
+    # Python 3.12/3.13 may first warn "Failed to find real location of ..." on stderr when it
+    # cannot resolve its own path inside the container (seen on CI runners); it is harmless.
+    assert child.stderr.read().splitlines()[-1] == b"note"
     assert child.wait(timeout=30) == 3
     assert child.returncode == 3
     assert child.poll() == 3

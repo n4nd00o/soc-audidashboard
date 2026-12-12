@@ -371,7 +371,7 @@ def test_leftover_children_killed_after_normal_exit(tmp_path: Path) -> None:
     started = time.monotonic()
     result = run_local(plugin, _input(), timeout_s=20)
     assert time.monotonic() - started < 15
-    assert result.status is RunStatus.ok, result
+    assert result.status is RunStatus.ok, (result.reason, result.stderr_tail)
     pid = int(result.warnings[0].removeprefix("pid:"))
     deadline = time.monotonic() + 5
     while _pid_alive(pid) and time.monotonic() < deadline:
