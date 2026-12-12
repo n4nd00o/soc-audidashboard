@@ -360,9 +360,10 @@ def test_leftover_children_killed_after_normal_exit(tmp_path: Path) -> None:
         kwargs["creationflags"] = (
             subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
         )
+    # Pipes, not DEVNULL: an AppContainer may be denied the NUL device (seen on CI runners).
     child = subprocess.Popen(
         [sys.executable, "-c", "import time; time.sleep(30)"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         **kwargs,
     )
     emit(warnings=["pid:" + str(child.pid)])
