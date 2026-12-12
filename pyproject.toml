@@ -80,6 +80,8 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 "packages/audidash-core/tests/test_cli_*cloud*.py" = ["S101", "F811"]
 # the desktop sandbox tests import the run-page fixtures (test_run_page.py) by name and use them
 "packages/audidash-desktop/tests/test_sandbox_desktop.py" = ["S101", "F811"]
+# the Landlock tests reuse the hostile-plugin fixtures (test_sandbox_malicious.py) by name
+"packages/audidash-core/tests/test_sandbox_landlock.py" = ["S101", "F811"]
 # Platform-only sandbox modules start with `assert sys.platform == ...` (so mypy skips them
 # elsewhere); their imports follow it
 "packages/audidash-core/src/audidash_core/sandbox/{_win32,_winproc,windows,linux}.py" = ["E402"]
