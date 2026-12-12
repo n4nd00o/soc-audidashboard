@@ -291,7 +291,9 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
   files or the keyring: an AppContainer on Windows, bubblewrap on Linux (Landlock without it,
   protecting files only) and `sandbox-exec` on macOS. Without isolation, `community` plugins
   do not run (`audidash sandbox status`).
-- **Next:** alerts and SSO.
+- **Milestone 6**: alerts. When a run opens critical findings, the server tells the team by
+  webhook (Slack, Teams, Discord or JSON) or e-mail, without evidence and without exposing tokens.
+- **Next:** SSO.
 
 ## Contributing and security
 

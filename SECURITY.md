@@ -101,6 +101,33 @@ impressão digital e pede confirmação; o token vai só por TLS verificado com 
 (confiança no primeiro uso). Sem conferência de verdade, um atacante no primeiro contato pode
 apresentar a própria CA, capturar o token e inscrever o próprio dispositivo.
 
+### Alerts / Alertas
+
+When a run opens findings at or above the limit (critical by default), the server sends one
+message per run and channel by webhook (generic JSON, Slack, Teams, Discord) or e-mail. /
+Quando uma execução abre achados no limite ou acima, o servidor avisa por webhook ou e-mail.
+
+- **What leaves the server.** Titles, severities, the asset, the plugin, counts and a link to
+  the dashboard. Evidence and recommendations never do. Titles are cleaned of control
+  characters and cut; Slack markup is escaped and Discord mentions are disabled. / Só títulos,
+  severidade, ativo, plugin e link; nunca evidência nem recomendação.
+- **Channel secrets.** A webhook URL usually embeds a token: it is encrypted at rest with a
+  key derived from `AUDIDASH_SECRET_KEY` (HKDF, its own purpose), shown masked, and kept out
+  of logs and the audit log. The SMTP password comes only from `AUDIDASH_SMTP_PASSWORD`.
+  Only admins manage channels. / A URL do webhook fica cifrada e mascarada; a senha do SMTP
+  vem só do ambiente.
+- **SSRF.** Only `https://` URLs without credentials. The host is resolved once and every
+  address must be public (not private, loopback, link-local or reserved) unless
+  `AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS=1`; the connection goes to that address (no DNS
+  rebinding) with TLS verified for the real host, redirects are not followed and the answer
+  is discarded. / Só HTTPS, sem destinos internos, sem redirecionamentos.
+- **E-mail.** Always TLS with certificate checks (STARTTLS or implicit); recipients are
+  validated, and no header can be injected through the subject. / E-mail sempre com TLS.
+- **Delivery.** Alerts are queued in the ingest transaction (nothing is queued for a run that
+  is not stored), sent by a background worker with retries (1 min to 12 h) and claimed
+  atomically, so several server processes never send one twice. Stored errors name a host at
+  most. / Fila na mesma transação da ingestão, novas tentativas e sem duplicar.
+
 ### Known server limitations / Limitações conhecidas do servidor
 
 - **Per-process, in-memory rate limiter.** The per-IP login limiter lives in process memory: it

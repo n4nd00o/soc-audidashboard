@@ -7,6 +7,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Alerts: when a run opens findings at or above a limit (critical by default, or high), the
+  server sends one message per run by webhook (generic JSON, Slack, Teams Workflows, Discord)
+  or e-mail (SMTP with TLS). Messages carry titles, severities, the asset, the plugin and a
+  dashboard link, never evidence. Admins manage channels on the new **Alertas** page (targets
+  encrypted and masked, test alert, delivery history). Webhooks refuse private destinations and
+  redirects; deliveries are queued with the ingestion, retried and never sent twice.
 - Plugin isolation on Windows: every local plugin runs in an AppContainer
   (`AudiDashboard.PluginSandbox`, internet and local-network capabilities). It reads only its
   verified copy, the SDK and a cached copy of the Python runtime, writes only to its run

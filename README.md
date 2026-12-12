@@ -292,7 +292,9 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
   nem o chaveiro: AppContainer no Windows, bubblewrap no Linux (Landlock sem ele, protegendo só
   os arquivos) e `sandbox-exec` no macOS. Sem isolamento, plugins `community` não rodam
   (`audidash sandbox status`).
-- **Próximo:** alertas e SSO.
+- **Marco 6**: alertas. Quando uma execução abre achados críticos, o servidor avisa a equipe
+  por webhook (Slack, Teams, Discord ou JSON) ou e-mail, sem evidência e sem expor tokens.
+- **Próximo:** SSO.
 
 ## Contribuindo e segurança
 

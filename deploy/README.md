@@ -65,6 +65,15 @@ audidash demo
   de mudar a lista: `docker compose up -d --force-recreate server proxy`.
 - Parar e apagar tudo (inclusive dados e a CA): `docker compose down -v`.
 
+### Alertas
+
+Os canais de webhook (Slack, Teams, Discord ou JSON) e de e-mail são cadastrados no dashboard,
+na página **Alertas** (só administradores). O e-mail precisa de um servidor SMTP com TLS,
+configurado no `.env`: `AUDIDASH_SMTP_HOST`, `AUDIDASH_SMTP_PORT`, `AUDIDASH_SMTP_TLS`,
+`AUDIDASH_SMTP_FROM`, `AUDIDASH_SMTP_USERNAME` e `AUDIDASH_SMTP_PASSWORD`. Webhooks para
+endereços internos são recusados, a menos que `AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS=1`.
+O link das mensagens usa `AUDIDASH_PUBLIC_DASHBOARD_URL`.
+
 ## English
 
 Docker Compose demo stack: **PostgreSQL** (`db`), the **AudiDashboard server** (`server`),
@@ -89,6 +98,15 @@ TCP peer address) and, on 9443 only, the verified client certificate's SHA-256 f
 
 > **Warning:** the lab targets are **intentionally insecure**. They are bound to `127.0.0.1`;
 > never expose them on another interface or use them outside a demo.
+
+### Alerts
+
+Webhook (Slack, Teams, Discord or JSON) and e-mail channels are added in the dashboard, on the
+**Alertas** page (admins only). E-mail needs an SMTP server with TLS set in `.env`:
+`AUDIDASH_SMTP_HOST`, `AUDIDASH_SMTP_PORT`, `AUDIDASH_SMTP_TLS`, `AUDIDASH_SMTP_FROM`,
+`AUDIDASH_SMTP_USERNAME` and `AUDIDASH_SMTP_PASSWORD`. Webhooks to internal addresses are
+refused unless `AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS=1`. Links use
+`AUDIDASH_PUBLIC_DASHBOARD_URL`.
 
 ### Demo walkthrough
 
