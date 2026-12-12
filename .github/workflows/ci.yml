@@ -75,27 +75,6 @@ jobs:
         if: runner.os == 'Windows'
         run: uv run audidash sandbox allow-loopback
 
-      # Temporary while the macOS sandbox profile is tuned: bisect which rule /usr/bin/true needs.
-      - name: Seatbelt probe (macos)
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        run: |
-          uv run python -c "from audidash_core.sandbox._seatbelt import build_profile as b; print(b(interpreter_root='/usr', read=[], write=[]))" > /tmp/ours.sb
-          set +e
-          try() { /usr/bin/sandbox-exec -p "$2" /usr/bin/true 2>/dev/null; echo "$1 exit=$?"; }
-          O="$(cat /tmp/ours.sb)"
-          try ours "$O"
-          try ours+read-all "$O(allow file-read*)"
-          try ours+exec-all "$O(allow process-exec*)"
-          try ours+root "$O(allow file-read* (literal \"/\"))"
-          try ours+preboot "$O(allow file-read* (subpath \"/private/preboot\"))"
-          try ours+volumes "$O(allow file-read* (subpath \"/System/Volumes/Preboot\"))"
-          try ours+cryptexes "$O(allow file-read* (subpath \"/System/Cryptexes\") (subpath \"/private/preboot\"))"
-          try ours+var "$O(allow file-read* (subpath \"/private/var\"))"
-          try ours+library "$O(allow file-read* (subpath \"/Library\"))"
-          /usr/bin/sandbox-exec -p "$O" /usr/bin/true; echo "ours-with-stderr exit=$?"
-          /usr/bin/log show --last 3m --style compact --predicate 'eventMessage CONTAINS "deny("' | tail -40
-
       - name: Tests with coverage
         env:
           # Every system: fail instead of falling back to an unisolated run.

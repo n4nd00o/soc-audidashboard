@@ -31,7 +31,9 @@ _SYSTEM_READ = (
     "/private/var/db/timezone",
     "/Library/Preferences/Logging",
 )
-_LINKS = ("/etc", "/var", "/tmp")  # noqa: S108  # nosec B108 - the symlinks, into /private
+# "/" itself (its listing only, not what is below it): dyld reads it at startup and aborts
+# without it. The other three are the system symlinks into /private.
+_LINKS = ("/", "/etc", "/var", "/tmp")  # noqa: S108  # nosec B108 - the symlinks, into /private
 _DEVICES = (
     "/dev/null",
     "/dev/zero",

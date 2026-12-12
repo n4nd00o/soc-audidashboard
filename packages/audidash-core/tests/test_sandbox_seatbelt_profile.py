@@ -55,3 +55,9 @@ def test_the_home_folder_is_readable_too() -> None:
         line for line in _profile().splitlines() if line.startswith("(allow file-read* (subpath")
     )
     assert '(subpath "/private/var/folders/x/run/home")' in read_rule
+
+
+def test_the_root_listing_is_readable_but_not_what_is_below_it() -> None:
+    profile = _profile()
+    assert '(literal "/")' in profile  # dyld aborts without it (Abort trap: 6)
+    assert '(subpath "/")' not in profile
