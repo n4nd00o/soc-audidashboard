@@ -9,7 +9,7 @@ nem gerar senhas à mão.
 ## 1. Servidor
 
 **Você precisa de:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows
-ou macOS) ou Docker Engine com Compose v2.23.1 ou mais novo (Linux), aberto e rodando.
+ou macOS) ou Docker Engine com Compose v2 (Linux), aberto e rodando.
 
 1. Crie uma pasta, por exemplo `audidash`.
 2. Na página da [última release](../../../releases), baixe o arquivo **`docker-compose.yml`**

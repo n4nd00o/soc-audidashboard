@@ -415,12 +415,12 @@ jobs:
           again=$(docker compose logs --no-color init)
           grep -q "kept secret_key" <<<"$again"
 
-      - name: Compose leaves Caddy's placeholders alone
+      - name: Caddy reads the demo Caddyfile with its placeholders
         run: |
           rendered=$(docker compose config 2>&1)
           if grep -q "variable is not set" <<<"$rendered"; then echo "$rendered"; exit 1; fi
           # What Caddy really reads must keep its own placeholder (twice: both listeners).
-          served=$(docker compose exec -T proxy cat /etc/caddy/Caddyfile)
+          served=$(docker compose exec -T proxy cat /proxy-secret/Caddyfile)
           test "$(grep -cF 'X-Audidash-Proxy-Secret {$AUDIDASH_PROXY_SECRET}' <<<"$served")" = "2"
 
       - name: First administrator through /setup with the installation code

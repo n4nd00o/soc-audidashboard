@@ -71,7 +71,7 @@ def test_the_proxy_reads_the_demo_caddyfile_from_its_private_volume() -> None:
     """Compose cannot inject configs into a read-only service: init copies it from the image."""
     data = _compose()
     assert "configs" not in data and "configs" not in data["services"]["proxy"]
-    assert "COPY deploy/Caddyfile /app/Caddyfile" in DOCKERFILE.read_text(encoding="utf-8")
+    assert "deploy/Caddyfile /app/Caddyfile" in DOCKERFILE.read_text(encoding="utf-8")
     init = " ".join(data["services"]["init"]["entrypoint"])
     assert "cp /app/Caddyfile /proxy-secret/" in init
     assert "--config /proxy-secret/Caddyfile" in " ".join(data["services"]["proxy"]["entrypoint"])

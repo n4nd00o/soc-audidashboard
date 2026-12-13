@@ -9,7 +9,7 @@ generate by hand.
 ## 1. Server
 
 **You need:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows or
-macOS) or Docker Engine with Compose v2.23.1 or newer (Linux), open and running.
+macOS) or Docker Engine with Compose v2 (Linux), open and running.
 
 1. Create a folder, for example `audidash`.
 2. From the [latest release](../../../releases) page, download **`docker-compose.yml`** into it.

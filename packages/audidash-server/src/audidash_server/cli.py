@@ -475,13 +475,13 @@ def setup_code() -> int:
 def init_secrets(directory: Path, proxy_dir: Path | None = None) -> int:
     """Create each missing secret file; names only are printed, never values."""
     try:
-        outcome = secrets_files.init_secrets(directory)
+        created = secrets_files.init_secrets(directory)
         shared = proxy_dir is not None and secrets_files.share_proxy_secret(directory, proxy_dir)
     except (OSError, secrets_files.SecretFileError) as exc:
         print(f"init-secrets: {exc}", file=sys.stderr)
         return 1
-    for name, created in outcome:
-        print(f"init-secrets: {'created' if created else 'kept'} {name}")
+    for name in secrets_files.SECRET_FILES:  # fixed file names only, never a value
+        print(f"init-secrets: {'created' if name in created else 'kept'} {name}")
     if proxy_dir is not None:
         print(f"init-secrets: {'copied' if shared else 'kept'} proxy_secret for the proxy")
     return 0

@@ -30,6 +30,8 @@ RUN groupadd --system --gid 10001 audidash \
     && chmod 0700 /data /data/proxy /secrets /proxy-secret
 COPY --from=builder /app/.venv /app/.venv
 COPY --chmod=0755 deploy/entrypoint.sh /app/entrypoint.sh
+# The single-file install's init service hands this to the proxy (deploy/install).
+COPY --chmod=0644 deploy/Caddyfile /app/Caddyfile
 WORKDIR /app
 USER 10001:10001
 VOLUME ["/data"]

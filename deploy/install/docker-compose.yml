@@ -27,12 +27,18 @@ x-image: &image
   image: ${AUDIDASH_IMAGE:-@AUDIDASH_IMAGE@}
 
 services:
-  # One-shot: creates the four secrets the first time (0400, 64 random characters each).
+  # One-shot: creates the four secrets the first time (0400, 64 random characters each), gives
+  # the proxy its own copy of the proxy secret and the image's Caddyfile (refreshed each start).
   init:
     <<: [*hardening, *image]
     restart: "no"
     entrypoint:
-      ["audidash-server", "init-secrets", "--dir", "/secrets", "--proxy-dir", "/proxy-secret"]
+      - /bin/sh
+      - -c
+      - >-
+        audidash-server init-secrets --dir /secrets --proxy-dir /proxy-secret &&
+        cp /app/Caddyfile /proxy-secret/Caddyfile.new &&
+        mv -f /proxy-secret/Caddyfile.new /proxy-secret/Caddyfile
     network_mode: none
     volumes:
       - secrets:/secrets
@@ -105,13 +111,10 @@ services:
       - >-
         AUDIDASH_PROXY_SECRET="$$(cat /proxy-secret/proxy_secret)" &&
         export AUDIDASH_PROXY_SECRET &&
-        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+        exec caddy run --config /proxy-secret/Caddyfile --adapter caddyfile
     environment:
       XDG_DATA_HOME: /caddy/data
       XDG_CONFIG_HOME: /caddy/config
-    configs:
-      - source: caddyfile
-        target: /etc/caddy/Caddyfile
     volumes:
       - proxy_shared:/shared:ro
       - proxy_secret:/proxy-secret:ro
@@ -122,76 +125,6 @@ services:
       - "${AUDIDASH_BIND_ADDRESS:-127.0.0.1}:8443:8443"
       - "${AUDIDASH_BIND_ADDRESS:-127.0.0.1}:9443:9443"
     networks: [backend, edge]
-
-configs:
-  # Same as deploy/Caddyfile (a test keeps them identical). Compose interpolates this text,
-  # so Caddy's {$VAR} placeholders are written {$$VAR}.
-  caddyfile:
-    content: |
-      {
-      	# No admin API: configuration is immutable at runtime.
-      	admin off
-      	# Never try to install Caddy's internal root into a system trust store.
-      	skip_install_trust
-      	# Only the two HTTPS listeners below; no :80 redirect listener.
-      	auto_https disable_redirects
-      	# Clients connecting to an IP literal send no SNI: serve the "localhost" certificate.
-      	default_sni localhost
-      }
-
-      # Dashboard + device enrolment (/ca.pem, /enroll). Server certificate issued by the
-      # AudiDashboard internal CA for AUDIDASH_DASHBOARD_HOSTS: `audidash enroll --ca-fingerprint`
-      # checks /ca.pem against the fingerprint, then sends the token only over TLS verified by it.
-      :8443 {
-      	tls /shared/dashboard.crt /shared/dashboard.key
-      	header -Server
-
-      	# Client-supplied copies of the trust headers are always discarded.
-      	request_header -X-Audidash-Proxy-Secret
-      	request_header -X-Client-Cert-Fingerprint
-
-      	# The device API is only reachable on the mTLS listener (bare /api included).
-      	@api path /api /api/*
-      	handle @api {
-      		respond 404
-      	}
-
-      	handle {
-      		reverse_proxy server:8000 {
-      			header_up X-Forwarded-For {remote_host}
-      			header_up X-Audidash-Proxy-Secret {$$AUDIDASH_PROXY_SECRET}
-      			header_up -X-Client-Cert-Fingerprint
-      		}
-      	}
-      }
-
-      # Device API: mutual TLS. Server certificate issued by the AudiDashboard internal CA
-      # (the CLI pins ca.crt); client certificates must chain to the same CA.
-      :9443 {
-      	tls /shared/api.crt /shared/api.key {
-      		client_auth {
-      			mode require_and_verify
-      			trust_pool file /shared/ca.crt
-      		}
-      	}
-      	header -Server
-
-      	request_header -X-Audidash-Proxy-Secret
-      	request_header -X-Client-Cert-Fingerprint
-
-      	handle /api/* {
-      		reverse_proxy server:8000 {
-      			header_up X-Forwarded-For {remote_host}
-      			header_up X-Audidash-Proxy-Secret {$$AUDIDASH_PROXY_SECRET}
-      			# Lowercase hex SHA-256 of the client certificate DER.
-      			header_up X-Client-Cert-Fingerprint {http.request.tls.client.fingerprint}
-      		}
-      	}
-
-      	handle {
-      		respond 404
-      	}
-      }
 
 networks:
   backend:

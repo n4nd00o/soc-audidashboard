@@ -68,16 +68,15 @@ def share_proxy_secret(directory: Path, proxy_dir: Path) -> bool:
     return True
 
 
-def init_secrets(directory: Path) -> list[tuple[str, bool]]:
-    """Create every missing secret file (mode 0400); return (name, created) for each."""
+def init_secrets(directory: Path) -> set[str]:
+    """Create every missing secret file (mode 0400); return the names created this time."""
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    outcome: list[tuple[str, bool]] = []
+    created: set[str] = set()
     for name in SECRET_FILES:
         if read_secret(directory, name) is not None:  # raises on an empty or huge file
-            outcome.append((name, False))
             continue
         fd = os.open(directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(secrets.token_urlsafe(TOKEN_BYTES))
-        outcome.append((name, True))
-    return outcome
+        created.add(name)
+    return created
