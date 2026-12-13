@@ -217,3 +217,24 @@ def test_errors_never_carry_the_client_secret(client: OidcClient, provider: Fake
     with pytest.raises(OidcError) as caught:
         client.exchange(code="c", code_verifier="v" * 43, nonce="n-1")
     assert "s3cret" not in str(caught.value)
+
+
+def test_keys_are_refreshed_after_their_ttl(client: OidcClient, provider: FakeProvider) -> None:
+    clock = {"t": float(NOW)}
+    client._now = lambda: clock["t"]
+    client.validate_id_token(provider.sign(_claims()), nonce="n-1")
+    clock["t"] += 3601
+    client.validate_id_token(
+        provider.sign(_claims(iat=int(clock["t"]), exp=int(clock["t"]) + 60)), nonce="n-1"
+    )
+    assert provider.jwks_fetches == 2
+
+
+def test_a_token_without_kid_is_refused_when_several_keys_exist(
+    client: OidcClient, provider: FakeProvider
+) -> None:
+    provider.extra_keys.append(RSAKey.generate_key(2048, parameters={"kid": "k2"}))
+    header = base64.urlsafe_b64encode(b'{"alg":"RS256"}').rstrip(b"=").decode()
+    token = provider.sign(_claims())
+    with pytest.raises(OidcError):
+        client.validate_id_token(f"{header}.{token.split('.', 1)[1]}", nonce="n-1")

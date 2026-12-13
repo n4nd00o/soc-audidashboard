@@ -123,3 +123,22 @@ def test_codes_are_case_and_dash_insensitive(
     assert (
         _trade(app_client, enroll_device("lab-1"), code.lower().replace("-", "")).status_code == 200
     )
+
+
+def test_issuing_records_the_ip_and_drops_expired_codes(
+    app_client: TestClient, signed_in: Any, frozen_clock: Any, make_user: Any
+) -> None:
+    from audidash_server.auth import login_codes
+
+    other = make_user("cid", Role.viewer)
+    with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        login_codes.issue(db, other.id)
+        db.commit()
+    frozen_clock.advance(minutes=6)
+    _issue(app_client)
+    with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        assert len(db.scalars(select(LoginCode)).all()) == 1  # cid's expired code is gone
+        entry = db.scalars(
+            select(AuditEntry).where(AuditEntry.action == "login.code.issue")
+        ).first()
+        assert entry is not None and "ip" in entry.details

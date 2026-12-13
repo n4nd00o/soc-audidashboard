@@ -214,3 +214,60 @@ def test_sso_settings_keep_the_secret_and_require_https() -> None:
     assert "top-secret" not in repr(settings)
     with pytest.raises(ValueError):
         Settings(dev_mode=True, oidc_issuer="http://idp.example.com")
+
+
+def test_a_non_ascii_state_is_refused_cleanly(sso_client: TestClient) -> None:
+    _start(sso_client)
+    response = sso_client.get("/login/sso/callback?code=c&state=%C3%A7", follow_redirects=False)
+    assert response.status_code == 400
+
+
+def test_the_last_admin_is_never_demoted_by_the_provider(
+    sso_client: TestClient, provider: FakeProvider
+) -> None:
+    _sign_in(sso_client, provider)
+    _sign_in(sso_client, provider, groups=["audidash-viewers"])
+    (user,) = _users(sso_client)
+    assert user.role is Role.admin
+    entries = _audit(sso_client, "login.sso.success")
+    assert entries[-1].details.get("last_admin_kept") is True
+
+
+def test_losing_every_group_ends_existing_sessions(
+    sso_client: TestClient, provider: FakeProvider
+) -> None:
+    from audidash_server.models import Session
+
+    _sign_in(sso_client, provider, groups=["soc"])
+    _sign_in(sso_client, provider, groups=[])
+    with sso_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        assert db.scalars(select(Session)).all() == []
+
+
+def test_a_username_taken_meanwhile_does_not_crash(
+    sso_client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audidash_server.auth import sso
+
+    monkeypatch.setattr(sso, "_free", lambda db, name: True)  # pretend every name is free
+    _sign_in(sso_client, provider, sub="one", email="same@example.com")
+    response = _sign_in(sso_client, provider, sub="two", email="same@example.com")
+    assert response.status_code == 303
+    assert len(_users(sso_client)) == 2
+
+
+def test_sso_sessions_have_a_shorter_absolute_lifetime(
+    sso_client: TestClient, provider: FakeProvider, frozen_clock: Any
+) -> None:
+    _sign_in(sso_client, provider)
+    frozen_clock.advance(hours=8, minutes=1)
+    response = sso_client.get("/", headers=HTML, follow_redirects=False)
+    assert response.status_code in (303, 401)
+
+
+def test_sso_without_any_group_mapping_does_not_start(settings: Settings) -> None:
+    bad = settings.model_copy(update={"public_dashboard_url": "https://testserver",
+        "oidc_issuer": ISSUER, "oidc_client_id": CLIENT,
+        "oidc_client_secret": SecretStr("s")})  # fmt: skip
+    with pytest.raises(ValueError, match="group"):
+        create_app(bad)
