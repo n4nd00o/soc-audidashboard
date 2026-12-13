@@ -1,0 +1,81 @@
+# Instalar em 10 minutos
+
+> [English](install.en.md)
+
+São duas partes: o **servidor** (o dashboard, instalado uma vez por quem administra) e o
+**app desktop** (instalado por cada analista). Não é preciso clonar o repositório, compilar nada
+nem gerar senhas à mão.
+
+## 1. Servidor
+
+**Você precisa de:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows
+ou macOS) ou Docker Engine com Compose v2.23+ (Linux), aberto e rodando.
+
+1. Crie uma pasta, por exemplo `audidash`.
+2. Na página da [última release](../../../releases), baixe o arquivo **`docker-compose.yml`**
+   para dentro dessa pasta.
+3. Abra um terminal **nessa pasta** e rode:
+
+   ```bash
+   docker compose up -d
+   ```
+
+   Na primeira vez o Docker baixa as imagens (alguns minutos). As senhas internas são criadas
+   sozinhas e ficam guardadas num volume privado do Docker.
+4. Abra <https://localhost:8443>. O navegador vai avisar que o certificado não é conhecido: é a
+   CA interna do AudiDashboard. Aceite e continue (só acontece uma vez por navegador).
+5. Clique em **crie o administrador**. A página pede um **código de instalação**, que prova que
+   foi você quem instalou. Para vê-lo, rode na mesma pasta:
+
+   ```bash
+   docker compose exec server audidash-server setup-code
+   ```
+
+6. Digite o código, escolha usuário e senha (12 caracteres ou mais) e, na tela seguinte, leia o
+   QR code com um aplicativo autenticador no celular (Google Authenticator, Microsoft
+   Authenticator, Aegis…). Pronto: você está no dashboard.
+
+O código de instalação deixa de valer assim que o primeiro administrador existe.
+
+### Comandos úteis
+
+| Para | Rode na pasta do servidor |
+|---|---|
+| Parar | `docker compose stop` |
+| Iniciar de novo | `docker compose up -d` |
+| Ver o que está acontecendo | `docker compose logs -f server` |
+| Atualizar para uma release nova | baixe o novo `docker-compose.yml` e rode `docker compose up -d` |
+| Apagar tudo (dados incluídos) | `docker compose down -v` |
+
+### Acessar de outros computadores
+
+Por padrão o dashboard só abre em `localhost`. Para a equipe acessar pela rede, crie na mesma
+pasta um arquivo `.env` com o endereço da máquina (exemplo com `192.168.0.10`):
+
+```dotenv
+AUDIDASH_BIND_ADDRESS=0.0.0.0
+AUDIDASH_DASHBOARD_HOSTS=localhost,127.0.0.1,192.168.0.10
+AUDIDASH_API_HOSTS=localhost,127.0.0.1,192.168.0.10
+AUDIDASH_PUBLIC_DASHBOARD_URL=https://192.168.0.10:8443
+AUDIDASH_PUBLIC_API_URL=https://192.168.0.10:9443
+```
+
+e rode `docker compose up -d` de novo. Esse arquivo não tem nenhum segredo. Alertas por e-mail e
+login corporativo (SSO) usam as variáveis descritas em [deploy/README.md](../deploy/README.md).
+
+## 2. App desktop
+
+Veja [Baixar o app](../README.md#baixar-o-app): baixe o arquivo do seu sistema na mesma página da
+release, confira o hash e abra. Depois, em **Conta**, inscreva o computador e faça login
+([guia do app](desktop.md)).
+
+## Problemas comuns
+
+- **`docker: command not found` ou "Cannot connect to the Docker daemon"**: o Docker não está
+  instalado ou não está aberto. Abra o Docker Desktop e espere ele ficar verde.
+- **A página não abre**: espere um minuto depois do `up -d` (o primeiro início cria o banco e a
+  CA) e veja `docker compose logs server`.
+- **Porta 8443 ou 9443 em uso**: outro programa está usando a porta; feche-o ou mude as portas em
+  `ports:` no `docker-compose.yml`.
+- **"o servidor já tem contas"** ao pedir o código: alguém já criou o administrador; entre por
+  <https://localhost:8443/login>.

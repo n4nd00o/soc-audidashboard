@@ -53,6 +53,27 @@ impersonate any device (the fingerprint header is then trusted). Keep the backen
 (`AUDIDASH_PROXY_SECRET`, then recreate `server` and `proxy`) if it may have leaked. It must be
 >= 32 URL-safe characters; the server refuses to start in production otherwise.
 
+### Single-file install and first administrator / Instalação em um arquivo e 1º admin
+
+- **Secrets.** `deploy/install/docker-compose.yml` has no secret in it. A one-shot `init`
+  service (no network) runs `audidash-server init-secrets`, which creates `secret_key`,
+  `proxy_secret`, `ca_passphrase` and `database_password` once (64 random URL-safe characters,
+  mode 0400) in the private `secrets` volume; later starts keep them. The server reads them via
+  `AUDIDASH_SECRETS_DIR` (the environment still wins), PostgreSQL via `POSTGRES_PASSWORD_FILE`
+  and Caddy into its own process environment only. Names are printed, values never. To rotate,
+  delete the file in the volume and recreate the stack (the CA passphrase protects the existing
+  CA key: do not rotate it alone). / Segredos gerados uma vez num volume privado.
+- **First administrator.** While no account exists, `/setup` creates the first admin. It needs
+  a one-time installation code (20 characters, about 99 bits) kept 0400 in the data volume and
+  shown only by `audidash-server setup-code` on the server (never in a page or a log), so
+  reaching the dashboard first is not enough to claim it. Login CSRF, the login rate limit,
+  constant-time comparison; TOTP enrolment follows as for any new account; the code file is
+  deleted and `/setup` answers 404 once an account exists; two concurrent setups create at
+  most one account. Audited as `setup.admin_created`. / Código de instalação só no servidor.
+- **Image.** Releases publish `ghcr.io/n4nd00o/audidash-server` with a build provenance
+  attestation (`gh attestation verify oci://<image> --repo n4nd00o/soc-audidashboard`); the
+  release's `docker-compose.yml` pins it by digest. / Imagem com procedência atestada.
+
 ### Internal CA / CA interna
 
 - EC P-256 CA (10-year validity); device certificates are valid for 90 days; the proxy's API

@@ -37,13 +37,15 @@ dados pessoais, para um **dashboard** que mostra o nível de ameaça e o que cor
        alt="App desktop pedindo consentimento antes de entregar um token de nuvem a um plugin, exibido como plugin da comunidade para ilustrar">
 </p>
 
-## Comece em 3 passos
+## Comece em 4 passos
 
-1. **Baixe o app** para Windows, macOS ou Linux na página de [Releases](../../releases)
+1. **Instale o servidor** com um arquivo e um comando, sem clonar nem gerar senhas:
+   [Instalar em 10 minutos](docs/install.md).
+2. **Baixe o app** para Windows, macOS ou Linux na página de [Releases](../../releases)
    (detalhes em [Baixar o app](#baixar-o-app)).
-2. **Veja tudo funcionando** com a [demo em 5 minutos](#demo-em-5-minutos): servidor, dashboard e
+3. **Veja tudo funcionando** com a [demo em 5 minutos](#demo-em-5-minutos): servidor, dashboard e
    alvos de laboratório em containers na sua máquina.
-3. **Audite a sua nuvem** com uma conta só de leitura: [Auditoria de nuvem](#auditoria-de-nuvem).
+4. **Audite a sua nuvem** com uma conta só de leitura: [Auditoria de nuvem](#auditoria-de-nuvem).
 
 Mais telas em [docs/img](docs/img/README.md).
 
