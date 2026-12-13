@@ -26,10 +26,14 @@ def read_secret(directory: Path, name: str) -> str | None:
     path = directory / name
     if not path.is_file():
         return None
-    data = path.read_bytes()
+    with path.open("rb") as handle:
+        data = handle.read(MAX_SECRET_BYTES + 1)
     if len(data) > MAX_SECRET_BYTES:
         raise SecretFileError(f"secret file {name} is larger than {MAX_SECRET_BYTES} bytes")
-    value = data.decode("utf-8").rstrip("\r\n")
+    try:
+        value = data.decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError:
+        raise SecretFileError(f"secret file {name} is not UTF-8 text") from None
     if not value:
         raise SecretFileError(f"secret file {name} is empty")
     return value

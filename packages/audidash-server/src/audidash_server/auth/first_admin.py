@@ -11,6 +11,7 @@ from __future__ import annotations
 import hmac
 import os
 import secrets
+import stat
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -42,31 +43,71 @@ def _new_code() -> str:
     return "-".join(groups)
 
 
-def ensure_code(data_dir: Path) -> str:
-    """The current installation code, created (0400) the first time it is needed."""
+def _format(code: str) -> str:
+    return "-".join(code[i : i + GROUP_LENGTH] for i in range(0, len(code), GROUP_LENGTH))
+
+
+def _stored(data_dir: Path) -> str | None:
+    """The stored code, normalised, or None when absent or not a complete valid code."""
     path = _path(data_dir)
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
-    except FileExistsError:
-        return path.read_text(encoding="ascii").strip()
-    code = _new_code()
-    with os.fdopen(fd, "w", encoding="ascii") as handle:
-        handle.write(code + "\n")
+        if not stat.S_ISREG(path.lstat().st_mode):  # never follow a planted link
+            return None
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_INPUT + 1).decode("ascii")
+    except (OSError, UnicodeDecodeError):
+        return None
+    code = normalise(raw.strip())
+    if len(code) != GROUPS * GROUP_LENGTH or any(ch not in ALPHABET for ch in code):
+        return None  # empty, cut short or corrupt: it never matches anything
     return code
 
 
-def code_matches(data_dir: Path, given: str) -> bool:
+def _publish(data_dir: Path, code: str) -> None:
+    """Write the code to a private temporary file, then link it into place atomically."""
     path = _path(data_dir)
-    if len(given) > MAX_INPUT or not path.is_file():
+    temp = data_dir / f".{CODE_FILE}.{secrets.token_hex(8)}.tmp"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    with os.fdopen(fd, "w", encoding="ascii") as handle:
+        handle.write(_format(code) + "\n")
+    try:
+        os.link(temp, path)  # fails if another request published first: theirs is kept
+    except FileExistsError:
+        pass
+    finally:
+        _remove(temp)
+
+
+def _remove(path: Path) -> None:
+    try:
+        if stat.S_ISREG(path.lstat().st_mode):
+            path.chmod(0o600)  # Windows refuses to delete a read-only file
+        path.unlink(missing_ok=True)
+    except FileNotFoundError:
+        return
+
+
+def ensure_code(data_dir: Path) -> str:
+    """The current installation code (0400), created or repaired the first time it is needed."""
+    stored = _stored(data_dir)
+    if stored is None:
+        _remove(_path(data_dir))  # an empty or corrupt file is replaced, never trusted
+        _publish(data_dir, _new_code().replace("-", ""))
+        stored = _stored(data_dir)
+        if stored is None:
+            raise OSError("the installation code could not be written")
+    return _format(stored)
+
+
+def code_matches(data_dir: Path, given: str) -> bool:
+    if len(given) > MAX_INPUT:
         return False
-    expected = normalise(path.read_text(encoding="ascii"))
-    return hmac.compare_digest(
-        normalise(given).encode("ascii", "replace"), expected.strip().encode("ascii")
-    )
+    expected = _stored(data_dir)
+    typed = normalise(given)
+    if expected is None or len(typed) != len(expected):
+        return False
+    return hmac.compare_digest(typed.encode("ascii", "replace"), expected.encode("ascii"))
 
 
 def discard_code(data_dir: Path) -> None:
-    path = _path(data_dir)
-    if path.exists():
-        path.chmod(0o600)  # Windows refuses to delete a read-only file
-        path.unlink(missing_ok=True)
+    _remove(_path(data_dir))
