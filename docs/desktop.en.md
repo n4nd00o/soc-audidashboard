@@ -1,6 +1,6 @@
 # Desktop app guide
 
-> Student project, version `0.5.0-alpha.1`. Only use it on systems you own or are explicitly
+> Student project, version `0.6.0-alpha.1`. Only use it on systems you own or are explicitly
 > authorized to audit. Português: [desktop.md](desktop.md).
 
 The desktop app (PySide6) does what the `audidash` CLI does with a graphical interface and shares

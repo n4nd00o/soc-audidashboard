@@ -64,7 +64,7 @@ Mais telas em [docs/img](docs/img/README.md).
    Alvos auditados: locais (web, TLS, portas, ...) e remotos (SSH/WinRM: o script roda no alvo)
 ```
 
-O que existe hoje (`0.5.0-alpha.1`):
+O que existe hoje (`0.6.0-alpha.1`):
 
 - **Servidor** (`packages/audidash-server`): API de ingestão (`/api/v1`, com deduplicação e
   resolução automática de achados) e **dashboard** FastAPI + HTMX: visão geral (medidor e
