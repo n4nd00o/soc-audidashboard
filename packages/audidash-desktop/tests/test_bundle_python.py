@@ -94,3 +94,32 @@ def test_the_release_bundles_python_and_builds_installers() -> None:
     assert "ISCC" in text and "packaging/audidash-desktop.iss" in text
     assert "hdiutil create" in text
     assert (ROOT / "packaging" / "audidash-desktop.iss").is_file()
+
+
+def test_an_existing_runtime_is_never_merged_into(tmp_path: Path) -> None:
+    archive, digest = _archive(tmp_path, {"python/bin/python3": b"#!fake"})
+    dest = tmp_path / "runtime"
+    (dest / "python").mkdir(parents=True)
+    with pytest.raises(FileExistsError):
+        _tool().extract(archive, digest, dest)
+    assert list((dest / "python").iterdir()) == []
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="POSIX permissions")
+def test_the_runtime_folder_is_readable_by_everyone(tmp_path: Path) -> None:
+    archive, digest = _archive(tmp_path, {"python/bin/python3": b"#!fake"})
+    dest = tmp_path / "runtime"
+    _tool().extract(archive, digest, dest)
+    assert dest.stat().st_mode & 0o777 == 0o755
+
+
+def test_inno_setup_comes_from_its_release_with_a_pinned_hash() -> None:
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "choco install" not in text
+    assert "github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe" in text
+    assert "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c" in text
+
+
+def test_the_uninstaller_removes_the_whole_app_folder() -> None:
+    iss = (ROOT / "packaging/audidash-desktop.iss").read_text(encoding="utf-8")
+    assert '[UninstallDelete]\nType: filesandordirs; Name: "{app}"' in iss
