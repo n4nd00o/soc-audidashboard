@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from audidash_server import cli
 from audidash_server.settings import Settings
 

@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DbSession
 
-from audidash_server import audit, clock
+from audidash_server import audit, clock, secrets_files
 from audidash_server.auth.passwords import WeakPasswordError, hash_password, validate_password
 from audidash_server.auth.totp import encrypt_totp_secret, provisioning_uri, totp_secret_new
 from audidash_server.ca import (
@@ -421,6 +421,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="start a NEW CA, keeping the old files renamed"
     )
     sub.add_parser("show-ca-fingerprint", help="print the CA certificate SHA-256")
+    secrets_cmd = sub.add_parser(
+        "init-secrets", help="create the missing secret files (single-file install, first start)"
+    )
+    secrets_cmd.add_argument("--dir", type=Path, required=True, help="private secrets directory")
     token_cmd = sub.add_parser("create-enrollment-token", help="issue a single-use enrolment token")
     token_cmd.add_argument("--hours", type=int, default=24)
     token_cmd.add_argument("--created-by", metavar="USERNAME")
@@ -439,6 +443,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def init_secrets(directory: Path) -> int:
+    """Create each missing secret file; names only are printed, never values."""
+    try:
+        outcome = secrets_files.init_secrets(directory)
+    except (OSError, secrets_files.SecretFileError) as exc:
+        print(f"init-secrets: {exc}", file=sys.stderr)
+        return 1
+    for name, created in outcome:
+        print(f"init-secrets: {'created' if created else 'kept'} {name}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "create-admin":
@@ -455,6 +471,8 @@ def main(argv: list[str] | None = None) -> int:
         return init_ca(force=args.force)
     if args.command == "show-ca-fingerprint":
         return show_ca_fingerprint()
+    if args.command == "init-secrets":
+        return init_secrets(args.dir)
     if args.command == "create-enrollment-token":
         return create_token(hours=args.hours, created_by=args.created_by)
     if args.command == "issue-server-cert":
