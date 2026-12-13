@@ -435,3 +435,43 @@ def test_enroll_dialog_explains_a_bad_invite(qtbot: QtBot, tmp_path: Path) -> No
     assert "convite" in dlg.invite_status.text().lower()
     assert dlg.invite_status.textFormat() == Qt.TextFormat.PlainText
     assert dlg.dashboard_edit.text() == ""
+
+
+def _sample_invite() -> str:
+    import base64
+    import json
+
+    fields = {
+        "api": "https://soc.example:9443",
+        "ca_sha256": "ab" * 32,
+        "dashboard": "https://soc.example:8443",
+        "expires": "2099-01-01T00:00:00+00:00",
+        "name": "notebook da ana",
+        "token": "tok-EN_123",  # noqa: S105 - test value
+    }
+    raw = json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
+    return "audidash-invite:v1:" + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def test_a_used_invite_can_be_cleared_for_manual_entry(qtbot: QtBot, tmp_path: Path) -> None:
+    from audidash_desktop.dialogs.enroll import EnrollDialog
+
+    dlg = EnrollDialog(tmp_path)
+    qtbot.addWidget(dlg)
+    dlg.invite_edit.setText(_sample_invite())
+    dlg.use_invite_button.click()
+    dlg.clear_invite_button.click()
+    for edit in (dlg.dashboard_edit, dlg.api_edit, dlg.name_edit, dlg.fingerprint_edit):
+        assert not edit.isReadOnly() and edit.text() == ""
+    assert dlg.token_edit.text() == ""
+
+
+def test_closing_the_wizard_forgets_the_token(qtbot: QtBot, tmp_path: Path) -> None:
+    from audidash_desktop.dialogs.enroll import EnrollDialog
+
+    dlg = EnrollDialog(tmp_path)
+    qtbot.addWidget(dlg)
+    dlg.invite_edit.setText(_sample_invite())
+    dlg.use_invite_button.click()
+    dlg.reject()
+    assert dlg.token_edit.text() == ""

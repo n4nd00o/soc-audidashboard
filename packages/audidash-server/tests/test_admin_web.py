@@ -768,3 +768,15 @@ def test_the_server_encodes_the_shared_invite_vector() -> None:
         "6MDArMDA6MDAiLCJuYW1lIjoibm90ZWJvb2sgZGEgYW5hIiwidG9rZW4iOiJ0b2stRU5fMTIzIn0"
     )
     assert invite.encode(**fields) == expected
+
+
+def test_an_invite_too_long_for_the_client_is_not_shown(
+    app_client: TestClient, admin: str, settings: Any
+) -> None:
+    long_url = "https://" + "a" * 3000 + ".example:8443"
+    app_client.app.state.settings = settings.model_copy(  # type: ignore[attr-defined]
+        update={"public_dashboard_url": long_url, "public_api_url": long_url}
+    )
+    page = _post(app_client, "/devices/tokens", admin, name="laptop-ana").text
+    assert 'id="enroll-invite"' not in page
+    assert "audidash enroll" in _command(page)
