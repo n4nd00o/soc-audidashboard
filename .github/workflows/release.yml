@@ -110,6 +110,7 @@ jobs:
 
       - name: Installer (Windows setup, macOS disk image)
         if: runner.os != 'Linux'
+        timeout-minutes: 15
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
         run: |
@@ -121,8 +122,14 @@ jobs:
             echo "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  $RUNNER_TEMP/innosetup.exe" \
               | sha256sum -c -
             iss_dir="$RUNNER_TEMP/innosetup"
-            "$RUNNER_TEMP/innosetup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER \
-              "/DIR=$(cygpath -w "$iss_dir")"
+            # /SP- skips the "This will install..." prompt that /VERYSILENT does not cover (it
+            # waited, hidden, until the job timed out); never wait more than 5 minutes.
+            if ! timeout 300 "$RUNNER_TEMP/innosetup.exe" /SP- /VERYSILENT /SUPPRESSMSGBOXES \
+              /NORESTART /NOCANCEL /CURRENTUSER /NOICONS "/DIR=$(cygpath -w "$iss_dir")" \
+              "/LOG=$(cygpath -w "$RUNNER_TEMP/innosetup.log")"; then
+              cat "$RUNNER_TEMP/innosetup.log" || true
+              exit 1
+            fi
             "$iss_dir/ISCC.exe" "/DAppVersion=${TAG}" packaging/audidash-desktop.iss
           else
             hdiutil create -volname "SOC AudiDashboard" -srcfolder dist/audidash-desktop \
