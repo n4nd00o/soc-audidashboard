@@ -66,7 +66,7 @@ Mais telas em [docs/img](docs/img/README.md).
    Alvos auditados: locais (web, TLS, portas, ...) e remotos (SSH/WinRM: o script roda no alvo)
 ```
 
-O que existe hoje (`0.6.0-alpha.1`):
+O que existe hoje (`0.7.0-alpha.1`):
 
 - **Servidor** (`packages/audidash-server`): API de ingestão (`/api/v1`, com deduplicação e
   resolução automática de achados) e **dashboard** FastAPI + HTMX: visão geral (medidor e
@@ -303,6 +303,9 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
 - **Marco 7**: SSO. A equipe entra com a conta corporativa (OpenID Connect: Entra ID, Okta,
   Keycloak), com o perfil vindo dos grupos; a CLI e o desktop usam um código de login de uso
   único. As contas locais continuam funcionando.
+- **Marco 8**: instalação fácil. O servidor sobe com um arquivo e um comando, o primeiro
+  administrador é criado no navegador, o computador entra colando um convite e o app tem
+  instalador com Python embutido ([Instalar em 10 minutos](docs/install.md)).
 
 ## Contribuindo e segurança
 

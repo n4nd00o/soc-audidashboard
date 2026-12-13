@@ -66,7 +66,7 @@ More screens in [docs/img](docs/img/README.md).
    Audited targets: local (web, TLS, ports, ...) and remote (SSH/WinRM: the script runs on the target)
 ```
 
-What exists today (`0.6.0-alpha.1`):
+What exists today (`0.7.0-alpha.1`):
 
 - **Server** (`packages/audidash-server`): ingestion API (`/api/v1`, with deduplication and
   auto-resolution of findings) and a FastAPI + HTMX **dashboard**: overview (SVG gauge and
@@ -301,6 +301,9 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
 - **Milestone 7**: SSO. The team signs in with the corporate account (OpenID Connect: Entra ID,
   Okta, Keycloak), the role coming from groups; the CLI and the desktop app use a one-time login
   code. Local accounts keep working.
+- **Milestone 8**: easy installation. The server starts from one file and one command, the
+  first administrator is created in the browser, a computer joins by pasting an invite and the
+  app has installers with a bundled Python ([Install in 10 minutes](docs/install.en.md)).
 
 ## Contributing and security
 
