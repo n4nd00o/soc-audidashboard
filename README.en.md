@@ -107,9 +107,13 @@ advice; it is a design reference only.
 
 ## Download the app
 
-The desktop binaries (Windows, macOS and Linux) are on the repository's
-[Releases](../../releases) page as `audidash-desktop-<version>-<os>.zip` (`.tar.gz` on Linux),
-together with `SHA256SUMS.txt`.
+The desktop app is on the repository's [Releases](../../releases) page, with
+`SHA256SUMS.txt`:
+
+- **Windows:** `audidash-desktop-<version>-windows-setup.exe`, an installer that needs no
+  administrator (Start menu shortcut and uninstaller). The `.zip` stays as a portable build.
+- **macOS:** `audidash-desktop-<version>-macos.dmg` (or the `.zip`).
+- **Linux:** `audidash-desktop-<version>-linux.tar.gz`: extract it and run `audidash-desktop`.
 
 - **Unsigned binaries.** This is a student project: the binaries are **not** code-signed, so the
   operating system will warn you.
@@ -120,10 +124,9 @@ together with `SHA256SUMS.txt`.
 - **Verify the hash before opening.** Also download `SHA256SUMS.txt` and compare:
   `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 -c SHA256SUMS.txt`
   (macOS) or `Get-FileHash <file>` in PowerShell (Windows) against the line for your file.
-- **Python 3.12+ only for Python plugins.** The app never uses its own executable to run
-  plugins: Python plugins run with a system Python 3.12 or newer (detected automatically, or
-  chosen in Account › Settings). Without it the Run page says so and only lets you run
-  non-Python plugins.
+- **No Python to install.** The app ships a portable Python 3.12 (pinned and checked by
+  SHA-256 at build time) and uses it for Python plugins. A Python chosen in Account › Settings
+  still takes precedence.
 
 ## Desktop app
 
