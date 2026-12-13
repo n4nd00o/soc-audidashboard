@@ -181,7 +181,9 @@ def test_linux_build_installs_the_xcb_libraries_qt_needs() -> None:
 
 
 def test_release_image_job_validates_the_tag_and_never_expands_it_in_scripts() -> None:
-    image = _workflow()["jobs"]["image"]
+    jobs = _workflow()["jobs"]
+    assert isinstance(jobs, dict)
+    image = jobs["image"]
     scripts = "\n".join(step.get("run", "") for step in image["steps"])
     assert "${{" not in scripts  # values reach shell scripts only through env
     assert "GITHUB_REF_NAME =~" in scripts
