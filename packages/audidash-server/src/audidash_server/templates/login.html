@@ -17,5 +17,9 @@
     <p class="hint">No primeiro acesso, deixe o código em branco: você vai configurar o autenticador em seguida.</p>
     <button type="submit">Entrar</button>
   </form>
+  {% if sso %}
+  <p class="sso-divider">ou</p>
+  <a class="button sso" href="/login/sso">Entrar com a conta corporativa</a>
+  {% endif %}
 </section>
 {% endblock %}

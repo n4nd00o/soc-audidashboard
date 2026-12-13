@@ -22,16 +22,19 @@ from audidash_server.api.enroll import router as enroll_router
 from audidash_server.api.errors import validation_error_handler
 from audidash_server.api.ingest import router as ingest_router
 from audidash_server.api.verified import router as verified_router
+from audidash_server.auth.oidc import OidcClient, OidcConfig, OidcError
 from audidash_server.auth.passwords import dummy_hash
 from audidash_server.auth.ratelimit import LoginRateLimiter
 from audidash_server.auth.routes import router as auth_router
 from audidash_server.auth.sessions import NotAuthenticated, not_authenticated_handler
+from audidash_server.auth.sso_routes import router as sso_router
 from audidash_server.db import init_db, make_engine, make_sessionmaker
 from audidash_server.security_headers import SecurityHeadersMiddleware
 from audidash_server.settings import Settings
 from audidash_server.web.routes_alerts import router as web_alerts_router
 from audidash_server.web.routes_assets import router as web_assets_router
 from audidash_server.web.routes_audit import router as web_audit_router
+from audidash_server.web.routes_cli_access import router as web_cli_access_router
 from audidash_server.web.routes_devices import router as web_devices_router
 from audidash_server.web.routes_findings import router as web_findings_router
 from audidash_server.web.routes_overview import router as overview_router
@@ -67,7 +70,33 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         if worker is not None:
             await asyncio.to_thread(worker.stop)  # never block the event loop on the join
+        if app.state.oidc is not None:
+            app.state.oidc.close()
         app.state.engine.dispose()
+
+
+def _oidc_client(settings: Settings) -> OidcClient | None:
+    """The OpenID Connect client when SSO is configured (no network call here)."""
+    if not settings.sso_enabled:
+        return None
+    if not settings.public_dashboard_url:
+        raise ValueError("SSO needs AUDIDASH_PUBLIC_DASHBOARD_URL (the redirect URI's base)")
+    groups = (settings.oidc_admin_groups, settings.oidc_analyst_groups, settings.oidc_viewer_groups)
+    if not any(group.strip() for group in groups):
+        raise ValueError(
+            "SSO needs at least one AUDIDASH_OIDC_*_GROUPS mapping (no group, no access)"
+        )
+    config = OidcConfig(
+        issuer=settings.oidc_issuer,
+        client_id=settings.oidc_client_id,
+        client_secret=settings.oidc_client_secret.get_secret_value(),
+        scopes=settings.oidc_scopes,
+        redirect_uri=f"{settings.public_dashboard_url}/login/sso/callback",
+    )
+    try:
+        return OidcClient(config)
+    except OidcError as exc:
+        raise ValueError(f"invalid SSO configuration: {exc}") from None
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -94,10 +123,12 @@ def create_app(settings: Settings) -> FastAPI:
     )
     app.state.templates = Jinja2Templates(env=env)
     app.state.login_limiter = LoginRateLimiter()
+    app.state.oidc = _oidc_client(settings)
     dummy_hash()  # precompute so the first unknown-user login is not measurably slower
     app.add_exception_handler(NotAuthenticated, not_authenticated_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.include_router(auth_router)
+    app.include_router(sso_router)
     app.include_router(overview_router)
     app.include_router(web_assets_router)
     app.include_router(web_findings_router)
@@ -106,6 +137,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(web_devices_router)
     app.include_router(web_users_router)
     app.include_router(web_alerts_router)
+    app.include_router(web_cli_access_router)
     app.include_router(web_audit_router)
     app.include_router(enroll_router)
     app.include_router(auth_token_router)

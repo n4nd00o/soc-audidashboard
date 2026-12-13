@@ -169,9 +169,27 @@ def _stdin_line(what: str) -> str:
     return line.rstrip("\r\n")
 
 
+def _login_with_code(directory: Path) -> int:
+    code = read_secret("Login code (dashboard › Acesso pela CLI)").strip()
+    if not code:
+        raise ServerCliError("a login code is required", usage=True)
+    try:
+        grant = service.login_with_code(
+            code, directory=directory, transport=make_transport(directory)
+        )
+    except ClientError as exc:
+        raise ServerCliError(f"login failed: {exc}") from None
+    _say(f"Logged in; session valid until {grant.expires_at.isoformat()}.")
+    return 0
+
+
 def cmd_login(args: argparse.Namespace) -> int:
     directory = _directory()
     _load(directory)
+    if args.code:
+        if args.username or args.password_stdin or args.totp_code:
+            raise ServerCliError("--code cannot be combined with other login options", usage=True)
+        return _login_with_code(directory)
     if args.password_stdin and not args.username:
         raise ServerCliError("--password-stdin needs --username", usage=True)
     username = (args.username or prompt(lambda: input("Username: "))).strip()
@@ -330,6 +348,12 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
 
     login = sub.add_parser("login", help="log in (username, password, TOTP) to get an API token")
     login.add_argument("--username", help="skip the username prompt")
+    login.add_argument(
+        "--code",
+        action="store_true",
+        help="log in with a one-time code from the dashboard (Acesso pela CLI; SSO users); "
+        "the code is asked without echo, never taken from the command line",
+    )
     login.add_argument(
         "--password-stdin",
         action="store_true",

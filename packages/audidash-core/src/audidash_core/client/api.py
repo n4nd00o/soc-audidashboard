@@ -253,7 +253,13 @@ class ApiClient:
             raise ApiError("malformed server response", response.status_code) from None
 
     def login(self, username: str, password: str, totp: str) -> TokenGrant:
-        body = {"username": username, "password": password, "totp": totp}
+        return self._token({"username": username, "password": password, "totp": totp})
+
+    def login_with_code(self, code: str) -> TokenGrant:
+        """Trade a one-time login code from the dashboard (SSO users) for an API token."""
+        return self._token({"login_code": code})
+
+    def _token(self, body: dict[str, str]) -> TokenGrant:
         data = self._request("POST", "/api/v1/auth/token", auth=False, json=body)
         try:
             return TokenGrant.model_validate(data)

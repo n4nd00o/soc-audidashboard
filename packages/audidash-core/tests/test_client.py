@@ -1128,3 +1128,35 @@ def test_interrupted_prompts_are_one_clean_line(
     err = capsys.readouterr().err
     assert err.count("\n") == 1 and "Traceback" not in err
     assert not (env.config_dir / "token.json").exists()
+
+
+def _login_code(env: Env) -> str:
+    from audidash_server.auth import login_codes
+
+    with env.app_client.app.state.sessionmaker() as s:  # type: ignore[attr-defined]
+        user = s.scalars(select(User)).first()
+        assert user is not None
+        code = login_codes.issue(s, user.id)
+        s.commit()
+    return code
+
+
+def test_login_with_a_one_time_code_prompts_without_echo(
+    env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env.enroll()
+    code = _login_code(env)
+    monkeypatch.setattr(getpass, "getpass", lambda _prompt="": code)
+    monkeypatch.setattr("builtins.input", lambda _p="": pytest.fail("must not prompt visibly"))
+    assert main(["login", "--code"]) == 0
+    assert (env.config_dir / "token.json").exists()
+    captured = capsys.readouterr()
+    assert code not in captured.out + captured.err
+    assert main(["login", "--code"]) == 1  # the same code works once
+
+
+def test_login_code_cannot_be_combined_with_a_username(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.enroll()
+    assert main(["login", "--code", "--username", "alice"]) == 2

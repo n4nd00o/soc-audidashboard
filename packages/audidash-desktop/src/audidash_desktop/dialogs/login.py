@@ -1,4 +1,6 @@
-"""Login dialog: username, password and TOTP; the call runs in a worker thread."""
+"""Login dialog: username, password and TOTP, or a one-time code from the dashboard (SSO).
+
+The call runs in a worker thread; secrets leave the widgets as soon as they are read."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -45,6 +47,10 @@ class LoginDialog(QDialog):
         self.totp_edit.setValidator(
             QRegularExpressionValidator(QRegularExpression(rf"\d{{0,{TOTP_LENGTH}}}"))
         )
+        self.code_edit = QLineEdit()
+        self.code_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.code_edit.setMaxLength(32)
+        self.code_edit.setPlaceholderText("XXXX-XXXX (dashboard › Acesso pela CLI)")
         self.error_label = plain_label()
         self.error_label.setStyleSheet(ERROR_STYLE)
         self.submit_button = QPushButton("Entrar")
@@ -57,12 +63,21 @@ class LoginDialog(QDialog):
         form.addRow("Usuário", self.username_edit)
         form.addRow("Senha", self.password_edit)
         form.addRow("Código TOTP (6 dígitos)", self.totp_edit)
+        form.addRow(plain_label("Ou, com conta corporativa (SSO):"))
+        form.addRow("Código de login", self.code_edit)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.error_label)
         layout.addWidget(buttons)
 
     def submit(self) -> None:
+        code = self.code_edit.text().strip()
+        self.code_edit.clear()
+        if code:
+            self.password_edit.clear()
+            self.totp_edit.clear()
+            self._start(service.login_with_code, code)
+            return
         username = self.username_edit.text().strip()
         password = self.password_edit.text()
         totp = self.totp_edit.text()
@@ -72,12 +87,12 @@ class LoginDialog(QDialog):
         if not username or not password or len(totp) != TOTP_LENGTH:
             self.error_label.setText("Informe usuário, senha e o código TOTP de 6 dígitos.")
             return
+        self._start(service.login, username, password, totp)
+
+    def _start(self, call: Callable[..., object], *args: str) -> None:
         self.error_label.setText("")
         self.submit_button.setEnabled(False)
-        run_in_thread(
-            service.login, username, password, totp, directory=self._dir,
-            on_ok=self._on_ok, on_err=self._on_err,
-        )  # fmt: skip
+        run_in_thread(call, *args, directory=self._dir, on_ok=self._on_ok, on_err=self._on_err)
 
     def _on_ok(self, _grant: object) -> None:
         if self._on_success is not None:

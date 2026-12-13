@@ -128,7 +128,8 @@ def authenticate(
     # A NUL-bearing name cannot exist (PostgreSQL would reject the query): plain failure.
     if len(username) <= MAX_USERNAME_CHARS and NUL not in username:
         user = db.scalars(select(User).where(User.username == username)).first()
-    if user is None or user.disabled:
+    # An SSO account has no password: it signs in through its identity provider only.
+    if user is None or user.disabled or user.auth_source != "local":
         passwords.verify_password(passwords.dummy_hash(), password)  # equalize timing
         return fail_counted(None)
 

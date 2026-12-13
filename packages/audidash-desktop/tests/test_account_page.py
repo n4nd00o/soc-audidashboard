@@ -372,3 +372,24 @@ def test_error_box_is_plain_text(qtbot: QtBot) -> None:
     box = show_error(None, "<b>x</b>")
     qtbot.addWidget(box)
     assert box.textFormat() == Qt.TextFormat.PlainText
+
+
+def test_login_with_a_one_time_code(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(service, "login", lambda *a, **k: pytest.fail("password login used"))
+
+    def fake(*args: Any, **_kwargs: Any) -> object:
+        calls.append(args)
+        return object()
+
+    monkeypatch.setattr(service, "login_with_code", fake)
+    dlg = LoginDialog(tmp_path)
+    qtbot.addWidget(dlg)
+    assert dlg.code_edit.echoMode() == dlg.code_edit.EchoMode.Password
+    dlg.code_edit.setText("ABCD-EFGH")
+    with qtbot.waitSignal(dlg.logged_in, timeout=3000):
+        dlg.submit_button.click()
+    assert calls == [("ABCD-EFGH",)]
+    assert dlg.code_edit.text() == ""

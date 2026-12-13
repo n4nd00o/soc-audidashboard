@@ -22,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     TypeDecorator,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.engine import Dialect
@@ -86,6 +87,7 @@ def _uuid_pk() -> Mapped[uuid.UUID]:
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("sso_issuer", "sso_subject", name="uq_users_sso"),)
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     username: Mapped[str] = mapped_column(String(64), unique=True)
@@ -98,6 +100,10 @@ class User(Base):
     locked_until: Mapped[datetime | None] = mapped_column(default=None)
     created_at: Mapped[datetime]
     disabled: Mapped[bool] = mapped_column(default=False)
+    # "local" (password + TOTP) or "sso" (OpenID Connect, linked by issuer and subject).
+    auth_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    sso_issuer: Mapped[str | None] = mapped_column(String(255), default=None)
+    sso_subject: Mapped[str | None] = mapped_column(String(255), default=None)
 
 
 class Session(Base):
@@ -329,3 +335,16 @@ class AlertDelivery(Base):
     last_error: Mapped[str | None] = mapped_column(String(255), default=None)
     created_at: Mapped[datetime]
     sent_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class LoginCode(Base):
+    """A one-time code issued in the dashboard and traded once for an API token (CLI, desktop)."""
+
+    __tablename__ = "login_codes"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True
+    )
+    code_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime]

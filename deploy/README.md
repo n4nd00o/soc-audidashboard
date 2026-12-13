@@ -74,6 +74,20 @@ configurado no `.env`: `AUDIDASH_SMTP_HOST`, `AUDIDASH_SMTP_PORT`, `AUDIDASH_SMT
 endereços internos são recusados, a menos que `AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS=1`.
 O link das mensagens usa `AUDIDASH_PUBLIC_DASHBOARD_URL`.
 
+### SSO (OpenID Connect)
+
+1. Registre um aplicativo no provedor com o redirect URI
+   `<AUDIDASH_PUBLIC_DASHBOARD_URL>/login/sso/callback` e peça a claim de grupos.
+   - **Entra ID:** o emissor é `https://login.microsoftonline.com/<tenant>/v2.0`; em
+     "Token configuration" adicione a claim `groups` (o valor é o ID do grupo).
+   - **Google Workspace:** o emissor é `https://accounts.google.com`; o Google não envia grupos,
+     então use um provedor intermediário (Keycloak) ou mapeie por outra claim.
+   - **Okta:** o emissor é `https://<org>.okta.com/oauth2/default`, com a claim `groups`.
+   - **Keycloak:** o emissor é `https://<host>/realms/<realm>`, com o mapper "Group Membership".
+2. Preencha `AUDIDASH_OIDC_*` no `.env`, incluindo os grupos de cada perfil.
+3. Quem entra por SSO usa a CLI e o app desktop com um código de login gerado no dashboard
+   (**Acesso pela CLI**). As contas locais continuam funcionando.
+
 ## English
 
 Docker Compose demo stack: **PostgreSQL** (`db`), the **AudiDashboard server** (`server`),
@@ -107,6 +121,16 @@ Webhook (Slack, Teams, Discord or JSON) and e-mail channels are added in the das
 `AUDIDASH_SMTP_USERNAME` and `AUDIDASH_SMTP_PASSWORD`. Webhooks to internal addresses are
 refused unless `AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS=1`. Links use
 `AUDIDASH_PUBLIC_DASHBOARD_URL`.
+
+### SSO (OpenID Connect)
+
+Register an app at the provider with the redirect URI
+`<AUDIDASH_PUBLIC_DASHBOARD_URL>/login/sso/callback` and a groups claim (Entra ID: issuer
+`https://login.microsoftonline.com/<tenant>/v2.0`, group IDs; Okta:
+`https://<org>.okta.com/oauth2/default`; Keycloak: `https://<host>/realms/<realm>` with a Group
+Membership mapper; Google sends no groups). Fill `AUDIDASH_OIDC_*` in `.env`. SSO users sign the
+CLI and the desktop app in with a one-time code from the dashboard (**Acesso pela CLI**). Local
+accounts keep working.
 
 ### Demo walkthrough
 

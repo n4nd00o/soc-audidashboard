@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     session_idle_minutes: int = 30
     session_absolute_hours: int = 12
+    # SSO sessions re-check the identity provider (groups, removal) at least this often.
+    sso_session_hours: int = 8
     retention_days: int = 365
     # Public URLs shown in the device-enrolment command; empty = derive from the request.
     public_dashboard_url: str = ""
@@ -54,6 +56,29 @@ class Settings(BaseSettings):
     smtp_password: SecretStr = SecretStr("")
     alerts_allow_private_webhooks: bool = False
     alerts_poll_seconds: float = 5.0  # 0 disables the delivery worker
+    # SSO (OpenID Connect): on when the issuer is set; the client secret only from the env.
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: SecretStr = SecretStr("")
+    oidc_scopes: str = "openid profile email"
+    oidc_groups_claim: str = "groups"
+    oidc_admin_groups: str = ""
+    oidc_analyst_groups: str = ""
+    oidc_viewer_groups: str = ""
+
+    @field_validator("oidc_issuer")
+    @classmethod
+    def _oidc_issuer_https(cls, value: str) -> str:
+        if not value:
+            return value
+        parts = urlsplit(value)
+        if parts.scheme != "https" or not parts.hostname or parts.username or parts.query:
+            raise ValueError("AUDIDASH_OIDC_ISSUER must be an https:// URL without credentials")
+        return value.rstrip("/")
+
+    @property
+    def sso_enabled(self) -> bool:
+        return bool(self.oidc_issuer)
 
     @field_validator("public_dashboard_url", "public_api_url")
     @classmethod

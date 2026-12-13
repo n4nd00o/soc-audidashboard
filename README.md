@@ -294,7 +294,9 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
   (`audidash sandbox status`).
 - **Marco 6**: alertas. Quando uma execução abre achados críticos, o servidor avisa a equipe
   por webhook (Slack, Teams, Discord ou JSON) ou e-mail, sem evidência e sem expor tokens.
-- **Próximo:** SSO.
+- **Marco 7**: SSO. A equipe entra com a conta corporativa (OpenID Connect: Entra ID, Okta,
+  Keycloak), com o perfil vindo dos grupos; a CLI e o desktop usam um código de login de uso
+  único. As contas locais continuam funcionando.
 
 ## Contribuindo e segurança
 
