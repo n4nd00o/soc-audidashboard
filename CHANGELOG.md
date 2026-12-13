@@ -6,6 +6,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0-alpha.1] - 2026-12-13
+
+Seventh alpha: easy installation (milestone 8). The server installs from one
+`docker-compose.yml` with the image published to GHCR, the first administrator is created in the
+browser, a computer joins by pasting an invite, and the desktop app ships installers with its own
+Python. The binaries remain unsigned.
+
 ### Added
 - One-file server install: download `docker-compose.yml` from the release and run
   `docker compose up -d`. The server image is published to GHCR (amd64 and arm64, with a build

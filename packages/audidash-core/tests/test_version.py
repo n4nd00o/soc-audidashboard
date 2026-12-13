@@ -4,7 +4,7 @@ from pathlib import Path
 
 import audidash_core
 
-RELEASE = "0.6.0a1"
+RELEASE = "0.7.0a1"
 REPO = Path(__file__).resolve().parents[3]
 
 
