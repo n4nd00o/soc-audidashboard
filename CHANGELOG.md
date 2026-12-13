@@ -6,6 +6,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0-alpha.1] - 2026-12-12
+
+Sixth alpha: plugin isolation on Windows, Linux and macOS, alerts for critical findings, and SSO
+with OpenID Connect (milestones 5 to 7). A student project: SSO was tested against a simulated
+identity provider only, and the isolation backends only on the CI runners.
+
 ### Added
 - SSO with OpenID Connect: "Entrar com a conta corporativa" (authorization code with PKCE, strict
   ID token validation). Accounts are created at the first sign-in, linked by issuer and subject,

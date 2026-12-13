@@ -64,7 +64,7 @@ More screens in [docs/img](docs/img/README.md).
    Audited targets: local (web, TLS, ports, ...) and remote (SSH/WinRM: the script runs on the target)
 ```
 
-What exists today (`0.5.0-alpha.1`):
+What exists today (`0.6.0-alpha.1`):
 
 - **Server** (`packages/audidash-server`): ingestion API (`/api/v1`, with deduplication and
   auto-resolution of findings) and a FastAPI + HTMX **dashboard**: overview (SVG gauge and
