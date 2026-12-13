@@ -117,17 +117,17 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then
             # Inno Setup from its own GitHub release, pinned by SHA-256 (also in its release
             # metadata); installed for this user into a temporary folder.
-            curl -fsSL -o "$RUNNER_TEMP/innosetup.exe" \
+            curl -fsSL -o "$RUNNER_TEMP/is-setup-6.7.4.exe" \
               https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
-            echo "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  $RUNNER_TEMP/innosetup.exe" \
+            echo "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  $RUNNER_TEMP/is-setup-6.7.4.exe" \
               | sha256sum -c -
-            iss_dir="$RUNNER_TEMP/innosetup"
+            iss_dir="$RUNNER_TEMP/iscc"
             # Git Bash rewrites arguments that start with "/" into paths ("/SP-" became
             # "C:/Program Files/Git/SP-", so Setup was never silent): keep them verbatim.
             export MSYS2_ARG_CONV_EXCL="*"
             # /SP- skips the "This will install..." prompt that /VERYSILENT does not cover (it
             # waited, hidden, until the job timed out); never wait more than 5 minutes.
-            if ! timeout 300 "$RUNNER_TEMP/innosetup.exe" /SP- /VERYSILENT /SUPPRESSMSGBOXES \
+            if ! timeout 300 "$RUNNER_TEMP/is-setup-6.7.4.exe" /SP- /VERYSILENT /SUPPRESSMSGBOXES \
               /NORESTART /NOCANCEL /CURRENTUSER /NOICONS "/DIR=$(cygpath -w "$iss_dir")" \
               "/LOG=$(cygpath -w "$RUNNER_TEMP/innosetup.log")"; then
               cat "$RUNNER_TEMP/innosetup.log" || true
