@@ -44,7 +44,7 @@ def test_secrets_live_only_in_the_private_volume() -> None:
         for key in service.get("environment", {}):
             assert not key.endswith(("_SECRET", "_PASSPHRASE", "_PASSWORD", "_KEY")), (name, key)
     assert services["db"]["environment"]["POSTGRES_PASSWORD_FILE"] == (
-        "/run/secrets/database_password"
+        "/run/secrets/database_password"  # noqa: S105 - a file path, not a secret
     )
     mounts = {name: service.get("volumes", []) for name, service in services.items()}
     assert "secrets:/secrets" in mounts["init"]
