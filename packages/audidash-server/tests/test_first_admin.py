@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from audidash_server import cli
+from audidash_server import cli, clock
 from audidash_server.models import AuditEntry, Role, User
 from audidash_server.settings import Settings
 from fastapi.testclient import TestClient
@@ -150,3 +150,85 @@ def test_only_a_full_code_is_accepted(app_client: TestClient, settings: Settings
     code = first_admin.ensure_code(settings.data_dir)
     assert not first_admin.code_matches(settings.data_dir, code[:-1])
     assert not first_admin.code_matches(settings.data_dir, code + "A")
+
+
+def test_a_username_taken_meanwhile_is_a_404_not_a_500(
+    app_client: TestClient, settings: Settings, make_user: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audidash_server.auth import first_admin
+
+    app_client.get("/setup")
+    code = _code(settings)
+    page = app_client.get("/setup")
+    make_user("admin", Role.viewer)  # another request finished first with the same name
+    monkeypatch.setattr(first_admin, "needs_setup", lambda _db: True)
+    response = app_client.post(
+        "/setup",
+        data={
+            "csrf_token": csrf_from(page.text),
+            "code": code,
+            "username": "admin",
+            "password": STRONG,
+            "confirm": STRONG,
+        },  # fmt: skip
+        follow_redirects=False,
+    )
+    assert response.status_code == 404
+    assert len(_users(app_client)) == 1
+
+
+def test_a_code_file_that_cannot_be_removed_does_not_lose_the_session(
+    app_client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from audidash_server.auth import first_admin
+
+    app_client.get("/setup")
+    code = _code(settings)
+
+    def stuck(_data_dir: Path) -> None:
+        raise PermissionError("read-only mount")
+
+    monkeypatch.setattr(first_admin, "discard_code", stuck)
+    response = _submit(app_client, code=code)
+    assert response.status_code == 303
+    assert app_client.get("/totp/setup").status_code == 200
+
+
+def test_the_cli_refuses_once_a_user_exists(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from audidash_server.db import init_db, make_engine
+    from sqlalchemy.orm import Session as DbSession
+
+    url = f"sqlite:///{(tmp_path / 'c.db').as_posix()}"
+    engine = make_engine(url)
+    init_db(engine)
+    with DbSession(engine) as db:
+        db.add(
+            User(
+                username="alice",
+                password_hash="x",  # noqa: S106 - not a real hash
+                role=Role.admin,
+                failed_logins=0,
+                created_at=clock.now(),
+            )
+        )
+        db.commit()
+    engine.dispose()
+    monkeypatch.setenv("AUDIDASH_DATABASE_URL", url)
+    monkeypatch.setenv("AUDIDASH_DEV_MODE", "1")
+    monkeypatch.setenv("AUDIDASH_DATA_DIR", str(tmp_path))
+    assert cli.main(["setup-code"]) == 1
+    assert "já tem contas" in capsys.readouterr().err
+    assert not (tmp_path / "setup-code").exists()
+
+
+def test_the_cli_explains_a_database_not_ready_yet(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AUDIDASH_DATABASE_URL", f"sqlite:///{(tmp_path / 'e.db').as_posix()}")
+    monkeypatch.setenv("AUDIDASH_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("AUDIDASH_DEV_MODE", raising=False)
+    monkeypatch.setenv("AUDIDASH_SECRET_KEY", "k" * 48)
+    assert cli.main(["setup-code"]) == 1  # no tables: migrations have not run yet
+    assert "banco" in capsys.readouterr().err

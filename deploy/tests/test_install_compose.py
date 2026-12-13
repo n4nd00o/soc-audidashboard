@@ -71,10 +71,17 @@ def test_only_the_proxy_publishes_ports_and_on_loopback_by_default() -> None:
 
 
 def test_the_embedded_caddyfile_is_the_demo_one() -> None:
-    content = _compose()["configs"]["caddyfile"]["content"]
+    content = _compose()["configs"]["caddyfile"]["content"].replace("$$", "$")
     assert content.strip() == CADDYFILE.read_text(encoding="utf-8").strip()
 
 
 def test_the_image_has_a_private_secrets_directory() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
     assert "/secrets" in text and "chmod 0700 /data /data/proxy /secrets" in text
+
+
+def test_compose_leaves_caddy_placeholders_alone() -> None:
+    """Compose interpolates configs.content: Caddy's {$VAR} must be written {$$VAR}."""
+    content = _compose()["configs"]["caddyfile"]["content"]
+    assert "{$AUDIDASH_PROXY_SECRET}" not in content
+    assert content.count("{$$AUDIDASH_PROXY_SECRET}") == 2

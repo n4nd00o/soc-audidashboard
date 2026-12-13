@@ -99,3 +99,14 @@ def test_an_unreadable_secret_file_is_a_clear_error(
     clean_env.setenv("AUDIDASH_SECRETS_DIR", str(tmp_path))
     with pytest.raises(ValueError, match="secret_key"):
         Settings()
+
+
+def test_the_database_password_never_shows_in_repr(
+    tmp_path: Path, clean_env: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, "database_password", "p" * 40)
+    clean_env.setenv("AUDIDASH_SECRETS_DIR", str(tmp_path))
+    clean_env.setenv("AUDIDASH_DATABASE_URL", "postgresql+psycopg://u@db/x")
+    settings = Settings()
+    assert "p" * 40 in settings.database_url
+    assert "p" * 40 not in repr(settings) and "p" * 40 not in str(settings)
