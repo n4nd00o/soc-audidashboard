@@ -114,11 +114,16 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
-            if [ ! -f "$iscc" ]; then
-              choco install innosetup --yes --no-progress
-            fi
-            "$iscc" "/DAppVersion=${TAG}" packaging/audidash-desktop.iss
+            # Inno Setup from its own GitHub release, pinned by SHA-256 (also in its release
+            # metadata); installed for this user into a temporary folder.
+            curl -fsSL -o "$RUNNER_TEMP/innosetup.exe" \
+              https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+            echo "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  $RUNNER_TEMP/innosetup.exe" \
+              | sha256sum -c -
+            iss_dir="$RUNNER_TEMP/innosetup"
+            "$RUNNER_TEMP/innosetup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER \
+              "/DIR=$(cygpath -w "$iss_dir")"
+            "$iss_dir/ISCC.exe" "/DAppVersion=${TAG}" packaging/audidash-desktop.iss
           else
             hdiutil create -volname "SOC AudiDashboard" -srcfolder dist/audidash-desktop \
               -ov -format UDZO "out/audidash-desktop-${TAG}-macos.dmg"

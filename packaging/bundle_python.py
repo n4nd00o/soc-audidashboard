@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sys
 import tarfile
@@ -38,12 +39,15 @@ def extract(archive: Path, expected_sha256: str, dest: Path) -> None:
     actual = _sha256(archive)
     if actual != expected_sha256:
         raise ValueError(f"SHA-256 mismatch for {archive.name}: {actual}")
-    staging = Path(tempfile.mkdtemp(prefix="runtime-"))
+    if dest.exists():
+        raise FileExistsError(f"{dest} already exists: remove it before bundling again")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".runtime-", dir=dest.parent))
     try:
         with tarfile.open(archive, "r:gz") as tar:
             tar.extractall(staging, filter="data")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(staging), str(dest))
+        staging.chmod(0o755)  # mkdtemp's 0700 would hide the runtime from other users
+        os.replace(staging, dest)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

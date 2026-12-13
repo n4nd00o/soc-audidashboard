@@ -39,5 +39,8 @@ Name: "{autodesktop}\SOC AudiDashboard"; Filename: "{app}\audidash-desktop.exe";
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}"
+
 [Run]
 Filename: "{app}\audidash-desktop.exe"; Description: "{cm:LaunchProgram,SOC AudiDashboard}"; Flags: nowait postinstall skipifsilent
