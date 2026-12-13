@@ -1,0 +1,93 @@
+"""Secrets read from files (AUDIDASH_SECRETS_DIR) and generated at the first start."""
+
+from __future__ import annotations
+
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+from audidash_server import cli
+from audidash_server.settings import Settings
+
+NAMES = ("secret_key", "proxy_secret", "ca_passphrase", "database_password")
+
+
+@pytest.fixture
+def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    for var in list(os.environ):
+        if var.startswith("AUDIDASH_"):
+            monkeypatch.delenv(var)
+    return monkeypatch
+
+
+def _write(directory: Path, name: str, value: str) -> None:
+    (directory / name).write_text(value + "\n", encoding="utf-8")
+
+
+def test_secrets_come_from_files(tmp_path: Path, clean_env: pytest.MonkeyPatch) -> None:
+    for name in NAMES:
+        _write(tmp_path, name, f"{name}-" + "x" * 40)
+    clean_env.setenv("AUDIDASH_SECRETS_DIR", str(tmp_path))
+    clean_env.setenv("AUDIDASH_DATABASE_URL", "postgresql+psycopg://audidash@db:5432/audidash")
+    settings = Settings()
+    assert settings.secret_key.get_secret_value() == "secret_key-" + "x" * 40
+    assert settings.proxy_secret.get_secret_value().startswith("proxy_secret-")
+    assert settings.ca_passphrase.get_secret_value().startswith("ca_passphrase-")
+    assert settings.database_url == (
+        "postgresql+psycopg://audidash:database_password-" + "x" * 40 + "@db:5432/audidash"
+    )
+    settings.validate_for_production()
+
+
+def test_the_environment_wins_over_files(tmp_path: Path, clean_env: pytest.MonkeyPatch) -> None:
+    _write(tmp_path, "secret_key", "f" * 48)
+    clean_env.setenv("AUDIDASH_SECRETS_DIR", str(tmp_path))
+    clean_env.setenv("AUDIDASH_SECRET_KEY", "e" * 48)
+    assert Settings().secret_key.get_secret_value() == "e" * 48
+
+
+def test_a_password_in_the_url_is_kept(tmp_path: Path, clean_env: pytest.MonkeyPatch) -> None:
+    _write(tmp_path, "database_password", "from-file")
+    clean_env.setenv("AUDIDASH_SECRETS_DIR", str(tmp_path))
+    clean_env.setenv("AUDIDASH_DATABASE_URL", "postgresql+psycopg://u:inline@db/x")
+    assert Settings().database_url == "postgresql+psycopg://u:inline@db/x"
+
+
+def test_missing_files_are_reported_by_name(tmp_path: Path, clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.setenv("AUDIDASH_SECRETS_DIR", str(tmp_path))
+    clean_env.setenv("AUDIDASH_DATABASE_URL", "sqlite://")
+    with pytest.raises(ValueError, match="AUDIDASH_SECRET_KEY is missing"):
+        Settings().validate_for_production()
+
+
+def test_a_special_password_is_escaped_in_the_url(
+    tmp_path: Path, clean_env: pytest.MonkeyPatch
+) -> None:
+    _write(tmp_path, "database_password", "a@b/c:d")
+    clean_env.setenv("AUDIDASH_SECRETS_DIR", str(tmp_path))
+    clean_env.setenv("AUDIDASH_DATABASE_URL", "postgresql+psycopg://u@db/x")
+    assert Settings().database_url == "postgresql+psycopg://u:a%40b%2Fc%3Ad@db/x"
+
+
+def test_init_secrets_creates_each_secret_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "secrets"
+    assert cli.main(["init-secrets", "--dir", str(target)]) == 0
+    values = {name: (target / name).read_text(encoding="utf-8") for name in NAMES}
+    for name, value in values.items():
+        assert len(value) >= 48 and value.isascii() and "\n" not in value
+        assert value not in capsys.readouterr().out
+        if sys.platform != "win32":
+            assert stat.S_IMODE((target / name).stat().st_mode) == 0o400
+    assert len(set(values.values())) == len(NAMES)
+    assert cli.main(["init-secrets", "--dir", str(target)]) == 0  # second start: untouched
+    assert {n: (target / n).read_text(encoding="utf-8") for n in NAMES} == values
+
+
+def test_init_secrets_refuses_an_empty_existing_file(tmp_path: Path) -> None:
+    (tmp_path / "secret_key").write_text("", encoding="utf-8")
+    assert cli.main(["init-secrets", "--dir", str(tmp_path)]) == 1
