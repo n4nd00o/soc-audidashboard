@@ -40,10 +40,11 @@ class TokenRequest(BaseModel):
 
     @model_validator(mode="after")
     def _one_kind(self) -> TokenRequest:
-        password_login = None not in (self.username, self.password, self.totp)
-        if (self.login_code is None) == (not password_login) or (
-            self.login_code is not None and any((self.username, self.password, self.totp))
-        ):
+        password_fields = (self.username, self.password, self.totp)
+        has_code = self.login_code is not None
+        has_password = all(field is not None for field in password_fields)
+        partial = any(field is not None for field in password_fields)
+        if has_code == has_password or (has_code and partial):
             raise ValueError("send either username, password and totp, or a login_code")
         return self
 
@@ -93,8 +94,14 @@ def _unauthorized() -> HTTPException:
 def _from_code(db: DbSession, code: str, device_id: uuid.UUID) -> TokenResponse:
     user = login_codes.redeem(db, code)
     action = "login.code.success" if user is not None else "login.code.failure"
-    audit.record(db, action=action, actor_user_id=user.id if user else None,
-                 actor_device_id=device_id, target="login_code", details={})  # fmt: skip
+    audit.record(
+        db,
+        action=action,
+        actor_user_id=user.id if user else None,
+        actor_device_id=device_id,
+        target="login_code",
+        details={},
+    )
     if user is None:
         db.commit()
         raise _unauthorized()

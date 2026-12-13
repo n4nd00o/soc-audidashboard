@@ -160,6 +160,11 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   minutes, stored hashed, replacing the previous one) and trades it once for the usual
   15-minute API token over the device's mTLS. The CLI reads it without echo, never from argv.
   As with passwords, any enrolled device may be used. / Código de uso único, trocado por mTLS.
+- **Lifetime and changes.** The provider is consulted only at sign-in, so an SSO session lasts
+  at most `AUDIDASH_SSO_SESSION_HOURS` (8 by default). A user who signs in with no mapped group
+  loses every session and API token it still holds. The provider never demotes the last active
+  admin; role changes are audited. Discovery and keys are re-read every hour. / O provedor só é
+  consultado no login: a sessão SSO dura no máximo 8 h.
 - **Trust.** Whoever controls the identity provider or its group membership controls access.
   The client secret comes only from `AUDIDASH_OIDC_CLIENT_SECRET`. / Quem controla o provedor
   controla o acesso.

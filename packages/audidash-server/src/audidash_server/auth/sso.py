@@ -12,6 +12,7 @@ import uuid
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import clock
@@ -41,43 +42,70 @@ def role_for(claims: dict[str, Any], settings: Settings) -> Role | None:
     return next((role for role in _PRECEDENCE if groups & mapping[role]), None)
 
 
-def _username(db: DbSession, claims: dict[str, Any], subject: str) -> str:
-    """A readable, unique display name: the e-mail (or preferred name) when free."""
+def _free(db: DbSession, name: str) -> bool:
+    return db.scalars(select(User.id).where(User.username == name)).first() is None
+
+
+def _username(db: DbSession, claims: dict[str, Any], subject: str, attempt: int) -> str:
+    """A readable, unique display name: the verified e-mail (or preferred name) when free."""
     base = ""
-    for key in ("email", "preferred_username", "name"):
+    email_ok = claims.get("email_verified") is not False
+    keys = ("email", "preferred_username", "name") if email_ok else ("preferred_username", "name")
+    for key in keys:
         value = claims.get(key)
         if isinstance(value, str) and value.strip():
             base = "".join(ch for ch in value.strip() if ch.isprintable())[:MAX_USERNAME]
             break
     digest = hashlib.sha256(subject.encode()).hexdigest()
     base = base or f"sso-{digest[:12]}"
-    if db.scalars(select(User.id).where(User.username == base)).first() is None:
+    if attempt == 0 and _free(db, base):
         return base
-    return f"{base[: MAX_USERNAME - 9]}-{digest[:8]}"
+    width = 8 + 8 * attempt
+    return f"{base[: MAX_USERNAME - width - 1]}-{digest[:width]}"
 
 
-def find_or_create(
-    db: DbSession, claims: dict[str, Any], role: Role, issuer: str
-) -> tuple[User, bool]:
-    """The SSO user for ``(issuer, sub)`` with ``role`` applied; ``(user, created)``."""
-    subject = str(claims["sub"])
-    user = db.scalars(
+def _active_admins(db: DbSession) -> int:
+    query = select(User.id).where(User.role == Role.admin, User.disabled.is_(False))
+    return len(db.scalars(query.with_for_update()).all())
+
+
+def apply_role(db: DbSession, user: User, role: Role) -> bool:
+    """Set ``role``; the last active admin is never demoted. True when the admin role was kept."""
+    if user.role is Role.admin and role is not Role.admin and _active_admins(db) <= 1:
+        return True
+    user.role = role
+    return False
+
+
+def find(db: DbSession, issuer: str, subject: str) -> User | None:
+    return db.scalars(
         select(User).where(User.sso_issuer == issuer, User.sso_subject == subject)
     ).first()
-    if user is not None:
-        user.role = role
-        return user, False
-    user = User(
-        id=uuid.uuid4(),
-        username=_username(db, claims, subject),
-        password_hash=NO_PASSWORD,
-        totp_secret_enc=None,
-        role=role,
-        failed_logins=0,
-        created_at=clock.now(),
-        auth_source="sso",
-        sso_issuer=issuer,
-        sso_subject=subject,
-    )
-    db.add(user)
-    return user, True
+
+
+def create(db: DbSession, claims: dict[str, Any], role: Role, issuer: str) -> User:
+    """A new SSO user; a concurrent first sign-in or a name taken meanwhile is retried."""
+    subject = str(claims["sub"])
+    for attempt in range(3):
+        user = User(
+            id=uuid.uuid4(),
+            username=_username(db, claims, subject, attempt),
+            password_hash=NO_PASSWORD,
+            totp_secret_enc=None,
+            role=role,
+            failed_logins=0,
+            created_at=clock.now(),
+            auth_source="sso",
+            sso_issuer=issuer,
+            sso_subject=subject,
+        )
+        try:
+            with db.begin_nested():
+                db.add(user)
+        except IntegrityError:
+            existing = find(db, issuer, subject)
+            if existing is not None:  # the concurrent sign-in created it
+                return existing
+            continue  # the name was taken: a longer suffix next time
+        return user
+    raise RuntimeError("cannot create the SSO user")

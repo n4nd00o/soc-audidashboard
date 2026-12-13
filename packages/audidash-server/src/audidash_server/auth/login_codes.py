@@ -12,8 +12,9 @@ import hashlib
 import secrets
 import uuid
 from datetime import timedelta
+from typing import Any, cast
 
-from sqlalchemy import delete, select
+from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import clock
@@ -38,6 +39,7 @@ def issue(db: DbSession, user_id: uuid.UUID) -> str:
     """A new code for ``user_id`` (the previous one is dropped); shown as ``XXXX-XXXX``."""
     raw = "".join(secrets.choice(ALPHABET) for _ in range(LENGTH))
     db.execute(delete(LoginCode).where(LoginCode.user_id == user_id))
+    db.execute(delete(LoginCode).where(LoginCode.expires_at <= clock.now()))  # housekeeping
     db.add(LoginCode(user_id=user_id, code_sha256=_digest(raw), expires_at=clock.now() + TTL))
     return f"{raw[:4]}-{raw[4:]}"
 
@@ -53,6 +55,6 @@ def redeem(db: DbSession, code: str) -> User | None:
         delete(LoginCode).where(LoginCode.id == row.id, LoginCode.expires_at > clock.now())
     )
     user = db.get(User, row.user_id)
-    if not consumed.rowcount or user is None or user.disabled:  # type: ignore[attr-defined]
+    if not cast("CursorResult[Any]", consumed).rowcount or user is None or user.disabled:
         return None
     return user

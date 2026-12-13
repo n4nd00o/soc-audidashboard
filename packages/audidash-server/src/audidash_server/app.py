@@ -70,6 +70,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         if worker is not None:
             await asyncio.to_thread(worker.stop)  # never block the event loop on the join
+        if app.state.oidc is not None:
+            app.state.oidc.close()
         app.state.engine.dispose()
 
 
@@ -79,6 +81,11 @@ def _oidc_client(settings: Settings) -> OidcClient | None:
         return None
     if not settings.public_dashboard_url:
         raise ValueError("SSO needs AUDIDASH_PUBLIC_DASHBOARD_URL (the redirect URI's base)")
+    groups = (settings.oidc_admin_groups, settings.oidc_analyst_groups, settings.oidc_viewer_groups)
+    if not any(group.strip() for group in groups):
+        raise ValueError(
+            "SSO needs at least one AUDIDASH_OIDC_*_GROUPS mapping (no group, no access)"
+        )
     config = OidcConfig(
         issuer=settings.oidc_issuer,
         client_id=settings.oidc_client_id,

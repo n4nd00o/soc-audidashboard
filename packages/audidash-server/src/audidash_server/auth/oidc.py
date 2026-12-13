@@ -27,6 +27,7 @@ from joserfc.jwk import KeySet
 
 ALGORITHMS = ("RS256", "ES256")
 LEEWAY_S = 120
+CACHE_TTL_S = 3600  # discovery and keys are re-read at least this often
 TIMEOUT_S = 10.0
 _ENDPOINTS = ("authorization_endpoint", "token_endpoint", "jwks_uri")
 
@@ -93,7 +94,12 @@ class OidcClient:
         self._http = http or httpx.Client(timeout=TIMEOUT_S, follow_redirects=False)
         self._now = now
         self._metadata: dict[str, Any] | None = None
+        self._metadata_at = 0.0
         self._keys: KeySet | None = None
+        self._keys_at = 0.0
+
+    def close(self) -> None:
+        self._http.close()
 
     def _get_json(self, url: str) -> dict[str, Any]:
         try:
@@ -107,21 +113,22 @@ class OidcClient:
         return data
 
     def metadata(self) -> dict[str, Any]:
-        if self._metadata is None:
+        if self._metadata is None or self._now() - self._metadata_at > CACHE_TTL_S:
             issuer = self.config.issuer.rstrip("/")
             data = self._get_json(f"{issuer}/.well-known/openid-configuration")
             if str(data.get("issuer", "")).rstrip("/") != issuer:
                 raise OidcError("the provider names another issuer")
             if not all(_https(str(data.get(name, ""))) for name in _ENDPOINTS):
                 raise OidcError("the provider's endpoints must be https")
-            self._metadata = data
+            self._metadata, self._metadata_at = data, self._now()
         return self._metadata
 
     def _key_set(self, *, refresh: bool = False) -> KeySet:
-        if self._keys is None or refresh:
+        if self._keys is None or refresh or self._now() - self._keys_at > CACHE_TTL_S:
             data = self._get_json(str(self.metadata()["jwks_uri"]))
             try:
                 self._keys = KeySet.import_key_set(data)  # type: ignore[arg-type]
+                self._keys_at = self._now()
             except (JoseError, ValueError, TypeError) as exc:
                 raise OidcError("the provider's keys are invalid") from exc
         return self._keys
@@ -138,10 +145,6 @@ class OidcClient:
             "code_challenge_method": "S256",
         }
         return f"{self.metadata()['authorization_endpoint']}?{urlencode(query)}"
-
-    def end_session_url(self) -> str | None:
-        endpoint = self.metadata().get("end_session_endpoint")
-        return str(endpoint) if endpoint and _https(str(endpoint)) else None
 
     def exchange(self, *, code: str, code_verifier: str, nonce: str) -> dict[str, Any]:
         """Trade the authorization code for an ID token and return its validated claims."""
@@ -170,6 +173,8 @@ class OidcClient:
             raise OidcError("the ID token uses a refused algorithm")
         kid = header.get("kid")
         keys = self._key_set()
+        if kid is None and len(keys.keys) > 1:
+            raise OidcError("the ID token names no key")
         if kid is not None and not any(k.kid == kid for k in keys.keys):
             keys = self._key_set(refresh=True)  # rotation: refresh once, never loop
         try:

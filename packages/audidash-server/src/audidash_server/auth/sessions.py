@@ -114,6 +114,10 @@ def _load(request: Request, db: DbSession) -> tuple[Session, User] | None:
     user = db.get(User, row.user_id)
     if user is None or user.disabled:
         return None
+    if user.auth_source == "sso" and clock.now() - row.created_at > timedelta(
+        hours=settings.sso_session_hours
+    ):
+        return None  # sign in through the provider again: groups and removals are re-read
     return row, user
 
 

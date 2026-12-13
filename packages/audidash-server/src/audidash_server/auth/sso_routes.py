@@ -14,12 +14,14 @@ from typing import Annotated
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, Request
+from sqlalchemy import delete
 from sqlalchemy.orm import Session as DbSession
 from starlette.responses import RedirectResponse, Response
 
 from audidash_server import audit
 from audidash_server.auth import sso
 from audidash_server.auth.oidc import OidcClient, OidcError, new_pkce
+from audidash_server.auth.ratelimit import LoginRateLimiter
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import (
     SESSION_COOKIE,
@@ -29,7 +31,7 @@ from audidash_server.auth.sessions import (
 )
 from audidash_server.auth.totp import derived_fernet
 from audidash_server.db import get_session
-from audidash_server.models import Role, User
+from audidash_server.models import ApiToken, Session, User
 from audidash_server.proxy import client_ip
 
 router = APIRouter()
@@ -40,6 +42,7 @@ FLOW_TTL_S = 600
 FAILED = "Não foi possível entrar com a conta corporativa. Tente de novo."
 DENIED = "Sua conta corporativa não tem acesso ao AudiDashboard. Fale com o administrador."
 UNAVAILABLE = "O provedor de identidade não respondeu. Tente de novo em instantes."
+RATE_LIMITED = "Muitas tentativas. Aguarde alguns minutos e tente de novo."
 
 
 def _oidc(request: Request) -> OidcClient | None:
@@ -80,6 +83,8 @@ def sso_start(request: Request) -> Response:
     client = _oidc(request)
     if client is None:
         return Response(status_code=404)
+    if _limited(request):
+        return _error(request, RATE_LIMITED, 429)
     state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     verifier, challenge = new_pkce()
     try:
@@ -111,7 +116,7 @@ def _flow(request: Request) -> dict[str, str] | None:
     return data if isinstance(data, dict) else None
 
 
-def _signed_in(request: Request, db: DbSession, user: User, role: Role, created: bool) -> Response:
+def _signed_in(request: Request, db: DbSession, user: User, details: dict[str, object]) -> Response:
     delete_session_by_token(db, request.cookies.get(SESSION_COOKIE))  # rotate
     token, _ = create_session(db, user, client_ip(request))
     audit.record(
@@ -120,7 +125,7 @@ def _signed_in(request: Request, db: DbSession, user: User, role: Role, created:
         actor_user_id=user.id,
         actor_device_id=None,
         target=user.username,
-        details={"role": role.value, "created": created},
+        details=details,
     )
     db.commit()
     response = RedirectResponse("/", status_code=303)
@@ -129,15 +134,32 @@ def _signed_in(request: Request, db: DbSession, user: User, role: Role, created:
     return response
 
 
+def _revoke(db: DbSession, user: User) -> None:
+    """A known user with no mapped group any more: end what it still holds."""
+    db.execute(delete(Session).where(Session.user_id == user.id))
+    db.execute(delete(ApiToken).where(ApiToken.user_id == user.id))
+
+
+def _limited(request: Request) -> bool:
+    limiter: LoginRateLimiter = request.app.state.login_limiter
+    return not limiter.hit(client_ip(request) or "unknown")
+
+
+def _same(a: str, b: str) -> bool:
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+
 @router.get("/login/sso/callback")
 def sso_callback(request: Request, db: Db) -> Response:
     client = _oidc(request)
     if client is None:
         return Response(status_code=404)
+    if _limited(request):
+        return _error(request, RATE_LIMITED, 429)
     flow = _flow(request)
     params = request.query_params
-    if flow is None or not hmac.compare_digest(params.get("state", ""), str(flow.get("state", ""))):
-        return _failure(request, db, "state", FAILED, 400)
+    if flow is None or not _same(params.get("state", ""), str(flow.get("state", ""))):
+        return _error(request, FAILED, 400)  # no audit row: nothing here proves an attempt
     if params.get("error") or not params.get("code"):
         return _failure(request, db, "provider_error", FAILED, 400)
     try:
@@ -146,12 +168,21 @@ def sso_callback(request: Request, db: Db) -> Response:
         )
     except OidcError as exc:
         return _failure(request, db, f"token: {exc}"[:120], FAILED, 400)
+    issuer = client.config.issuer
+    user = sso.find(db, issuer, str(claims["sub"]))
     role = sso.role_for(claims, request.app.state.settings)
     if role is None:
+        if user is not None:
+            _revoke(db, user)
         return _failure(request, db, "no_mapped_group", DENIED, 403)
-    user, created = sso.find_or_create(db, claims, role, client.config.issuer)
+    created = user is None
+    role_from = None if user is None else user.role.value
+    user = sso.create(db, claims, role, issuer) if user is None else user
+    kept = False if created else sso.apply_role(db, user, role)
     if user.disabled:
         db.rollback()
         return _failure(request, db, "disabled", DENIED, 403)
-    db.flush()
-    return _signed_in(request, db, user, role, created)
+    details: dict[str, object] = {"role": user.role.value, "created": created}
+    if role_from is not None and role_from != role.value:
+        details.update(role_from=role_from, role_to=role.value, last_admin_kept=kept)
+    return _signed_in(request, db, user, details)

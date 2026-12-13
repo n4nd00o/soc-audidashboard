@@ -132,7 +132,7 @@ def test_without_a_mapped_group_access_is_denied(
 def test_the_role_is_updated_at_each_sign_in(
     sso_client: TestClient, provider: FakeProvider
 ) -> None:
-    _sign_in(sso_client, provider)
+    _sign_in(sso_client, provider, groups=["soc"])  # analyst (the last-admin rule aside)
     _sign_in(sso_client, provider, groups=["audidash-viewers"])
     (user,) = _users(sso_client)
     assert user.role is Role.viewer

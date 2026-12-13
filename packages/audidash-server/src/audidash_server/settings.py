@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     session_idle_minutes: int = 30
     session_absolute_hours: int = 12
+    # SSO sessions re-check the identity provider (groups, removal) at least this often.
+    sso_session_hours: int = 8
     retention_days: int = 365
     # Public URLs shown in the device-enrolment command; empty = derive from the request.
     public_dashboard_url: str = ""

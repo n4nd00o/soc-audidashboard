@@ -15,6 +15,7 @@ from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
 from audidash_server.db import get_session
 from audidash_server.models import Session, User
+from audidash_server.proxy import client_ip
 from audidash_server.web.layout import page_context
 
 router = APIRouter(prefix="/cli-access", dependencies=[Depends(csrf_protect)])
@@ -25,7 +26,8 @@ CurrentSession = Annotated[Session, Depends(current_session)]
 
 
 def _page(request: Request, user: User, sess: Session, code: str | None = None) -> Response:
-    context = page_context(user, sess, "cli_access", code=code, ttl_minutes=5)
+    minutes = int(login_codes.TTL.total_seconds() // 60)
+    context = page_context(user, sess, "cli_access", code=code, ttl_minutes=minutes)
     return render(request, "cli_access.html", context)
 
 
@@ -37,8 +39,14 @@ def page(request: Request, user: CurrentUser, sess: CurrentSession) -> Response:
 @router.post("/code")
 def new_code(request: Request, db: Db, user: CurrentUser, sess: CurrentSession) -> Response:
     code = login_codes.issue(db, user.id)
-    audit.record(db, action="login.code.issue", actor_user_id=user.id, actor_device_id=None,
-                 target=user.username, details={})  # fmt: skip
+    audit.record(
+        db,
+        action="login.code.issue",
+        actor_user_id=user.id,
+        actor_device_id=None,
+        target=user.username,
+        details={"ip": client_ip(request) or "unknown"},
+    )
     db.commit()
     response = _page(request, user, sess, code)
     response.headers["Cache-Control"] = "no-store"
