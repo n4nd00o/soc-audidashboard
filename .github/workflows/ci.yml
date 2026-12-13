@@ -377,3 +377,69 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down -v
+
+  install-smoke:
+    name: install smoke (single-file compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: deploy/install
+    env:
+      AUDIDASH_IMAGE: audidash-server:local
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the server image (the release publishes the same one to GHCR)
+        run: docker build -f ../Dockerfile.server -t audidash-server:local ../..
+
+      - name: Start with no configuration at all
+        run: docker compose up -d
+
+      - name: The dashboard answers over the internal CA
+        run: |
+          for _ in $(seq 1 90); do
+            docker compose cp server:/data/proxy/ca.crt "$RUNNER_TEMP/ca.crt" 2>/dev/null && break
+            sleep 2
+          done
+          curl -fsS --cacert "$RUNNER_TEMP/ca.crt" --retry 60 --retry-all-errors \
+            --retry-delay 2 https://localhost:8443/healthz
+
+      - name: Secrets are files in the private volume, created once
+        run: |
+          docker compose logs init | grep -q "created secret_key"
+          docker compose up -d --force-recreate init
+          docker compose wait init
+          docker compose logs init | grep -q "kept secret_key"
+
+      - name: First administrator through /setup with the installation code
+        run: |
+          jar="$RUNNER_TEMP/cookies"
+          ca=(--cacert "$RUNNER_TEMP/ca.crt")
+          curl -fsS "${ca[@]}" -c "$jar" -b "$jar" https://localhost:8443/setup -o setup.html
+          grep -q "audidash-server setup-code" setup.html
+          code=$(docker compose exec -T server audidash-server setup-code \
+            | sed -n 's/^Código de instalação: //p')
+          test "${#code}" -eq 23
+          ! grep -qF "$code" setup.html
+          ! docker compose logs --no-color | grep -qF "$code"
+          csrf=$(sed -n 's/.*name="csrf_token" value="\([^"]*\)".*/\1/p' setup.html)
+          status=$(curl -sS "${ca[@]}" -c "$jar" -b "$jar" -o /dev/null -w '%{http_code}' \
+            --data-urlencode "csrf_token=$csrf" --data-urlencode "code=$code" \
+            --data-urlencode "username=admin" \
+            --data-urlencode "password=Smoke-Test-Password-42" \
+            --data-urlencode "confirm=Smoke-Test-Password-42" \
+            https://localhost:8443/setup)
+          test "$status" = "303"
+          test "$(curl -s "${ca[@]}" -o /dev/null -w '%{http_code}' \
+            https://localhost:8443/setup)" = "404"
+          rm -f setup.html
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

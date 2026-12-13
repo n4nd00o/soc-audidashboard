@@ -96,9 +96,65 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  image:
+    name: server image (GHCR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image name and version
+        id: name
+        run: |
+          owner=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/${owner}/audidash-server" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push (linux/amd64, linux/arm64)
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.name.outputs.image }}:${{ steps.name.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.name.outputs.version }}
+            org.opencontainers.image.licenses=Apache-2.0
+
+      - name: Build provenance attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ steps.name.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Image reference pinned by digest
+        id: ref
+        run: |
+          echo "ref=${{ steps.name.outputs.image }}:${{ steps.name.outputs.version }}@${{ steps.push.outputs.digest }}" >> "$GITHUB_OUTPUT"
+
   publish:
     name: attach to release
-    needs: build
+    needs: [build, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -106,22 +162,32 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           pattern: desktop-*
           merge-multiple: true
 
+      - name: Install file pinned to the published image
+        env:
+          IMAGE_REF: ${{ needs.image.outputs.ref }}
+        run: |
+          sed "s|@AUDIDASH_IMAGE@|${IMAGE_REF}|" deploy/install/docker-compose.yml \
+            > artifacts/docker-compose.yml
+          grep -qF "${IMAGE_REF}" artifacts/docker-compose.yml
+
       - name: Checksums
         run: |
           cd artifacts
-          sha256sum audidash-desktop-* > SHA256SUMS.txt
+          sha256sum audidash-desktop-* docker-compose.yml > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create the release if missing (prerelease) and upload
         run: |
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
-              --title "$TAG" --notes "Unsigned desktop binaries. Verify them against SHA256SUMS.txt."
+              --title "$TAG" --notes "Server: download docker-compose.yml and run docker compose up -d. Desktop: unsigned binaries. Verify them against SHA256SUMS.txt."
           fi
           gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
