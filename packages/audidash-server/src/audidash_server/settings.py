@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from audidash_server.secrets_files import read_secret, with_password
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +34,14 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="AUDIDASH_", extra="ignore")
 
-    database_url: str = ""
+    database_url: str = Field(default="", repr=False)
     secret_key: SecretStr = SecretStr("")
     proxy_secret: SecretStr = SecretStr("")
     ca_passphrase: SecretStr = SecretStr("")
+    # Single-file install: the secrets above (and the database password) as files in this
+    # directory, created once by `audidash-server init-secrets`. The environment wins.
+    secrets_dir: Path | None = None
+    database_password: SecretStr = SecretStr("")
     dev_mode: bool = False
     data_dir: Path = Path("./data")
     session_idle_minutes: int = 30
@@ -99,6 +105,22 @@ class Settings(BaseSettings):
                 "must be an https:// URL without credentials, query, whitespace or shell characters"
             )
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _read_secret_files(self) -> Settings:
+        """Fill empty secrets from ``secrets_dir`` and put the database password in the URL."""
+        if self.secrets_dir is None:
+            return self
+        for name in (*_SECRET_FIELDS, "database_password"):
+            if getattr(self, name).get_secret_value():
+                continue
+            value = read_secret(self.secrets_dir, name)
+            if value is not None:
+                setattr(self, name, SecretStr(value))
+        password = self.database_password.get_secret_value()
+        if password and self.database_url:
+            self.database_url = with_password(self.database_url, password)
+        return self
 
     @model_validator(mode="after")
     def _fill_dev_secrets(self) -> Settings:

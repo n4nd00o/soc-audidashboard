@@ -6,6 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- One-file server install: download `docker-compose.yml` from the release and run
+  `docker compose up -d`. The server image is published to GHCR (amd64 and arm64, with a build
+  provenance attestation) and the secrets are generated at the first start in a private volume
+  (`audidash-server init-secrets`, `AUDIDASH_SECRETS_DIR`). Guide: `docs/install.md`.
+- First administrator in the browser: `/setup` asks for an installation code that only
+  `audidash-server setup-code` shows on the server, then enrols TOTP with a QR code.
+
 ## [0.6.0-alpha.1] - 2026-12-12
 
 Sixth alpha: plugin isolation on Windows, Linux and macOS, alerts for critical findings, and SSO

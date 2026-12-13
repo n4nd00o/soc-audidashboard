@@ -1,0 +1,139 @@
+# SOC AudiDashboard: install the server with this one file.
+#
+#   docker compose up -d
+#
+# Then open https://localhost:8443 (the browser warns once about the internal CA) and follow
+# "crie o administrador". The installation code it asks for is printed by:
+#
+#   docker compose exec server audidash-server setup-code
+#
+# Secrets are generated at the first start into the private "secrets" volume (never in this
+# file, an .env file, the environment or the logs). Keep that volume together with "db_data":
+# a new database password would not match the existing database.
+# Only 127.0.0.1 is published by default; to
+# reach the dashboard from other machines set AUDIDASH_BIND_ADDRESS, AUDIDASH_DASHBOARD_HOSTS,
+# AUDIDASH_API_HOSTS and the AUDIDASH_PUBLIC_*_URL values (see docs/install.md).
+name: audidash
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+# The release's copy pins the published image by digest; from the repository, set
+# AUDIDASH_IMAGE (for example a local build) before running it.
+x-image: &image
+  image: ${AUDIDASH_IMAGE:-@AUDIDASH_IMAGE@}
+
+services:
+  # One-shot: creates the four secrets the first time (0400, 64 random characters each), gives
+  # the proxy its own copy of the proxy secret and the image's Caddyfile (refreshed each start).
+  init:
+    <<: [*hardening, *image]
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        audidash-server init-secrets --dir /secrets --proxy-dir /proxy-secret &&
+        cp /app/Caddyfile /proxy-secret/Caddyfile.new &&
+        mv -f /proxy-secret/Caddyfile.new /proxy-secret/Caddyfile
+    network_mode: none
+    volumes:
+      - secrets:/secrets
+      - proxy_secret:/proxy-secret
+
+  db:
+    <<: *hardening
+    image: postgres:16.11-alpine
+    # The entrypoint starts as root, reads the password file, fixes ownership and drops to
+    # "postgres".
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_USER: audidash
+      POSTGRES_DB: audidash
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - secrets:/run/secrets:ro
+    tmpfs:
+      - /var/run/postgresql
+      - /tmp
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "audidash", "-d", "audidash"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [backend]
+
+  server:
+    <<: [*hardening, *image]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment:
+      AUDIDASH_SECRETS_DIR: /secrets
+      AUDIDASH_DATABASE_URL: postgresql+psycopg://audidash@db:5432/audidash
+      AUDIDASH_DATA_DIR: /data
+      AUDIDASH_PUBLIC_DASHBOARD_URL: ${AUDIDASH_PUBLIC_DASHBOARD_URL:-https://localhost:8443}
+      AUDIDASH_PUBLIC_API_URL: ${AUDIDASH_PUBLIC_API_URL:-https://localhost:9443}
+      AUDIDASH_API_HOSTS: ${AUDIDASH_API_HOSTS:-localhost,127.0.0.1}
+      AUDIDASH_DASHBOARD_HOSTS: ${AUDIDASH_DASHBOARD_HOSTS:-localhost,127.0.0.1}
+    volumes:
+      - server_data:/data
+      - proxy_shared:/data/proxy
+      - secrets:/secrets:ro
+    tmpfs:
+      - /tmp
+    networks: [backend]
+
+  proxy:
+    <<: *hardening
+    image: caddy:2.8.4-alpine
+    user: "10001:10001"
+    # The caddy binary carries the cap_net_bind_service file capability; keeping it in the
+    # bounding set lets it exec. No privileged port is bound.
+    cap_add: [NET_BIND_SERVICE]
+    depends_on:
+      server:
+        condition: service_healthy
+    # Caddy faces the network: it mounts only its own copy of the proxy secret (never the
+    # server's secrets) and reads it into its own process environment.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        AUDIDASH_PROXY_SECRET="$$(cat /proxy-secret/proxy_secret)" &&
+        export AUDIDASH_PROXY_SECRET &&
+        exec caddy run --config /proxy-secret/Caddyfile --adapter caddyfile
+    environment:
+      XDG_DATA_HOME: /caddy/data
+      XDG_CONFIG_HOME: /caddy/config
+    volumes:
+      - proxy_shared:/shared:ro
+      - proxy_secret:/proxy-secret:ro
+    tmpfs:
+      - /caddy:uid=10001,gid=10001,mode=0700
+      - /tmp
+    ports:
+      - "${AUDIDASH_BIND_ADDRESS:-127.0.0.1}:8443:8443"
+      - "${AUDIDASH_BIND_ADDRESS:-127.0.0.1}:9443:9443"
+    networks: [backend, edge]
+
+networks:
+  backend:
+    internal: true
+  edge: {}
+
+volumes:
+  db_data:
+  server_data:
+  proxy_shared:
+  secrets:
+  proxy_secret:

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.responses import Response
 
 from audidash_server import clock
-from audidash_server.auth import service
+from audidash_server.auth import first_admin, service
 from audidash_server.auth.csrf import (
     check_login_csrf,
     csrf_protect,
@@ -81,7 +81,12 @@ def _see_other(url: str) -> RedirectResponse:
 
 
 def _login_page(
-    request: Request, *, error: str | None = None, username: str = "", status_code: int = 200
+    request: Request,
+    db: DbSession,
+    *,
+    error: str | None = None,
+    username: str = "",
+    status_code: int = 200,
 ) -> Response:
     token, fresh_cookie = issue_login_csrf(request)
     response = render(
@@ -92,6 +97,7 @@ def _login_page(
             "error": error,
             "username": username,
             "sso": getattr(request.app.state, "oidc", None) is not None,
+            "setup": first_admin.needs_setup(db),
         },
         status_code,
     )
@@ -101,8 +107,8 @@ def _login_page(
 
 
 @router.get("/login")
-def login_form(request: Request) -> Response:
-    return _login_page(request)
+def login_form(request: Request, db: Db) -> Response:
+    return _login_page(request, db)
 
 
 @router.post("/login")
@@ -115,11 +121,11 @@ def login_submit(  # nosec B107
     csrf_token: FormStr = "",
 ) -> Response:
     if not check_login_csrf(request, csrf_token):
-        return _login_page(request, error=FORM_EXPIRED_ERROR, status_code=403)
+        return _login_page(request, db, error=FORM_EXPIRED_ERROR, status_code=403)
     limiter: LoginRateLimiter = request.app.state.login_limiter
     ip = client_ip(request)
     if not limiter.hit(ip or "unknown"):
-        return _login_page(request, error=RATE_LIMITED_ERROR, status_code=429)
+        return _login_page(request, db, error=RATE_LIMITED_ERROR, status_code=429)
 
     result = service.authenticate(
         db,
@@ -130,7 +136,11 @@ def login_submit(  # nosec B107
     )
     if result.outcome is not service.LoginOutcome.ok or result.user is None:
         return _login_page(
-            request, error=GENERIC_LOGIN_ERROR, username=without_nul(username)[:64], status_code=401
+            request,
+            db,
+            error=GENERIC_LOGIN_ERROR,
+            username=without_nul(username)[:64],
+            status_code=401,
         )
     enrolled = result.totp_enrolled
     delete_session_by_token(db, request.cookies.get(SESSION_COOKIE))  # rotate

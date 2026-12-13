@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Primeira instalação · SOC AudiDashboard{% endblock %}
+{% block content %}
+<section class="card auth">
+  <h1>Criar o administrador</h1>
+  <p>Este servidor ainda não tem nenhuma conta. Para provar que é você quem instalou, digite o
+     <strong>código de instalação</strong>. Para vê-lo, rode na pasta do servidor:</p>
+  <pre class="command"><code>docker compose exec server audidash-server setup-code</code></pre>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/setup" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ login_csrf }}">
+    <label for="code">Código de instalação</label>
+    <input id="code" name="code" type="text" maxlength="64" autocomplete="off" required autofocus
+           placeholder="XXXXX-XXXXX-XXXXX-XXXXX">
+    <label for="username">Usuário do administrador</label>
+    <input id="username" name="username" type="text" value="{{ username }}" maxlength="64"
+           autocomplete="username" required>
+    <label for="password">Senha</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" required>
+    <label for="confirm">Repita a senha</label>
+    <input id="confirm" name="confirm" type="password" autocomplete="new-password" required>
+    <p class="hint">Em seguida você vai ler um QR code com um aplicativo autenticador no celular
+       (Google Authenticator, Microsoft Authenticator, Aegis…).</p>
+    <button type="submit">Criar administrador</button>
+  </form>
+</section>
+{% endblock %}

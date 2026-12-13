@@ -5,6 +5,10 @@
 
 ## Português (BR)
 
+> **Só quer instalar?** Use o arquivo único `deploy/install/docker-compose.yml` (anexado a cada
+> release): [Instalar em 10 minutos](../docs/install.md). Esta página descreve a pilha de
+> demonstração, para quem desenvolve.
+
 Pilha de demonstração com Docker Compose: **PostgreSQL** (`db`), **servidor AudiDashboard**
 (`server`), **Caddy** (`proxy`, TLS + mTLS) e três **alvos de laboratório** intencionalmente
 vulneráveis.
@@ -89,6 +93,10 @@ O link das mensagens usa `AUDIDASH_PUBLIC_DASHBOARD_URL`.
    (**Acesso pela CLI**). As contas locais continuam funcionando.
 
 ## English
+
+> **Just want to install it?** Use the single file `deploy/install/docker-compose.yml`
+> (attached to every release): [Install in 10 minutes](../docs/install.en.md). This page
+> describes the demo stack, for developers.
 
 Docker Compose demo stack: **PostgreSQL** (`db`), the **AudiDashboard server** (`server`),
 **Caddy** (`proxy`, TLS + mTLS) and three intentionally vulnerable **lab targets**.

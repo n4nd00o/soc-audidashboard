@@ -10,7 +10,7 @@ API_HOSTS="${AUDIDASH_API_HOSTS:-localhost,127.0.0.1}"
 DASHBOARD_HOSTS="${AUDIDASH_DASHBOARD_HOSTS:-localhost,127.0.0.1}"
 
 echo "entrypoint: applying database migrations"
-python -c 'import os; from audidash_server.db import run_migrations; run_migrations(os.environ["AUDIDASH_DATABASE_URL"])'
+python -c 'from audidash_server.db import run_migrations; from audidash_server.settings import Settings; run_migrations(Settings().database_url)'
 
 echo "entrypoint: ensuring the internal CA exists"
 audidash-server init-ca

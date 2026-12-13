@@ -4,6 +4,7 @@
 !uv.lock
 !packages/
 !deploy/entrypoint.sh
+!deploy/Caddyfile
 **/__pycache__
 **/*.py[cod]
 **/tests/

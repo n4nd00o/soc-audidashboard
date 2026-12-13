@@ -1,0 +1,95 @@
+"""Static checks of the single-file install (deploy/install/docker-compose.yml)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+DEPLOY = Path(__file__).resolve().parents[1]
+INSTALL = DEPLOY / "install" / "docker-compose.yml"
+CADDYFILE = DEPLOY / "Caddyfile"
+DOCKERFILE = DEPLOY / "Dockerfile.server"
+
+
+def _compose() -> dict[str, Any]:
+    data: dict[str, Any] = yaml.safe_load(INSTALL.read_text(encoding="utf-8"))
+    return data
+
+
+def test_one_file_needs_no_build_and_no_env_file() -> None:
+    text = INSTALL.read_text(encoding="utf-8")
+    services = _compose()["services"]
+    assert set(services) == {"init", "db", "server", "proxy"}
+    for service in services.values():
+        assert "build" not in service and "env_file" not in service
+    assert ":?" not in text  # nothing is required from the user
+    assert "CHANGE_ME" not in text
+
+
+def test_secrets_live_only_in_the_private_volume() -> None:
+    services = _compose()["services"]
+    assert services["init"]["network_mode"] == "none"
+    env = services["server"]["environment"]
+    assert env["AUDIDASH_SECRETS_DIR"] == "/secrets"
+    assert (
+        "@" in env["AUDIDASH_DATABASE_URL"]
+        and ":" not in env["AUDIDASH_DATABASE_URL"].split("//", 1)[1].split("@", 1)[0]
+    )  # user only: the password comes from the file
+    for name, service in services.items():
+        for key in service.get("environment", {}):
+            assert not key.endswith(("_SECRET", "_PASSPHRASE", "_PASSWORD", "_KEY")), (name, key)
+    assert services["db"]["environment"]["POSTGRES_PASSWORD_FILE"] == (
+        "/run/secrets/database_password"  # noqa: S105 - a file path, not a secret
+    )
+    mounts = {name: service.get("volumes", []) for name, service in services.items()}
+    assert "secrets:/secrets" in mounts["init"]
+    assert "secrets:/secrets:ro" in mounts["server"]
+    assert "secrets:/run/secrets:ro" in mounts["db"]
+
+
+def test_services_start_in_order_and_are_hardened() -> None:
+    services = _compose()["services"]
+    assert services["db"]["depends_on"]["init"]["condition"] == "service_completed_successfully"
+    assert services["server"]["depends_on"]["db"]["condition"] == "service_healthy"
+    assert services["proxy"]["depends_on"]["server"]["condition"] == "service_healthy"
+    for name, service in services.items():
+        assert service["read_only"] is True, name
+        assert service["cap_drop"] == ["ALL"], name
+        assert "no-new-privileges:true" in service["security_opt"], name
+
+
+def test_only_the_proxy_publishes_ports_and_on_loopback_by_default() -> None:
+    services = _compose()["services"]
+    assert [n for n, s in services.items() if s.get("ports")] == ["proxy"]
+    for port in services["proxy"]["ports"]:
+        assert port.startswith("${AUDIDASH_BIND_ADDRESS:-127.0.0.1}:")
+
+
+def test_the_proxy_reads_the_demo_caddyfile_from_its_private_volume() -> None:
+    """Compose cannot inject configs into a read-only service: init copies it from the image."""
+    data = _compose()
+    assert "configs" not in data and "configs" not in data["services"]["proxy"]
+    assert "deploy/Caddyfile /app/Caddyfile" in DOCKERFILE.read_text(encoding="utf-8")
+    init = " ".join(data["services"]["init"]["entrypoint"])
+    assert "cp /app/Caddyfile /proxy-secret/" in init
+    assert "--config /proxy-secret/Caddyfile" in " ".join(data["services"]["proxy"]["entrypoint"])
+    assert data["services"]["proxy"]["read_only"] is True
+
+
+def test_the_image_has_a_private_secrets_directory() -> None:
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    assert "/secrets" in text and "chmod 0700 /data /data/proxy /secrets /proxy-secret" in text
+
+
+def test_the_proxy_sees_only_its_own_secret() -> None:
+    services = _compose()["services"]
+    proxy_mounts = services["proxy"]["volumes"]
+    assert not any(m.startswith("secrets:") for m in proxy_mounts)
+    assert "proxy_secret:/proxy-secret:ro" in proxy_mounts
+    assert "/proxy-secret/proxy_secret" in " ".join(services["proxy"]["entrypoint"])
+    init = " ".join(services["init"]["entrypoint"])
+    assert "audidash-server init-secrets --dir /secrets --proxy-dir /proxy-secret" in init
+    assert "proxy_secret:/proxy-secret" in services["init"]["volumes"]
+    assert "/proxy-secret" in DOCKERFILE.read_text(encoding="utf-8")

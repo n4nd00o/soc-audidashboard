@@ -37,13 +37,15 @@ personal data, go to a **dashboard** that shows the threat level and what to fix
        alt="Desktop app asking for consent before handing a cloud token to a plugin, shown as a community plugin for illustration">
 </p>
 
-## Get started in 3 steps
+## Get started in 4 steps
 
-1. **Download the app** for Windows, macOS or Linux from the [Releases](../../releases) page
+1. **Install the server** with one file and one command, no clone and no password to generate:
+   [Install in 10 minutes](docs/install.en.md).
+2. **Download the app** for Windows, macOS or Linux from the [Releases](../../releases) page
    (details in [Download the app](#download-the-app)).
-2. **See it all working** with the [5-minute demo](#5-minute-demo): server, dashboard and lab
+3. **See it all working** with the [5-minute demo](#5-minute-demo): server, dashboard and lab
    targets in containers on your machine.
-3. **Audit your cloud** with a read-only account: [Cloud audits](#cloud-audits).
+4. **Audit your cloud** with a read-only account: [Cloud audits](#cloud-audits).
 
 More screens in [docs/img](docs/img/README.md).
 

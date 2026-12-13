@@ -65,11 +65,11 @@ def test_release_workflow_triggers_only_on_version_tags() -> None:
 def test_release_workflow_has_build_matrix_and_publish_job() -> None:
     jobs = _workflow()["jobs"]
     assert isinstance(jobs, dict)
-    assert set(jobs) == {"build", "publish"}
+    assert set(jobs) == {"build", "image", "publish"}
     matrix = jobs["build"]["strategy"]["matrix"]
     # Linux builds on the oldest supported glibc (2.35) so the binary runs on Ubuntu 22.04+.
     assert set(matrix["os"]) == {"windows-latest", "ubuntu-22.04", "macos-latest"}
-    assert jobs["publish"]["needs"] == "build"
+    assert jobs["publish"]["needs"] == ["build", "image"]
 
 
 def test_release_workflow_write_permission_only_where_needed() -> None:
@@ -79,6 +79,13 @@ def test_release_workflow_write_permission_only_where_needed() -> None:
     assert isinstance(jobs, dict)
     assert "permissions" not in jobs["build"]
     assert jobs["publish"]["permissions"] == {"contents": "write"}
+    # The server image job alone may push packages and sign its provenance.
+    assert jobs["image"]["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
 
 
 def test_release_workflow_builds_with_the_locked_build_group_and_smokes_version() -> None:
@@ -171,3 +178,16 @@ def test_linux_build_installs_the_xcb_libraries_qt_needs() -> None:
     run = str(apt["run"])
     for lib in ("libxcb-cursor0", "libxcb-icccm4", "libxcb-keysyms1", "libxcb-xinerama0"):
         assert lib in run, lib
+
+
+def test_release_image_job_validates_the_tag_and_never_expands_it_in_scripts() -> None:
+    jobs = _workflow()["jobs"]
+    assert isinstance(jobs, dict)
+    image = jobs["image"]
+    scripts = "\n".join(step.get("run", "") for step in image["steps"])
+    assert "${{" not in scripts  # values reach shell scripts only through env
+    assert "GITHUB_REF_NAME =~" in scripts
+    names = [step.get("name", "") for step in image["steps"]]
+    push = next(i for i, n in enumerate(names) if n.startswith("Build and push"))
+    smoke = next(i for i, n in enumerate(names) if "published image" in n)
+    assert smoke > push  # the image that is tested is the one that was pushed

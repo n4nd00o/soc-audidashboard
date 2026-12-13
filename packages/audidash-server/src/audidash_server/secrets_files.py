@@ -1,0 +1,82 @@
+"""Secrets kept as files: read at start-up and generated once by ``init-secrets``.
+
+The single-file install keeps the four secrets in a private volume instead of an ``.env`` file,
+so nobody has to generate or paste them. Values never reach argv, logs or the environment.
+"""
+
+from __future__ import annotations
+
+import os
+import secrets
+from pathlib import Path
+from urllib.parse import quote, urlsplit, urlunsplit
+
+# File name -> what it protects. Names only: values are never printed.
+SECRET_FILES = ("secret_key", "proxy_secret", "ca_passphrase", "database_password")
+MAX_SECRET_BYTES = 4096
+TOKEN_BYTES = 48  # token_urlsafe(48) -> 64 characters, above MIN_SECRET_LENGTH
+
+
+class SecretFileError(ValueError):
+    """A secret file exists but cannot be used (empty, too large, unreadable)."""
+
+
+def read_secret(directory: Path, name: str) -> str | None:
+    """The secret in ``directory/name`` without its trailing newline; None when absent."""
+    path = directory / name
+    if not path.is_file():
+        return None
+    with path.open("rb") as handle:
+        data = handle.read(MAX_SECRET_BYTES + 1)
+    if len(data) > MAX_SECRET_BYTES:
+        raise SecretFileError(f"secret file {name} is larger than {MAX_SECRET_BYTES} bytes")
+    try:
+        value = data.decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError:
+        raise SecretFileError(f"secret file {name} is not UTF-8 text") from None
+    if not value:
+        raise SecretFileError(f"secret file {name} is empty")
+    return value
+
+
+def with_password(url: str, password: str) -> str:
+    """``url`` with ``password`` added to its user info, unless the URL already has one."""
+    parts = urlsplit(url)
+    if not parts.username or parts.password is not None or "@" not in parts.netloc:
+        return url
+    userinfo, host = parts.netloc.rsplit("@", 1)
+    netloc = f"{userinfo}:{quote(password, safe='')}@{host}"
+    return urlunsplit(parts._replace(netloc=netloc))
+
+
+def share_proxy_secret(directory: Path, proxy_dir: Path) -> bool:
+    """Copy ``proxy_secret`` alone into ``proxy_dir`` (Caddy's volume); True when written."""
+    value = read_secret(directory, "proxy_secret")
+    if value is None:
+        raise SecretFileError("secret file proxy_secret is missing")
+    proxy_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        if read_secret(proxy_dir, "proxy_secret") == value:
+            return False
+    except SecretFileError:
+        pass  # empty or broken copy: replaced below
+    temp = proxy_dir / f".proxy_secret.{secrets.token_hex(8)}.tmp"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(value)
+    os.replace(temp, proxy_dir / "proxy_secret")
+    return True
+
+
+def init_secrets(directory: Path) -> set[str]:
+    """Create every missing secret file (mode 0400); return the names created this time."""
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    created: set[str] = set()
+    for name in SECRET_FILES:
+        if read_secret(directory, name) is not None:  # raises on an empty or huge file
+            continue
+        fd = os.open(directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(secrets.token_urlsafe(TOKEN_BYTES))
+        created.add(name)
+    return created
