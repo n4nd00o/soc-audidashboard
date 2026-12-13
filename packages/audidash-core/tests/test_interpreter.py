@@ -322,3 +322,57 @@ def test_relative_interpreter_paths_are_rejected(
     assert not check.ok
     assert "completo" in check.message
     assert run.calls == []
+
+
+# ------------------------------------------------------------------ bundled runtime (installer)
+
+
+def _app_with_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, windows: bool) -> Path:
+    app = tmp_path / "AudiDashboard"
+    runtime = app / "runtime" / "python"
+    bundled = runtime / "python.exe" if windows else runtime / "bin" / "python3"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(app / "audidash-desktop.exe"))
+    monkeypatch.setattr(interpreter, "IS_WINDOWS", windows)
+    return bundled
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_the_installed_app_prefers_its_bundled_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
+) -> None:
+    bundled = _app_with_runtime(tmp_path, monkeypatch, windows=windows)
+    monkeypatch.setattr("audidash_core.interpreter.shutil.which", lambda _n, **_k: "/usr/bin/x")
+    monkeypatch.setattr(interpreter, "check_interpreter", lambda p: InterpreterCheck(True, "", ""))
+    assert python_for_plugins() == bundled
+    assert interpreter.bundled_interpreter() == bundled
+
+
+def test_a_configured_python_still_wins_over_the_bundled_one(
+    tmp_path: Path, exe: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _app_with_runtime(tmp_path, monkeypatch, windows=False)
+    monkeypatch.setattr(interpreter, "check_interpreter", lambda p: InterpreterCheck(True, "", ""))
+    assert python_for_plugins(exe) == exe
+
+
+def test_a_broken_bundled_python_falls_back_to_detection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundled = _app_with_runtime(tmp_path, monkeypatch, windows=False)
+    monkeypatch.setattr(
+        "audidash_core.interpreter.shutil.which", lambda n, **_k: "/usr/bin/python3"
+    )
+    monkeypatch.setattr(
+        interpreter,
+        "check_interpreter",
+        lambda p: InterpreterCheck(p != str(bundled), "3.12.0", ""),
+    )
+    assert python_for_plugins() == Path("/usr/bin/python3")
+
+
+def test_from_source_there_is_no_bundled_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    assert interpreter.bundled_interpreter() is None
