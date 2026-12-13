@@ -30,9 +30,6 @@ def test_one_file_needs_no_build_and_no_env_file() -> None:
 
 def test_secrets_live_only_in_the_private_volume() -> None:
     services = _compose()["services"]
-    assert services["init"]["entrypoint"] == [
-        "audidash-server", "init-secrets", "--dir", "/secrets",
-    ]  # fmt: skip
     assert services["init"]["network_mode"] == "none"
     env = services["server"]["environment"]
     assert env["AUDIDASH_SECRETS_DIR"] == "/secrets"
@@ -48,7 +45,7 @@ def test_secrets_live_only_in_the_private_volume() -> None:
     )
     mounts = {name: service.get("volumes", []) for name, service in services.items()}
     assert "secrets:/secrets" in mounts["init"]
-    assert "secrets:/secrets:ro" in mounts["server"] and "secrets:/secrets:ro" in mounts["proxy"]
+    assert "secrets:/secrets:ro" in mounts["server"]
     assert "secrets:/run/secrets:ro" in mounts["db"]
 
 
@@ -85,3 +82,16 @@ def test_compose_leaves_caddy_placeholders_alone() -> None:
     content = _compose()["configs"]["caddyfile"]["content"]
     assert "{$AUDIDASH_PROXY_SECRET}" not in content
     assert content.count("{$$AUDIDASH_PROXY_SECRET}") == 2
+
+
+def test_the_proxy_sees_only_its_own_secret() -> None:
+    services = _compose()["services"]
+    proxy_mounts = services["proxy"]["volumes"]
+    assert not any(m.startswith("secrets:") for m in proxy_mounts)
+    assert "proxy_secret:/proxy-secret:ro" in proxy_mounts
+    assert "/proxy-secret/proxy_secret" in " ".join(services["proxy"]["entrypoint"])
+    assert services["init"]["entrypoint"] == [
+        "audidash-server", "init-secrets", "--dir", "/secrets", "--proxy-dir", "/proxy-secret",
+    ]  # fmt: skip
+    assert "proxy_secret:/proxy-secret" in services["init"]["volumes"]
+    assert "/proxy-secret" in DOCKERFILE.read_text(encoding="utf-8")

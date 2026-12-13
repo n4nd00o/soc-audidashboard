@@ -110,3 +110,13 @@ def test_the_database_password_never_shows_in_repr(
     settings = Settings()
     assert "p" * 40 in settings.database_url
     assert "p" * 40 not in repr(settings) and "p" * 40 not in str(settings)
+
+
+def test_init_secrets_gives_the_proxy_only_its_secret(tmp_path: Path) -> None:
+    secrets_dir, proxy_dir = tmp_path / "secrets", tmp_path / "proxy"
+    assert cli.main(["init-secrets", "--dir", str(secrets_dir), "--proxy-dir", str(proxy_dir)]) == 0
+    assert sorted(p.name for p in proxy_dir.iterdir()) == ["proxy_secret"]
+    shared = (proxy_dir / "proxy_secret").read_text(encoding="utf-8")
+    assert shared == (secrets_dir / "proxy_secret").read_text(encoding="utf-8")
+    assert cli.main(["init-secrets", "--dir", str(secrets_dir), "--proxy-dir", str(proxy_dir)]) == 0
+    assert (proxy_dir / "proxy_secret").read_text(encoding="utf-8") == shared
