@@ -1,0 +1,124 @@
+"""First administrator created in the browser, guarded by a one-time installation code."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from audidash_server import cli
+from audidash_server.models import AuditEntry, Role, User
+from audidash_server.settings import Settings
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from .conftest import csrf_from
+
+STRONG = "Correct-Horse-Battery-42"
+
+
+def _code(settings: Settings) -> str:
+    return (settings.data_dir / "setup-code").read_text(encoding="utf-8").strip()
+
+
+def _users(client: TestClient) -> list[User]:
+    with client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        return list(db.scalars(select(User)).all())
+
+
+def _submit(client: TestClient, **fields: str) -> Any:
+    page = client.get("/setup")
+    form = {"csrf_token": csrf_from(page.text), "username": "admin", "password": STRONG,
+            "confirm": STRONG, **fields}  # fmt: skip
+    return client.post("/setup", data=form, follow_redirects=False)
+
+
+def test_the_setup_page_asks_for_the_code_without_showing_it(
+    app_client: TestClient, settings: Settings
+) -> None:
+    page = app_client.get("/setup")
+    assert page.status_code == 200
+    code = _code(settings)
+    assert len(code.replace("-", "")) == 20
+    assert code not in page.text
+    assert "audidash-server setup-code" in page.text
+
+
+def test_the_first_admin_is_created_and_enrols_totp(
+    app_client: TestClient, settings: Settings
+) -> None:
+    app_client.get("/setup")
+    response = _submit(app_client, code=_code(settings).lower().replace("-", " "))
+    assert response.status_code == 303
+    assert response.headers["location"] == "/totp/setup"
+    (user,) = _users(app_client)
+    assert user.role is Role.admin and user.totp_secret_enc is None
+    assert not (settings.data_dir / "setup-code").exists()
+    assert app_client.get("/totp/setup").status_code == 200
+    assert app_client.get("/setup").status_code == 404
+    with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        entry = db.scalars(
+            select(AuditEntry).where(AuditEntry.action == "setup.admin_created")
+        ).one()
+        assert entry.target == "admin"
+
+
+def test_a_wrong_code_creates_nothing(app_client: TestClient) -> None:
+    response = _submit(app_client, code="AAAAA-AAAAA-AAAAA-AAAAA")
+    assert response.status_code == 400
+    assert _users(app_client) == []
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"confirm": "Something-Else-99"}, "não conferem"),
+        ({"password": "short", "confirm": "short"}, "senha"),
+        ({"username": "x"}, "usuário"),
+    ],  # fmt: skip
+)
+def test_bad_input_is_refused(
+    app_client: TestClient, settings: Settings, fields: dict[str, str], message: str
+) -> None:
+    app_client.get("/setup")
+    response = _submit(app_client, code=_code(settings), **fields)
+    assert response.status_code == 400 and message in response.text.lower()
+    assert _users(app_client) == []
+    assert (settings.data_dir / "setup-code").exists()
+
+
+def test_setup_needs_the_form_token(app_client: TestClient, settings: Settings) -> None:
+    app_client.get("/setup")
+    response = app_client.post(
+        "/setup",
+        data={"code": _code(settings), "username": "admin", "password": STRONG, "confirm": STRONG},
+    )
+    assert response.status_code == 403
+    assert _users(app_client) == []
+
+
+def test_setup_is_gone_once_a_user_exists(app_client: TestClient, make_user: Any) -> None:
+    make_user("alice", Role.viewer)
+    assert app_client.get("/setup").status_code == 404
+    assert app_client.post("/setup", data={}).status_code == 404
+
+
+def test_the_login_page_points_to_setup_only_before_the_first_user(
+    app_client: TestClient, make_user: Any
+) -> None:
+    assert 'href="/setup"' in app_client.get("/login").text
+    make_user("alice", Role.viewer)
+    assert 'href="/setup"' not in app_client.get("/login").text
+
+
+def test_the_cli_prints_the_code_until_the_first_user(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AUDIDASH_DATABASE_URL", f"sqlite:///{(tmp_path / 'c.db').as_posix()}")
+    monkeypatch.setenv("AUDIDASH_DEV_MODE", "1")
+    monkeypatch.setenv("AUDIDASH_DATA_DIR", str(tmp_path))
+    assert cli.main(["setup-code"]) == 0
+    code = (tmp_path / "setup-code").read_text(encoding="utf-8").strip()
+    assert code in capsys.readouterr().out
+    assert cli.main(["setup-code"]) == 0
+    assert code in capsys.readouterr().out  # the same code until it is used
