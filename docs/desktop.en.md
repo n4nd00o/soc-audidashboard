@@ -61,7 +61,15 @@ plugin runs with your permissions.
 
 ## Enrolling the device (wizard)
 
-**Conta › Cadastrar dispositivo…** opens a two-step wizard:
+**Conta › Cadastrar dispositivo…** opens a two-step wizard.
+
+**Easiest: an invite.** In the dashboard an administrator opens **Dispositivos**, types the
+computer's name and clicks **Gerar token**; the page shows an **invite** (text starting with
+`audidash-invite:v1:`). Paste it in the wizard's **Convite** field and click **Usar convite**:
+addresses, name, CA fingerprint and token are filled in. Then **Verificar servidor** ›
+**Avançar** › **Cadastrar**. The invite is valid for 24 hours, once; treat it like a password.
+
+Without an invite, fill the fields by hand:
 
 1. **Verify the server**: enter the dashboard URL (`:8443`), the API URL (`:9443`), a device name
    and, preferably, the **CA SHA-256 fingerprint** an administrator gets with

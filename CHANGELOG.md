@@ -14,6 +14,9 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - Desktop installers: a Windows setup (per user, no administrator) and a macOS disk image, and
   every build ships a portable Python 3.12 (python-build-standalone, pinned and checked by
   SHA-256) that runs Python plugins: no Python to install.
+- Enrolment invite: the devices page shows one text with the server addresses, the CA
+  fingerprint and the token; paste it in the desktop wizard (**Convite**) or run
+  `audidash enroll --invite`.
 - First administrator in the browser: `/setup` asks for an installation code that only
   `audidash-server setup-code` shows on the server, then enrols TOTP with a QR code.
 

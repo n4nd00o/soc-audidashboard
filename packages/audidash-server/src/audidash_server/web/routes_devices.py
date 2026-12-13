@@ -21,6 +21,7 @@ from audidash_server.services.enrollment import ENROLLMENT_TOKEN_TTL, create_enr
 from audidash_server.settings import Settings
 from audidash_server.textguard import without_nul
 from audidash_server.web import device_queries as dq
+from audidash_server.web import invite
 from audidash_server.web.forms import Form, form_text
 from audidash_server.web.layout import page_context
 
@@ -111,19 +112,39 @@ def create_token(
         details={"device_name": name, "expires_at": expires_at.isoformat()},
     )
     db.commit()
+    dashboard_url = settings.public_dashboard_url or default_dashboard
+    api_url = settings.public_api_url or default_api
     command = dq.enroll_command(
-        dashboard_url=settings.public_dashboard_url or default_dashboard,
-        api_url=settings.public_api_url or default_api,
+        dashboard_url=dashboard_url,
+        api_url=api_url,
         token=token,
         name=name,
         ca_fingerprint=ca_fingerprint,
     )
+    new_invite: str | None = invite.encode(
+        dashboard=dashboard_url,
+        api=api_url,
+        ca_sha256=ca_fingerprint,
+        token=token,
+        name=name,
+        expires=expires_at.isoformat(),
+    )
+    if new_invite is not None and len(new_invite) > invite.MAX_LENGTH:
+        new_invite = None  # the client would refuse it: show only the command
     url_warning = (
         None
         if derived_ok or (settings.public_dashboard_url and settings.public_api_url)
         else URL_WARNING
     )
-    return _render_page(request, db, user, sess, new_command=command, url_warning=url_warning)
+    return _render_page(
+        request,
+        db,
+        user,
+        sess,
+        new_command=command,
+        new_invite=new_invite,
+        url_warning=url_warning,
+    )
 
 
 @router.post("/{device_id}/revoke", dependencies=ADMIN)
