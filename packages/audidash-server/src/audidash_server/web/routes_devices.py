@@ -121,7 +121,7 @@ def create_token(
         name=name,
         ca_fingerprint=ca_fingerprint,
     )
-    new_invite = invite.encode(
+    new_invite: str | None = invite.encode(
         dashboard=dashboard_url,
         api=api_url,
         ca_sha256=ca_fingerprint,
@@ -129,6 +129,8 @@ def create_token(
         name=name,
         expires=expires_at.isoformat(),
     )
+    if new_invite is not None and len(new_invite) > invite.MAX_LENGTH:
+        new_invite = None  # the client would refuse it: show only the command
     url_warning = (
         None
         if derived_ok or (settings.public_dashboard_url and settings.public_api_url)

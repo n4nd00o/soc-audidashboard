@@ -89,6 +89,8 @@ class EnrollDialog(QDialog):
         self.invite_edit.setPlaceholderText("Cole o convite do painel (Dispositivos)")
         self.use_invite_button = QPushButton("Usar convite")
         self.use_invite_button.clicked.connect(self.apply_invite)
+        self.clear_invite_button = QPushButton("Limpar convite")
+        self.clear_invite_button.clicked.connect(self.clear_invite)
         self.invite_status = plain_label()
         self.verify_button = QPushButton("Verificar servidor")
         self.verify_button.clicked.connect(self.verify_server)
@@ -104,6 +106,7 @@ class EnrollDialog(QDialog):
         invite_row = QHBoxLayout()
         invite_row.addWidget(self.invite_edit, 1)
         invite_row.addWidget(self.use_invite_button)
+        invite_row.addWidget(self.clear_invite_button)
         form = QFormLayout()
         form.addRow("Convite (recomendado)", invite_row)
         form.addRow(self.invite_status)
@@ -167,6 +170,21 @@ class EnrollDialog(QDialog):
         self._set_status(
             self.invite_status, "Convite aplicado. Clique em Verificar servidor.", ok=True
         )
+
+    def clear_invite(self) -> None:
+        """Forget an applied invite: unlock and empty the fields, drop the token."""
+        for edit in (self.dashboard_edit, self.api_edit, self.name_edit, self.fingerprint_edit):
+            edit.setReadOnly(False)
+            edit.clear()
+        self.token_edit.clear()
+        self.invite_edit.clear()
+        self.invite_status.setText("")
+
+    def done(self, result: int) -> None:
+        """Never keep the token in the widget once the wizard closes, whatever the outcome."""
+        self.token_edit.clear()
+        self.invite_edit.clear()
+        super().done(result)
 
     @staticmethod
     def _set_status(label: QLabel, text: str, *, ok: bool = False) -> None:

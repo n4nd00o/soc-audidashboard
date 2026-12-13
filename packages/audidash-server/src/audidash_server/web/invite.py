@@ -11,6 +11,7 @@ import base64
 import json
 
 PREFIX = "audidash-invite:v1:"
+MAX_LENGTH = 4096  # what the client accepts (audidash_core.client.invite.MAX_LENGTH)
 
 
 def encode(*, dashboard: str, api: str, ca_sha256: str, token: str, name: str, expires: str) -> str:
