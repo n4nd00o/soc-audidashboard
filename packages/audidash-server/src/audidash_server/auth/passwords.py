@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import re
 import secrets
 from pathlib import Path
 
@@ -59,6 +60,9 @@ def common_passwords() -> frozenset[str]:
 def _is_repetition(s: str) -> bool:
     """True for "aaaa…", "abcabc…", "passwordpassword": a shorter unit repeated."""
     return s in (s + s)[1:-1]
+
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
 
 
 def validate_password(pw: str, username: str) -> None:

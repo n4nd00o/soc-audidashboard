@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
-import re
 import sys
 import uuid
 from collections.abc import Iterator
@@ -20,7 +19,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import audit, clock, secrets_files
-from audidash_server.auth.passwords import WeakPasswordError, hash_password, validate_password
+from audidash_server.auth import first_admin
+from audidash_server.auth.passwords import (
+    USERNAME_RE,
+    WeakPasswordError,
+    hash_password,
+    validate_password,
+)
 from audidash_server.auth.totp import encrypt_totp_secret, provisioning_uri, totp_secret_new
 from audidash_server.ca import (
     CA,
@@ -36,8 +41,6 @@ from audidash_server.services import retention
 from audidash_server.services.enrollment import create_enrollment_token
 from audidash_server.settings import Settings
 from audidash_server.web import device_queries as dq
-
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
 
 
 def _err(msg: str, code: int = 1) -> int:
@@ -421,6 +424,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="start a NEW CA, keeping the old files renamed"
     )
     sub.add_parser("show-ca-fingerprint", help="print the CA certificate SHA-256")
+    sub.add_parser("setup-code", help="print the installation code for the first administrator")
     secrets_cmd = sub.add_parser(
         "init-secrets", help="create the missing secret files (single-file install, first start)"
     )
@@ -441,6 +445,26 @@ def build_parser() -> argparse.ArgumentParser:
     check_cmd.add_argument("--host", action="append", required=True, dest="hosts")
     check_cmd.add_argument("--min-days", type=int, default=30)
     return parser
+
+
+def setup_code() -> int:
+    """Print the code that /setup asks for, while the server has no account yet."""
+    settings = Settings()  # no secret is needed: the code is only read or created
+    if not settings.database_url:
+        return _err("AUDIDASH_DATABASE_URL is missing")
+    engine = make_engine(settings.database_url)
+    try:
+        if settings.dev_mode and settings.database_url.startswith("sqlite"):
+            init_db(engine)
+        with DbSession(engine) as db:
+            if not first_admin.needs_setup(db):
+                return _err("o servidor já tem contas; o código de instalação não é mais usado.")
+    finally:
+        engine.dispose()
+    code = first_admin.ensure_code(settings.data_dir)
+    print(f"Código de instalação: {code}")
+    print("Digite-o na página /setup do dashboard; ele vale até o primeiro administrador.")
+    return 0
 
 
 def init_secrets(directory: Path) -> int:
@@ -471,6 +495,8 @@ def main(argv: list[str] | None = None) -> int:
         return init_ca(force=args.force)
     if args.command == "show-ca-fingerprint":
         return show_ca_fingerprint()
+    if args.command == "setup-code":
+        return setup_code()
     if args.command == "init-secrets":
         return init_secrets(args.dir)
     if args.command == "create-enrollment-token":

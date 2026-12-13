@@ -3,6 +3,10 @@
 {% block content %}
 <section class="card auth">
   <h1>Entrar</h1>
+  {% if setup %}
+  <p class="notice">Primeira instalação? Ainda não existe nenhuma conta:
+     <a href="/setup">crie o administrador</a>.</p>
+  {% endif %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/login" autocomplete="on">
     <input type="hidden" name="csrf_token" value="{{ login_csrf }}">

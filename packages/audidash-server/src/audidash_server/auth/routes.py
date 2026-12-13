@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.responses import Response
 
 from audidash_server import clock
-from audidash_server.auth import service
+from audidash_server.auth import first_admin, service
 from audidash_server.auth.csrf import (
     check_login_csrf,
     csrf_protect,
@@ -80,6 +80,11 @@ def _see_other(url: str) -> RedirectResponse:
 # --- login ---------------------------------------------------------------------------
 
 
+def _needs_setup(request: Request) -> bool:
+    with request.app.state.sessionmaker() as db:
+        return first_admin.needs_setup(db)
+
+
 def _login_page(
     request: Request, *, error: str | None = None, username: str = "", status_code: int = 200
 ) -> Response:
@@ -92,6 +97,7 @@ def _login_page(
             "error": error,
             "username": username,
             "sso": getattr(request.app.state, "oidc", None) is not None,
+            "setup": _needs_setup(request),
         },
         status_code,
     )
