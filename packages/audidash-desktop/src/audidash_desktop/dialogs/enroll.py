@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from audidash_core.client import identity, service
+from audidash_core.client import identity, invite, service
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -84,6 +84,14 @@ class EnrollDialog(QDialog):
         self.name_edit = QLineEdit()
         self.fingerprint_edit = QLineEdit()
         self.fingerprint_edit.setPlaceholderText("SHA-256 da CA (opcional, recomendado)")
+        self.invite_edit = QLineEdit()
+        self.invite_edit.setEchoMode(QLineEdit.EchoMode.Password)  # carries the token
+        self.invite_edit.setPlaceholderText("Cole o convite do painel (Dispositivos)")
+        self.use_invite_button = QPushButton("Usar convite")
+        self.use_invite_button.clicked.connect(self.apply_invite)
+        self.clear_invite_button = QPushButton("Limpar convite")
+        self.clear_invite_button.clicked.connect(self.clear_invite)
+        self.invite_status = plain_label()
         self.verify_button = QPushButton("Verificar servidor")
         self.verify_button.clicked.connect(self.verify_server)
         self.step1_status = plain_label()
@@ -95,7 +103,14 @@ class EnrollDialog(QDialog):
         self.next_button.setEnabled(False)
         self.next_button.clicked.connect(self._go_step2)
 
+        invite_row = QHBoxLayout()
+        invite_row.addWidget(self.invite_edit, 1)
+        invite_row.addWidget(self.use_invite_button)
+        invite_row.addWidget(self.clear_invite_button)
         form = QFormLayout()
+        form.addRow("Convite (recomendado)", invite_row)
+        form.addRow(self.invite_status)
+        form.addRow(plain_label("Ou preencha à mão:"))
         form.addRow("URL do painel", self.dashboard_edit)
         form.addRow("URL da API", self.api_edit)
         form.addRow("Nome do dispositivo", self.name_edit)
@@ -132,6 +147,44 @@ class EnrollDialog(QDialog):
         layout.addWidget(self.step2_status)
         layout.addLayout(buttons)
         return page
+
+    def apply_invite(self) -> None:
+        """Fill and lock the step-1 fields and the token from a pasted invite."""
+        text = self.invite_edit.text()
+        self.invite_edit.clear()  # the invite carries the token: never keep it in the widget
+        try:
+            parsed = invite.decode(text)
+        except invite.InviteError as exc:
+            self._set_status(self.invite_status, f"Convite inválido: {exc}.")
+            return
+        fields = (
+            (self.dashboard_edit, parsed.dashboard),
+            (self.api_edit, parsed.api),
+            (self.name_edit, parsed.name),
+            (self.fingerprint_edit, parsed.ca_sha256),
+        )
+        for edit, value in fields:
+            edit.setText(value)
+            edit.setReadOnly(True)
+        self.token_edit.setText(parsed.token)
+        self._set_status(
+            self.invite_status, "Convite aplicado. Clique em Verificar servidor.", ok=True
+        )
+
+    def clear_invite(self) -> None:
+        """Forget an applied invite: unlock and empty the fields, drop the token."""
+        for edit in (self.dashboard_edit, self.api_edit, self.name_edit, self.fingerprint_edit):
+            edit.setReadOnly(False)
+            edit.clear()
+        self.token_edit.clear()
+        self.invite_edit.clear()
+        self.invite_status.setText("")
+
+    def done(self, result: int) -> None:
+        """Never keep the token in the widget once the wizard closes, whatever the outcome."""
+        self.token_edit.clear()
+        self.invite_edit.clear()
+        super().done(result)
 
     @staticmethod
     def _set_status(label: QLabel, text: str, *, ok: bool = False) -> None:

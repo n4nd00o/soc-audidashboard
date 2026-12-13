@@ -80,8 +80,14 @@ login corporativo (SSO) usam as variáveis descritas em [deploy/README.md](../de
 ## 2. App desktop
 
 Veja [Baixar o app](../README.md#baixar-o-app): baixe o arquivo do seu sistema na mesma página da
-release, confira o hash e abra. Depois, em **Conta**, inscreva o computador e faça login
-([guia do app](desktop.md)).
+release, confira o hash e abra. Para ligar o computador ao servidor:
+
+1. No dashboard, em **Dispositivos**, digite o nome do computador e clique em **Gerar token**.
+   Copie o **convite** que aparece (trate-o como uma senha; vale 24 horas, uma vez).
+2. No app, em **Conta › Cadastrar dispositivo**, cole o convite, clique em **Usar convite**,
+   depois em **Verificar servidor**, **Avançar** e **Cadastrar**. Na linha de comando:
+   `audidash enroll --invite`.
+3. Faça login em **Conta › Entrar** ([guia do app](desktop.md)).
 
 ## Problemas comuns
 

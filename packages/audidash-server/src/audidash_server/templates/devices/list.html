@@ -8,8 +8,14 @@
   {% if new_command %}
   <div role="status">
     <h2>Token de inscrição criado</h2>
-    <p class="hint">O token é exibido <strong>uma única vez</strong>, vale por 24 horas e só pode ser usado uma vez. Copie o comando abaixo e execute-o no dispositivo.</p>
+    <p class="hint">O token é exibido <strong>uma única vez</strong>, vale por 24 horas e só pode ser usado uma vez.</p>
     {% if url_warning %}<p class="error" role="alert">{{ url_warning }}</p>{% endif %}
+    {% if new_invite %}
+    <h3>Opção 1: convite (mais fácil)</h3>
+    <p class="hint">Envie este convite a quem vai usar o computador. No app, em <strong>Conta › Cadastrar dispositivo</strong>, cole-o em “Convite”; na linha de comando, rode <code>audidash enroll --invite</code> e cole quando for pedido. Trate o convite como uma senha.</p>
+    <pre class="evidence" id="enroll-invite">{{ new_invite }}</pre>
+    <h3>Opção 2: comando</h3>
+    {% endif %}
     <pre class="evidence" id="enroll-command">{{ new_command }}</pre>
   </div>
   {% endif %}

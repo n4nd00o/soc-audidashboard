@@ -61,7 +61,16 @@ executar: o plugin roda com as suas permissões.
 
 ## Inscrever o dispositivo (assistente)
 
-**Conta › Cadastrar dispositivo…** abre um assistente em duas etapas:
+**Conta › Cadastrar dispositivo…** abre um assistente em duas etapas.
+
+**Jeito mais fácil: convite.** No dashboard, um administrador vai em **Dispositivos**, digita o
+nome do computador e clica em **Gerar token**; a página mostra um **convite** (um texto que
+começa com `audidash-invite:v1:`). Cole-o no campo **Convite** do assistente e clique em **Usar
+convite**: endereços, nome, impressão digital da CA e token são preenchidos sozinhos. Depois é só
+**Verificar servidor** › **Avançar** › **Cadastrar**. O convite vale por 24 horas, uma única vez,
+e deve ser tratado como uma senha.
+
+Sem convite, preencha à mão:
 
 1. **Verificar o servidor**: informe a URL do dashboard (`:8443`), a URL da API (`:9443`), um
    nome para o dispositivo e, de preferência, a **impressão digital SHA-256 da CA** que o
