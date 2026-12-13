@@ -9,7 +9,7 @@ nem gerar senhas à mão.
 ## 1. Servidor
 
 **Você precisa de:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows
-ou macOS) ou Docker Engine com Compose v2.23+ (Linux), aberto e rodando.
+ou macOS) ou Docker Engine com Compose v2.23.1 ou mais novo (Linux), aberto e rodando.
 
 1. Crie uma pasta, por exemplo `audidash`.
 2. Na página da [última release](../../../releases), baixe o arquivo **`docker-compose.yml`**
@@ -23,7 +23,14 @@ ou macOS) ou Docker Engine com Compose v2.23+ (Linux), aberto e rodando.
    Na primeira vez o Docker baixa as imagens (alguns minutos). As senhas internas são criadas
    sozinhas e ficam guardadas num volume privado do Docker.
 4. Abra <https://localhost:8443>. O navegador vai avisar que o certificado não é conhecido: é a
-   CA interna do AudiDashboard. Aceite e continue (só acontece uma vez por navegador).
+   CA interna do AudiDashboard. Antes de aceitar, confira que é mesmo o seu servidor: rode
+
+   ```bash
+   docker compose exec server audidash-server show-ca-fingerprint
+   ```
+
+   e compare com a impressão digital SHA-256 da CA raiz que o navegador mostra (clique em
+   "Avançado" › ver certificado). Se forem iguais, aceite e continue (uma vez por navegador).
 5. Clique em **crie o administrador**. A página pede um **código de instalação**, que prova que
    foi você quem instalou. Para vê-lo, rode na mesma pasta:
 
@@ -47,10 +54,15 @@ O código de instalação deixa de valer assim que o primeiro administrador exis
 | Atualizar para uma release nova | baixe o novo `docker-compose.yml` e rode `docker compose up -d` |
 | Apagar tudo (dados incluídos) | `docker compose down -v` |
 
+Não apague só o volume `secrets`: a senha do banco seria recriada e não bateria com o banco
+existente. Para recomeçar do zero, use `docker compose down -v`, que apaga os dois.
+
 ### Acessar de outros computadores
 
-Por padrão o dashboard só abre em `localhost`. Para a equipe acessar pela rede, crie na mesma
-pasta um arquivo `.env` com o endereço da máquina (exemplo com `192.168.0.10`):
+Por padrão o dashboard só abre em `localhost`. **Crie o administrador antes** de abrir para a
+rede: enquanto não existe nenhuma conta, a página `/setup` fica visível para quem alcançar a
+porta (o código de instalação continua necessário). Depois, crie na mesma pasta um arquivo
+`.env` com o endereço da máquina (exemplo com `192.168.0.10`):
 
 ```dotenv
 AUDIDASH_BIND_ADDRESS=0.0.0.0
@@ -60,7 +72,9 @@ AUDIDASH_PUBLIC_DASHBOARD_URL=https://192.168.0.10:8443
 AUDIDASH_PUBLIC_API_URL=https://192.168.0.10:9443
 ```
 
-e rode `docker compose up -d` de novo. Esse arquivo não tem nenhum segredo. Alertas por e-mail e
+e rode `docker compose up -d` de novo. Esse arquivo não tem nenhum segredo. Não exponha as
+portas 8443 e 9443 à internet sem um firewall; no Linux, as portas publicadas pelo Docker passam
+por fora do `ufw`/`firewalld`. Alertas por e-mail e
 login corporativo (SSO) usam as variáveis descritas em [deploy/README.md](../deploy/README.md).
 
 ## 2. App desktop

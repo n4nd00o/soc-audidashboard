@@ -8,7 +8,9 @@
 #   docker compose exec server audidash-server setup-code
 #
 # Secrets are generated at the first start into the private "secrets" volume (never in this
-# file, an .env file, the environment or the logs). Only 127.0.0.1 is published by default; to
+# file, an .env file, the environment or the logs). Keep that volume together with "db_data":
+# a new database password would not match the existing database.
+# Only 127.0.0.1 is published by default; to
 # reach the dashboard from other machines set AUDIDASH_BIND_ADDRESS, AUDIDASH_DASHBOARD_HOSTS,
 # AUDIDASH_API_HOSTS and the AUDIDASH_PUBLIC_*_URL values (see docs/install.md).
 name: audidash
@@ -29,10 +31,12 @@ services:
   init:
     <<: [*hardening, *image]
     restart: "no"
-    entrypoint: ["audidash-server", "init-secrets", "--dir", "/secrets"]
+    entrypoint:
+      ["audidash-server", "init-secrets", "--dir", "/secrets", "--proxy-dir", "/proxy-secret"]
     network_mode: none
     volumes:
       - secrets:/secrets
+      - proxy_secret:/proxy-secret
 
   db:
     <<: *hardening
@@ -93,12 +97,13 @@ services:
     depends_on:
       server:
         condition: service_healthy
-    # The proxy secret is read from the private volume into Caddy's own environment only.
+    # Caddy faces the network: it mounts only its own copy of the proxy secret (never the
+    # server's secrets) and reads it into its own process environment.
     entrypoint:
       - /bin/sh
       - -c
       - >-
-        AUDIDASH_PROXY_SECRET="$$(cat /secrets/proxy_secret)" &&
+        AUDIDASH_PROXY_SECRET="$$(cat /proxy-secret/proxy_secret)" &&
         export AUDIDASH_PROXY_SECRET &&
         exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     environment:
@@ -109,7 +114,7 @@ services:
         target: /etc/caddy/Caddyfile
     volumes:
       - proxy_shared:/shared:ro
-      - secrets:/secrets:ro
+      - proxy_secret:/proxy-secret:ro
     tmpfs:
       - /caddy:uid=10001,gid=10001,mode=0700
       - /tmp
@@ -198,3 +203,4 @@ volumes:
   server_data:
   proxy_shared:
   secrets:
+  proxy_secret:

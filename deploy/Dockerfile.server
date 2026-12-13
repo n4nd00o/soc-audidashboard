@@ -25,9 +25,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN groupadd --system --gid 10001 audidash \
     && useradd --system --uid 10001 --gid 10001 --no-create-home \
        --home-dir /nonexistent --shell /usr/sbin/nologin audidash \
-    && mkdir -p /data/proxy /secrets \
-    && chown -R 10001:10001 /data /secrets \
-    && chmod 0700 /data /data/proxy /secrets
+    && mkdir -p /data/proxy /secrets /proxy-secret \
+    && chown -R 10001:10001 /data /secrets /proxy-secret \
+    && chmod 0700 /data /data/proxy /secrets /proxy-secret
 COPY --from=builder /app/.venv /app/.venv
 COPY --chmod=0755 deploy/entrypoint.sh /app/entrypoint.sh
 WORKDIR /app

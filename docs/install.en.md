@@ -9,7 +9,7 @@ generate by hand.
 ## 1. Server
 
 **You need:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows or
-macOS) or Docker Engine with Compose v2.23+ (Linux), open and running.
+macOS) or Docker Engine with Compose v2.23.1 or newer (Linux), open and running.
 
 1. Create a folder, for example `audidash`.
 2. From the [latest release](../../../releases) page, download **`docker-compose.yml`** into it.
@@ -22,7 +22,14 @@ macOS) or Docker Engine with Compose v2.23+ (Linux), open and running.
    The first time, Docker downloads the images (a few minutes). The internal passwords are
    created automatically and kept in a private Docker volume.
 4. Open <https://localhost:8443>. The browser warns that the certificate is unknown: it is the
-   AudiDashboard internal CA. Accept and continue (once per browser).
+   AudiDashboard internal CA. Before accepting, check that it really is your server: run
+
+   ```bash
+   docker compose exec server audidash-server show-ca-fingerprint
+   ```
+
+   and compare it with the root CA SHA-256 fingerprint the browser shows ("Advanced" › view
+   certificate). If they match, accept and continue (once per browser).
 5. Click **crie o administrador** (create the administrator). The page asks for an
    **installation code**, which proves you are the one who installed it. To see it, run in the
    same folder:
@@ -46,10 +53,15 @@ The installation code stops working as soon as the first administrator exists.
 | Update to a new release | download the new `docker-compose.yml` and run `docker compose up -d` |
 | Delete everything (data included) | `docker compose down -v` |
 
+Do not delete the `secrets` volume alone: the database password would be recreated and no
+longer match the existing database. To start over, `docker compose down -v` removes both.
+
 ### Reach it from other machines
 
-By default the dashboard only listens on `localhost`. To let the team reach it over the network,
-create an `.env` file in the same folder with the machine's address (example `192.168.0.10`):
+By default the dashboard only listens on `localhost`. **Create the administrator first**: while
+no account exists, `/setup` is visible to anyone who reaches the port (the installation code is
+still required). Then create an `.env` file in the same folder with the machine's address
+(example `192.168.0.10`):
 
 ```dotenv
 AUDIDASH_BIND_ADDRESS=0.0.0.0
@@ -59,7 +71,9 @@ AUDIDASH_PUBLIC_DASHBOARD_URL=https://192.168.0.10:8443
 AUDIDASH_PUBLIC_API_URL=https://192.168.0.10:9443
 ```
 
-and run `docker compose up -d` again. That file holds no secret. E-mail alerts and corporate
+and run `docker compose up -d` again. That file holds no secret. Do not expose ports 8443 and
+9443 to the internet without a firewall; on Linux, ports published by Docker bypass
+`ufw`/`firewalld`. E-mail alerts and corporate
 sign-in (SSO) use the variables described in [deploy/README.md](../deploy/README.md).
 
 ## 2. Desktop app

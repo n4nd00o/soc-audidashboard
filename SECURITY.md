@@ -72,7 +72,13 @@ impersonate any device (the fingerprint header is then trusted). Keep the backen
   most one account. Audited as `setup.admin_created`. / Código de instalação só no servidor.
 - **Image.** Releases publish `ghcr.io/n4nd00o/audidash-server` with a build provenance
   attestation (`gh attestation verify oci://<image> --repo n4nd00o/soc-audidashboard`); the
-  release's `docker-compose.yml` pins it by digest. / Imagem com procedência atestada.
+  release's `docker-compose.yml` pins it by digest. The release job accepts only version tags,
+  passes values to scripts through the environment and runs the pushed image (by digest) before
+  attesting it. GHCR creates a new package as private: the maintainer makes
+  `audidash-server` public once. / Imagem com procedência atestada.
+- **Proxy isolation.** Caddy, the only process facing the network, mounts only its own copy of
+  `proxy_secret` (volume `proxy_secret`), never the server's secrets volume. / O proxy só vê o
+  próprio segredo.
 
 ### Internal CA / CA interna
 

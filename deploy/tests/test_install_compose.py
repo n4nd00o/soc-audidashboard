@@ -74,7 +74,7 @@ def test_the_embedded_caddyfile_is_the_demo_one() -> None:
 
 def test_the_image_has_a_private_secrets_directory() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
-    assert "/secrets" in text and "chmod 0700 /data /data/proxy /secrets" in text
+    assert "/secrets" in text and "chmod 0700 /data /data/proxy /secrets /proxy-secret" in text
 
 
 def test_compose_leaves_caddy_placeholders_alone() -> None:

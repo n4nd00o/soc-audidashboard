@@ -429,6 +429,9 @@ def build_parser() -> argparse.ArgumentParser:
         "init-secrets", help="create the missing secret files (single-file install, first start)"
     )
     secrets_cmd.add_argument("--dir", type=Path, required=True, help="private secrets directory")
+    secrets_cmd.add_argument(
+        "--proxy-dir", type=Path, help="also copy proxy_secret alone here (the proxy's volume)"
+    )
     token_cmd = sub.add_parser("create-enrollment-token", help="issue a single-use enrolment token")
     token_cmd.add_argument("--hours", type=int, default=24)
     token_cmd.add_argument("--created-by", metavar="USERNAME")
@@ -469,15 +472,18 @@ def setup_code() -> int:
     return 0
 
 
-def init_secrets(directory: Path) -> int:
+def init_secrets(directory: Path, proxy_dir: Path | None = None) -> int:
     """Create each missing secret file; names only are printed, never values."""
     try:
         outcome = secrets_files.init_secrets(directory)
+        shared = proxy_dir is not None and secrets_files.share_proxy_secret(directory, proxy_dir)
     except (OSError, secrets_files.SecretFileError) as exc:
         print(f"init-secrets: {exc}", file=sys.stderr)
         return 1
     for name, created in outcome:
         print(f"init-secrets: {'created' if created else 'kept'} {name}")
+    if proxy_dir is not None:
+        print(f"init-secrets: {'copied' if shared else 'kept'} proxy_secret for the proxy")
     return 0
 
 
@@ -500,7 +506,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "setup-code":
         return setup_code()
     if args.command == "init-secrets":
-        return init_secrets(args.dir)
+        return init_secrets(args.dir, args.proxy_dir)
     if args.command == "create-enrollment-token":
         return create_token(hours=args.hours, created_by=args.created_by)
     if args.command == "issue-server-cert":
