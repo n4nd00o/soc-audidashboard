@@ -122,6 +122,9 @@ jobs:
             echo "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  $RUNNER_TEMP/innosetup.exe" \
               | sha256sum -c -
             iss_dir="$RUNNER_TEMP/innosetup"
+            # Git Bash rewrites arguments that start with "/" into paths ("/SP-" became
+            # "C:/Program Files/Git/SP-", so Setup was never silent): keep them verbatim.
+            export MSYS2_ARG_CONV_EXCL="*"
             # /SP- skips the "This will install..." prompt that /VERYSILENT does not cover (it
             # waited, hidden, until the job timed out); never wait more than 5 minutes.
             if ! timeout 300 "$RUNNER_TEMP/innosetup.exe" /SP- /VERYSILENT /SUPPRESSMSGBOXES \
