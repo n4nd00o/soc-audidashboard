@@ -14,7 +14,7 @@ import httpx
 
 from audidash_core.cli_format import clean_line, table
 from audidash_core.client import config as client_config
-from audidash_core.client import identity, service
+from audidash_core.client import identity, invite, service
 from audidash_core.client import remote as remote_service
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientConfig, ClientError
@@ -109,7 +109,29 @@ def _confirm_insecure_ca(fingerprint: str) -> None:
         raise ServerCliError("enrolment aborted: the CA fingerprint was not confirmed")
 
 
+_INVITE_CONFLICTS = ("server", "api", "token", "ca_fingerprint", "insecure_first_contact")
+
+
+def _apply_invite(args: argparse.Namespace) -> None:
+    """Fill the enrolment options from a pasted invite (read without echo)."""
+    if any(getattr(args, option) for option in _INVITE_CONFLICTS):
+        raise ServerCliError(
+            "--invite already carries the server, API, token and CA fingerprint", usage=True
+        )
+    try:
+        parsed = invite.decode(read_secret("Invite (dashboard › Dispositivos)"))
+    except invite.InviteError as exc:
+        raise ServerCliError(f"invalid invite: {exc}") from None
+    args.server, args.api, args.token = parsed.dashboard, parsed.api, parsed.token
+    args.ca_fingerprint = parsed.ca_sha256
+    args.name = args.name or parsed.name
+
+
 def cmd_enroll(args: argparse.Namespace) -> int:
+    if args.invite:
+        _apply_invite(args)
+    elif not (args.server and args.api and args.name):
+        raise ServerCliError("pass --invite, or --server, --api and --name", usage=True)
     dashboard = _https_url(args.server, "--server")
     api = _https_url(args.api, "--api")
     if _CONTROL.search(args.name) or not args.name.strip() or len(args.name) > 128:
@@ -329,14 +351,20 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     enroll = sub.add_parser(
         "enroll", help="enrol this device with a server", description=ENROLL_HELP
     )
-    enroll.add_argument("--server", required=True, help="dashboard URL, e.g. https://host:8443")
-    enroll.add_argument("--api", required=True, help="mTLS API URL, e.g. https://host:9443")
+    enroll.add_argument(
+        "--invite",
+        action="store_true",
+        help="paste the invite from the dashboard (Dispositivos) instead of the options below; "
+        "it is asked without echo, never taken from the command line",
+    )
+    enroll.add_argument("--server", help="dashboard URL, e.g. https://host:8443")
+    enroll.add_argument("--api", help="mTLS API URL, e.g. https://host:9443")
     enroll.add_argument(
         "--token",
         help="single-use enrolment token; write --token=VALUE (tokens can start with '-'); "
         "omit to be prompted",
     )
-    enroll.add_argument("--name", required=True, help="device name")
+    enroll.add_argument("--name", help="device name (with --invite: overrides the invite's)")
     enroll.add_argument("--ca-fingerprint", metavar="SHA256", help="expected CA SHA-256 (hex)")
     enroll.add_argument(
         "--insecure-first-contact",
