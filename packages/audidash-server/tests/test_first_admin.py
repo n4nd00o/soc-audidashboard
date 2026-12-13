@@ -128,3 +128,25 @@ def test_the_cli_prints_the_code_until_the_first_user(
     assert code in capsys.readouterr().out
     assert cli.main(["setup-code"]) == 0
     assert code in capsys.readouterr().out  # the same code until it is used
+
+
+@pytest.mark.parametrize("content", [b"", b"\n", b"----\n", b"ABC\n", b"\xff\xfe\n"])
+def test_a_broken_code_file_never_lets_anyone_in(
+    app_client: TestClient, settings: Settings, content: bytes
+) -> None:
+    from audidash_server.auth import first_admin
+
+    (settings.data_dir / "setup-code").write_bytes(content)
+    for given in ("", "-", "----", "ABC", "AAAAA-AAAAA-AAAAA-AAAAA"):
+        assert not first_admin.code_matches(settings.data_dir, given)
+    code = first_admin.ensure_code(settings.data_dir)  # a broken file is replaced
+    assert len(code.replace("-", "")) == 20
+    assert first_admin.code_matches(settings.data_dir, code)
+
+
+def test_only_a_full_code_is_accepted(app_client: TestClient, settings: Settings) -> None:
+    from audidash_server.auth import first_admin
+
+    code = first_admin.ensure_code(settings.data_dir)
+    assert not first_admin.code_matches(settings.data_dir, code[:-1])
+    assert not first_admin.code_matches(settings.data_dir, code + "A")

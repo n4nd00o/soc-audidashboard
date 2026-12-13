@@ -90,3 +90,12 @@ def test_init_secrets_creates_each_secret_once(
 def test_init_secrets_refuses_an_empty_existing_file(tmp_path: Path) -> None:
     (tmp_path / "secret_key").write_text("", encoding="utf-8")
     assert cli.main(["init-secrets", "--dir", str(tmp_path)]) == 1
+
+
+def test_an_unreadable_secret_file_is_a_clear_error(
+    tmp_path: Path, clean_env: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "secret_key").write_bytes(b"\xff\xfe" * 40)
+    clean_env.setenv("AUDIDASH_SECRETS_DIR", str(tmp_path))
+    with pytest.raises(ValueError, match="secret_key"):
+        Settings()
