@@ -459,6 +459,8 @@ def setup_code() -> int:
         with DbSession(engine) as db:
             if not first_admin.needs_setup(db):
                 return _err("o servidor já tem contas; o código de instalação não é mais usado.")
+    except SQLAlchemyError:
+        return _err("o banco ainda não está pronto; espere o servidor iniciar e tente de novo.")
     finally:
         engine.dispose()
     code = first_admin.ensure_code(settings.data_dir)

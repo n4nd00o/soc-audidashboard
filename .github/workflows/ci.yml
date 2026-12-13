@@ -408,10 +408,20 @@ jobs:
 
       - name: Secrets are files in the private volume, created once
         run: |
-          docker compose logs init | grep -q "created secret_key"
+          first=$(docker compose logs --no-color init)
+          grep -q "created secret_key" <<<"$first"
           docker compose up -d --force-recreate init
-          docker compose wait init
-          docker compose logs init | grep -q "kept secret_key"
+          test "$(docker compose wait init)" = "0"
+          again=$(docker compose logs --no-color init)
+          grep -q "kept secret_key" <<<"$again"
+
+      - name: Compose leaves Caddy's placeholders alone
+        run: |
+          rendered=$(docker compose config 2>&1)
+          if grep -q "variable is not set" <<<"$rendered"; then echo "$rendered"; exit 1; fi
+          # What Caddy really reads must keep its own placeholder (twice: both listeners).
+          served=$(docker compose exec -T proxy cat /etc/caddy/Caddyfile)
+          test "$(grep -cF 'X-Audidash-Proxy-Secret {$AUDIDASH_PROXY_SECRET}' <<<"$served")" = "2"
 
       - name: First administrator through /setup with the installation code
         run: |
@@ -422,8 +432,9 @@ jobs:
           code=$(docker compose exec -T server audidash-server setup-code \
             | sed -n 's/^Código de instalação: //p')
           test "${#code}" -eq 23
-          ! grep -qF "$code" setup.html
-          ! docker compose logs --no-color | grep -qF "$code"
+          if grep -qF "$code" setup.html; then echo "code leaked in the page"; exit 1; fi
+          logs=$(docker compose logs --no-color)
+          if grep -qF "$code" <<<"$logs"; then echo "code leaked in the logs"; exit 1; fi
           csrf=$(sed -n 's/.*name="csrf_token" value="\([^"]*\)".*/\1/p' setup.html)
           status=$(curl -sS "${ca[@]}" -c "$jar" -b "$jar" -o /dev/null -w '%{http_code}' \
             --data-urlencode "csrf_token=$csrf" --data-urlencode "code=$code" \

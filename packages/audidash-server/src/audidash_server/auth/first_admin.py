@@ -14,7 +14,7 @@ import secrets
 import stat
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server.auth.login_codes import ALPHABET, normalise
@@ -24,10 +24,17 @@ CODE_FILE = "setup-code"
 GROUPS = 4
 GROUP_LENGTH = 5
 MAX_INPUT = 64
+SETUP_LOCK_KEY = 0x41554449  # arbitrary, fixed
 
 
 def needs_setup(db: DbSession) -> bool:
     return db.scalars(select(User.id).limit(1)).first() is None
+
+
+def lock_setup(db: DbSession) -> None:
+    """Serialise concurrent first-admin setups on PostgreSQL (SQLite's writer lock does it)."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": SETUP_LOCK_KEY})
 
 
 def user_count(db: DbSession) -> int:

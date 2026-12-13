@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from audidash_server.secrets_files import read_secret, with_password
@@ -34,7 +34,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="AUDIDASH_", extra="ignore")
 
-    database_url: str = ""
+    database_url: str = Field(default="", repr=False)
     secret_key: SecretStr = SecretStr("")
     proxy_secret: SecretStr = SecretStr("")
     ca_passphrase: SecretStr = SecretStr("")

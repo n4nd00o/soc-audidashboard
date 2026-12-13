@@ -19,6 +19,8 @@ x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
 
+# The release's copy pins the published image by digest; from the repository, set
+# AUDIDASH_IMAGE (for example a local build) before running it.
 x-image: &image
   image: ${AUDIDASH_IMAGE:-@AUDIDASH_IMAGE@}
 
@@ -117,7 +119,8 @@ services:
     networks: [backend, edge]
 
 configs:
-  # Same as deploy/Caddyfile (a test keeps them identical).
+  # Same as deploy/Caddyfile (a test keeps them identical). Compose interpolates this text,
+  # so Caddy's {$VAR} placeholders are written {$$VAR}.
   caddyfile:
     content: |
       {
@@ -151,7 +154,7 @@ configs:
       	handle {
       		reverse_proxy server:8000 {
       			header_up X-Forwarded-For {remote_host}
-      			header_up X-Audidash-Proxy-Secret {$AUDIDASH_PROXY_SECRET}
+      			header_up X-Audidash-Proxy-Secret {$$AUDIDASH_PROXY_SECRET}
       			header_up -X-Client-Cert-Fingerprint
       		}
       	}
@@ -174,7 +177,7 @@ configs:
       	handle /api/* {
       		reverse_proxy server:8000 {
       			header_up X-Forwarded-For {remote_host}
-      			header_up X-Audidash-Proxy-Secret {$AUDIDASH_PROXY_SECRET}
+      			header_up X-Audidash-Proxy-Secret {$$AUDIDASH_PROXY_SECRET}
       			# Lowercase hex SHA-256 of the client certificate DER.
       			header_up X-Client-Cert-Fingerprint {http.request.tls.client.fingerprint}
       		}

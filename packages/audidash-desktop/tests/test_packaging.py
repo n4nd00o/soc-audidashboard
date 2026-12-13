@@ -65,11 +65,11 @@ def test_release_workflow_triggers_only_on_version_tags() -> None:
 def test_release_workflow_has_build_matrix_and_publish_job() -> None:
     jobs = _workflow()["jobs"]
     assert isinstance(jobs, dict)
-    assert set(jobs) == {"build", "publish"}
+    assert set(jobs) == {"build", "image", "publish"}
     matrix = jobs["build"]["strategy"]["matrix"]
     # Linux builds on the oldest supported glibc (2.35) so the binary runs on Ubuntu 22.04+.
     assert set(matrix["os"]) == {"windows-latest", "ubuntu-22.04", "macos-latest"}
-    assert jobs["publish"]["needs"] == "build"
+    assert jobs["publish"]["needs"] == ["build", "image"]
 
 
 def test_release_workflow_write_permission_only_where_needed() -> None:
@@ -79,6 +79,13 @@ def test_release_workflow_write_permission_only_where_needed() -> None:
     assert isinstance(jobs, dict)
     assert "permissions" not in jobs["build"]
     assert jobs["publish"]["permissions"] == {"contents": "write"}
+    # The server image job alone may push packages and sign its provenance.
+    assert jobs["image"]["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
 
 
 def test_release_workflow_builds_with_the_locked_build_group_and_smokes_version() -> None:

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 from starlette.responses import Response
 
@@ -26,6 +28,7 @@ from audidash_server.models import Role, User
 from audidash_server.proxy import client_ip
 from audidash_server.settings import Settings
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 Db = Annotated[DbSession, Depends(get_session)]
 FormStr = Annotated[str, Form()]
@@ -37,7 +40,7 @@ EXPIRED = "O formulário expirou. Recarregue a página e tente novamente."
 RATE_LIMITED = "Muitas tentativas. Aguarde alguns minutos e tente novamente."
 
 
-def _data_dir(request: Request) -> Settings:
+def _settings(request: Request) -> Settings:
     settings: Settings = request.app.state.settings
     return settings
 
@@ -61,7 +64,7 @@ def _page(
 def setup_form(request: Request, db: Db) -> Response:
     if not first_admin.needs_setup(db):
         return Response(status_code=404)
-    first_admin.ensure_code(_data_dir(request).data_dir)
+    first_admin.ensure_code(_settings(request).data_dir)
     return _page(request)
 
 
@@ -88,13 +91,25 @@ def _create(db: DbSession, username: str, password: str) -> User | None:
         failed_logins=0,
         created_at=clock.now(),
     )
-    db.add(user)
-    db.flush()
+    first_admin.lock_setup(db)  # PostgreSQL: one setup at a time until commit
+    try:
+        with db.begin_nested():
+            db.add(user)
+            db.flush()
+    except IntegrityError:  # the same name, created by a concurrent setup
+        db.rollback()
+        return None
     if first_admin.user_count(db) != 1:
         db.rollback()
         return None
-    audit.record(db, action="setup.admin_created", actor_user_id=user.id, actor_device_id=None,
-                 target=username, details={"via": "web"})  # fmt: skip
+    audit.record(
+        db,
+        action="setup.admin_created",
+        actor_user_id=user.id,
+        actor_device_id=None,
+        target=username,
+        details={"via": "web"},
+    )
     return user
 
 
@@ -116,7 +131,7 @@ def setup_submit(  # nosec B107
     ip = client_ip(request)
     if not limiter.hit(ip or "unknown"):
         return _page(request, error=RATE_LIMITED, status_code=429)
-    data_dir = _data_dir(request).data_dir
+    data_dir = _settings(request).data_dir
     shown = username[:64] if USERNAME_RE.match(username[:64]) else ""
     if not first_admin.code_matches(data_dir, code):
         return _page(request, error=WRONG_CODE, username=shown, status_code=400)
@@ -128,7 +143,10 @@ def setup_submit(  # nosec B107
         return Response(status_code=404)
     token, _ = create_session(db, user, ip, pending=True)
     db.commit()
-    first_admin.discard_code(data_dir)
+    try:
+        first_admin.discard_code(data_dir)
+    except OSError:  # the code is useless now that an account exists; keep the session
+        logger.warning("could not remove the used installation code file")
     response = RedirectResponse("/totp/setup", status_code=303)
     set_cookie(response, SESSION_COOKIE, token)
     return response
