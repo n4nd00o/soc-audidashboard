@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +13,14 @@ from audidash_server.settings import Settings
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from .conftest import csrf_from
-
 STRONG = "Correct-Horse-Battery-42"
+_CSRF = re.compile(r'name="csrf_token" value="([^"]+)"')
+
+
+def csrf_from(html: str) -> str:
+    match = _CSRF.search(html)
+    assert match, "csrf_token hidden field missing"
+    return match.group(1)
 
 
 def _code(settings: Settings) -> str:
