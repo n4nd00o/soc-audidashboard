@@ -58,8 +58,13 @@ def _workflow() -> dict[str, object]:
 
 
 def test_release_workflow_triggers_only_on_version_tags() -> None:
-    trigger = _workflow()["on"]
-    assert trigger == {"push": {"tags": ["v*"]}}
+    workflow = _workflow()
+    assert workflow["on"] == {"push": {"tags": ["v*"]}, "workflow_dispatch": None}
+    jobs = workflow["jobs"]
+    assert isinstance(jobs, dict)
+    # A manual dry run only builds: publishing the image or a release needs a version tag.
+    assert "if" not in jobs["build"]
+    assert jobs["image"]["if"] == jobs["publish"]["if"] == "github.ref_type == 'tag'"
 
 
 def test_release_workflow_has_build_matrix_and_publish_job() -> None:
@@ -96,7 +101,8 @@ def test_release_workflow_builds_with_the_locked_build_group_and_smokes_version(
     assert "SHA256SUMS.txt" in text
     assert "gh release upload" in text
     assert "--prerelease" in text
-    assert "workflow_dispatch" not in text  # releases are tag-driven only
+    # Releases stay tag-driven: a manual dispatch builds artifacts but never publishes.
+    assert "github.ref_type == 'tag' && github.ref_name || 'dev'" in text
 
 
 def test_build_group_is_separate_from_dev() -> None:

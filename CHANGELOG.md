@@ -11,6 +11,9 @@ versioning follows [Semantic Versioning](https://semver.org/).
   `docker compose up -d`. The server image is published to GHCR (amd64 and arm64, with a build
   provenance attestation) and the secrets are generated at the first start in a private volume
   (`audidash-server init-secrets`, `AUDIDASH_SECRETS_DIR`). Guide: `docs/install.md`.
+- Desktop installers: a Windows setup (per user, no administrator) and a macOS disk image, and
+  every build ships a portable Python 3.12 (python-build-standalone, pinned and checked by
+  SHA-256) that runs Python plugins: no Python to install.
 - First administrator in the browser: `/setup` asks for an installation code that only
   `audidash-server setup-code` shows on the server, then enrols TOTP with a QR code.
 

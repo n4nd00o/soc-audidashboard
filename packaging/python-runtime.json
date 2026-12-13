@@ -1,0 +1,19 @@
+{
+  "comment": "Portable Python bundled with the desktop installers (python-build-standalone, install_only). Update all three together; the sha256 values come from the GitHub release assets.",
+  "repository": "astral-sh/python-build-standalone",
+  "release": "20261211",
+  "assets": {
+    "windows": {
+      "name": "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only.tar.gz",
+      "sha256": "f9dad5bbd14035202bf9598e2032ac15d3036b6ab3e1acaaa13d3f9986168b82"
+    },
+    "linux": {
+      "name": "cpython-3.12.16+20261211-x86_64-unknown-linux-gnu-install_only.tar.gz",
+      "sha256": "cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7"
+    },
+    "macos": {
+      "name": "cpython-3.12.16+20261211-aarch64-apple-darwin-install_only.tar.gz",
+      "sha256": "d23c2f686408b109ed02e3ad3aa23cbd7dcc2da2cc98b52a7992f1b368a74d97"
+    }
+  }
+}

@@ -5,6 +5,9 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Manual dry run on any branch: builds and uploads the installers as workflow artifacts only;
+  # the image and release jobs run for version tags alone.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -48,10 +51,25 @@ jobs:
       - name: Build with PyInstaller
         run: uv run pyinstaller packaging/audidash-desktop.spec --noconfirm
 
+      - name: Bundle the portable Python
+        # Pinned in packaging/python-runtime.json and checked by SHA-256 before extraction.
+        run: |
+          case "$RUNNER_OS" in
+            Windows) os=windows ;; macOS) os=macos ;; Linux) os=linux ;;
+          esac
+          uv run python packaging/bundle_python.py --os "$os" --dest dist/audidash-desktop/runtime
+
       - name: Smoke test (--version, --self-test)
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
+          # The bundled Python runs on its own (no Python on the user's PATH is needed).
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            py=dist/audidash-desktop/runtime/python/python.exe
+          else
+            py=dist/audidash-desktop/runtime/python/bin/python3
+          fi
+          "$py" -I -c "import sys, ssl, sqlite3; assert sys.version_info[:2] == (3, 12); print(sys.version)"
           if [ "$RUNNER_OS" = "Windows" ]; then
             # A windowed exe has no console: only the exit codes can be checked.
             ./dist/audidash-desktop/audidash-desktop.exe --version
@@ -69,7 +87,7 @@ jobs:
 
       - name: Archive
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
         run: |
           case "$RUNNER_OS" in
             Windows) os=windows; ext=zip ;;
@@ -90,6 +108,23 @@ jobs:
           fi
           ls -l out
 
+      - name: Installer (Windows setup, macOS disk image)
+        if: runner.os != 'Linux'
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+            if [ ! -f "$iscc" ]; then
+              choco install innosetup --yes --no-progress
+            fi
+            "$iscc" "/DAppVersion=${TAG}" packaging/audidash-desktop.iss
+          else
+            hdiutil create -volname "SOC AudiDashboard" -srcfolder dist/audidash-desktop \
+              -ov -format UDZO "out/audidash-desktop-${TAG}-macos.dmg"
+          fi
+          ls -l out
+
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}
@@ -98,6 +133,7 @@ jobs:
 
   image:
     name: server image (GHCR)
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -168,6 +204,7 @@ jobs:
 
   publish:
     name: attach to release
+    if: github.ref_type == 'tag'
     needs: [build, image]
     runs-on: ubuntu-latest
     permissions:
