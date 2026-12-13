@@ -409,11 +409,11 @@ jobs:
       - name: Secrets are files in the private volume, created once
         run: |
           first=$(docker compose logs --no-color init)
-          grep -q "created secret_key" <<<"$first"
-          docker compose up -d --force-recreate init
-          test "$(docker compose wait init)" = "0"
-          again=$(docker compose logs --no-color init)
-          grep -q "kept secret_key" <<<"$again"
+          grep -q "created secret_key" <<<"$first" || { echo "$first"; exit 1; }
+          # A second start keeps every secret (and refreshes only the proxy's Caddyfile).
+          again=$(docker compose run --rm --no-deps -T init 2>&1)
+          grep -q "kept secret_key" <<<"$again" || { echo "$again"; exit 1; }
+          if grep -q "created" <<<"$again"; then echo "$again"; exit 1; fi
 
       - name: Caddy reads the demo Caddyfile with its placeholders
         run: |
