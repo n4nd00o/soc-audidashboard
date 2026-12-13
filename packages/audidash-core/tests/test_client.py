@@ -1160,3 +1160,45 @@ def test_login_code_cannot_be_combined_with_a_username(
 ) -> None:
     env.enroll()
     assert main(["login", "--code", "--username", "alice"]) == 2
+
+
+def _invite(env: Env, **changes: str) -> str:
+    import base64 as b64
+    import json as js
+
+    fields = {
+        "api": API,
+        "ca_sha256": env.ca_fingerprint(),
+        "dashboard": SERVER,
+        "expires": "2099-01-01T00:00:00+00:00",
+        "name": "my laptop",
+        "token": env.new_token(),
+        **changes,
+    }
+    raw = js.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
+    return "audidash-invite:v1:" + b64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def test_enroll_with_an_invite_prompts_without_echo(
+    env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = _invite(env)
+    monkeypatch.setattr(getpass, "getpass", lambda _prompt="": text)
+    monkeypatch.setattr("builtins.input", lambda _p="": pytest.fail("must not prompt visibly"))
+    assert main(["enroll", "--invite"]) == 0
+    assert (env.config_dir / "config.toml").exists() or any(env.config_dir.iterdir())
+    captured = capsys.readouterr()
+    assert text not in captured.out + captured.err
+
+
+def test_an_invite_with_a_wrong_ca_sends_no_token(
+    env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = _invite(env, ca_sha256="ab" * 32)
+    monkeypatch.setattr(getpass, "getpass", lambda _prompt="": text)
+    assert main(["enroll", "--invite"]) == 1
+    assert "CA fingerprint mismatch" in capsys.readouterr().err
+
+
+def test_an_invite_cannot_be_combined_with_addresses(env: Env) -> None:
+    assert main(["enroll", "--invite", "--server", SERVER]) == 2

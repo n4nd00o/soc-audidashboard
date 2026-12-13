@@ -713,3 +713,58 @@ def test_audit_forbidden_for_non_admin(
     token = _login(app_client, make_user, login, frozen_clock, role)
     assert app_client.get("/audit", headers=HTML).status_code == 403
     assert _post(app_client, "/audit/verify", token).status_code == 403
+
+
+_INVITE = re.compile(r'id="enroll-invite">([^<]+)<')
+
+
+def _invite_fields(page: str) -> dict[str, str]:
+    import base64
+    import json
+
+    match = _INVITE.search(page)
+    assert match, "invite missing"
+    text = match.group(1).strip()
+    assert text.startswith("audidash-invite:v1:")
+    body = text.split(":", 2)[2]
+    data: dict[str, str] = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    return data
+
+
+def test_create_token_also_shows_an_invite(
+    app_client: TestClient, admin: str, frozen_clock: Any
+) -> None:
+    page = _post(app_client, "/devices/tokens", admin, name="laptop-ana").text
+    m = re.search(r"--token=(\S+) ", _command(page))
+    assert m
+    fields = _invite_fields(page)
+    assert set(fields) == {"api", "ca_sha256", "dashboard", "expires", "name", "token"}
+    assert fields["token"] == m.group(1)
+    assert fields["name"] == "laptop-ana"
+    assert fields["dashboard"] == "https://testserver"
+    assert fields["api"] == "https://testserver:9443"
+    assert fields["ca_sha256"] == app_client.app.state.ca.fingerprint_sha256()  # type: ignore[attr-defined]
+    assert fields["expires"] == (frozen_clock.current + timedelta(hours=24)).isoformat()
+    (entry,) = _audit(app_client, "enrollment_token.create")
+    assert fields["token"] not in str(entry.details)
+
+
+def test_the_server_encodes_the_shared_invite_vector() -> None:
+    from audidash_server.web import invite
+
+    fields = {
+        "api": "https://soc.example:9443",
+        "ca_sha256": "ab" * 32,
+        "dashboard": "https://soc.example:8443",
+        "expires": "2030-01-01T00:00:00+00:00",
+        "name": "notebook da ana",
+        "token": "tok-EN_123",  # noqa: S105 - test vector
+    }
+    # Same vector as packages/audidash-core/tests/test_invite.py: the two sides must agree.
+    expected = (
+        "audidash-invite:v1:eyJhcGkiOiJodHRwczovL3NvYy5leGFtcGxlOjk0NDMiLCJjYV9zaGEyNTYiOiJhYmF"
+        "iYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwiZ"
+        "GFzaGJvYXJkIjoiaHR0cHM6Ly9zb2MuZXhhbXBsZTo4NDQzIiwiZXhwaXJlcyI6IjIwMzAtMDEtMDFUMDA6MDA"
+        "6MDArMDA6MDAiLCJuYW1lIjoibm90ZWJvb2sgZGEgYW5hIiwidG9rZW4iOiJ0b2stRU5fMTIzIn0"
+    )
+    assert invite.encode(**fields) == expected
