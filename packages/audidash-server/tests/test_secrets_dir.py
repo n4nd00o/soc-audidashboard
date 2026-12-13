@@ -120,3 +120,14 @@ def test_init_secrets_gives_the_proxy_only_its_secret(tmp_path: Path) -> None:
     assert shared == (secrets_dir / "proxy_secret").read_text(encoding="utf-8")
     assert cli.main(["init-secrets", "--dir", str(secrets_dir), "--proxy-dir", str(proxy_dir)]) == 0
     assert (proxy_dir / "proxy_secret").read_text(encoding="utf-8") == shared
+
+
+def test_init_secrets_prints_only_fixed_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["init-secrets", "--dir", str(tmp_path / "s")]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [f"init-secrets: created {name}" for name in NAMES]
+    from audidash_server import secrets_files
+
+    assert secrets_files.init_secrets(tmp_path / "s") == set()  # names created this time

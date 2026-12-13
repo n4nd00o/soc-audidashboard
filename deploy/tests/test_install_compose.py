@@ -67,21 +67,20 @@ def test_only_the_proxy_publishes_ports_and_on_loopback_by_default() -> None:
         assert port.startswith("${AUDIDASH_BIND_ADDRESS:-127.0.0.1}:")
 
 
-def test_the_embedded_caddyfile_is_the_demo_one() -> None:
-    content = _compose()["configs"]["caddyfile"]["content"].replace("$$", "$")
-    assert content.strip() == CADDYFILE.read_text(encoding="utf-8").strip()
+def test_the_proxy_reads_the_demo_caddyfile_from_its_private_volume() -> None:
+    """Compose cannot inject configs into a read-only service: init copies it from the image."""
+    data = _compose()
+    assert "configs" not in data and "configs" not in data["services"]["proxy"]
+    assert "COPY deploy/Caddyfile /app/Caddyfile" in DOCKERFILE.read_text(encoding="utf-8")
+    init = " ".join(data["services"]["init"]["entrypoint"])
+    assert "cp /app/Caddyfile /proxy-secret/" in init
+    assert "--config /proxy-secret/Caddyfile" in " ".join(data["services"]["proxy"]["entrypoint"])
+    assert data["services"]["proxy"]["read_only"] is True
 
 
 def test_the_image_has_a_private_secrets_directory() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
     assert "/secrets" in text and "chmod 0700 /data /data/proxy /secrets /proxy-secret" in text
-
-
-def test_compose_leaves_caddy_placeholders_alone() -> None:
-    """Compose interpolates configs.content: Caddy's {$VAR} must be written {$$VAR}."""
-    content = _compose()["configs"]["caddyfile"]["content"]
-    assert "{$AUDIDASH_PROXY_SECRET}" not in content
-    assert content.count("{$$AUDIDASH_PROXY_SECRET}") == 2
 
 
 def test_the_proxy_sees_only_its_own_secret() -> None:
@@ -90,8 +89,7 @@ def test_the_proxy_sees_only_its_own_secret() -> None:
     assert not any(m.startswith("secrets:") for m in proxy_mounts)
     assert "proxy_secret:/proxy-secret:ro" in proxy_mounts
     assert "/proxy-secret/proxy_secret" in " ".join(services["proxy"]["entrypoint"])
-    assert services["init"]["entrypoint"] == [
-        "audidash-server", "init-secrets", "--dir", "/secrets", "--proxy-dir", "/proxy-secret",
-    ]  # fmt: skip
+    init = " ".join(services["init"]["entrypoint"])
+    assert "audidash-server init-secrets --dir /secrets --proxy-dir /proxy-secret" in init
     assert "proxy_secret:/proxy-secret" in services["init"]["volumes"]
     assert "/proxy-secret" in DOCKERFILE.read_text(encoding="utf-8")
