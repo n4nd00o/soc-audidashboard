@@ -162,11 +162,21 @@ def _is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def bundled_interpreter() -> Path | None:
+    """The portable Python shipped next to the installed app (``runtime/python``), if any."""
+    if not _is_frozen():
+        return None
+    runtime = Path(sys.executable).resolve().parent / "runtime" / "python"
+    candidate = runtime / "python.exe" if IS_WINDOWS else runtime / "bin" / "python3"
+    return candidate if candidate.is_file() else None
+
+
 def python_for_plugins(configured: Path | None = None) -> Path | None:
     """The interpreter that runs Python plugins, or ``None`` when no usable one exists.
 
     Not frozen: ``sys.executable``. Frozen: the ``configured`` path if it validates, else the
-    detected system Python; ``sys.executable`` (the frozen app) is never returned.
+    Python bundled with the installer, else the detected system Python; ``sys.executable``
+    (the frozen app) is never returned.
     """
     if not _is_frozen():
         return Path(sys.executable)
@@ -176,5 +186,8 @@ def python_for_plugins(configured: Path | None = None) -> Path | None:
         and check_interpreter(str(configured)).ok
     ):
         return configured
+    bundled = bundled_interpreter()
+    if bundled is not None and check_interpreter(str(bundled)).ok:
+        return bundled
     detected = detect_interpreter()
     return Path(detected) if detected else None
