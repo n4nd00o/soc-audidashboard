@@ -11,6 +11,9 @@ versioning follows [Semantic Versioning](https://semver.org/).
   `docker compose up -d`. The server image is published to GHCR (amd64 and arm64, with a build
   provenance attestation) and the secrets are generated at the first start in a private volume
   (`audidash-server init-secrets`, `AUDIDASH_SECRETS_DIR`). Guide: `docs/install.md`.
+- Enrolment invite: the devices page shows one text with the server addresses, the CA
+  fingerprint and the token; paste it in the desktop wizard (**Convite**) or run
+  `audidash enroll --invite`.
 - First administrator in the browser: `/setup` asks for an installation code that only
   `audidash-server setup-code` shows on the server, then enrols TOTP with a QR code.
 

@@ -79,8 +79,14 @@ sign-in (SSO) use the variables described in [deploy/README.md](../deploy/README
 ## 2. Desktop app
 
 See [Download the app](../README.en.md#download-the-app): download your system's file from the
-same release page, check its hash and open it. Then, under **Conta**, enrol the computer and log
-in ([app guide](desktop.en.md)).
+same release page, check its hash and open it. To connect the computer to the server:
+
+1. In the dashboard, under **Dispositivos**, type the computer's name and click **Gerar token**.
+   Copy the **invite** shown (treat it like a password; valid for 24 hours, once).
+2. In the app, under **Conta › Cadastrar dispositivo**, paste the invite, click **Usar
+   convite**, then **Verificar servidor**, **Avançar** and **Cadastrar**. From the command line:
+   `audidash enroll --invite`.
+3. Log in under **Conta › Entrar** ([app guide](desktop.en.md)).
 
 ## Common problems
 

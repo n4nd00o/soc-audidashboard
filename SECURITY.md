@@ -105,7 +105,13 @@ to a hash-chained audit log (`audidash-server audit verify`).
 
 ### Device enrolment and first contact / Inscrição e primeiro contato
 
-An enrolment token is single-use and expires in 24 h. The dashboard listener (`:8443`) presents a
+An enrolment token is single-use and expires in 24 h. Next to the command, the devices page shows
+an **invite** (`audidash-invite:v1:` + base64url JSON with both URLs, the CA SHA-256, the token,
+the device name and the expiry): it is as sensitive as the token, shown once (`no-store`), never
+audited. `audidash enroll --invite` reads it without echo and the desktop wizard masks it; the
+fingerprint inside it is then checked exactly like `--ca-fingerprint`, so the invite is only as
+trustworthy as the channel that delivered it (same as handing over the token and fingerprint).
+The dashboard listener (`:8443`) presents a
 certificate issued by the AudiDashboard internal CA, and the server publishes that CA at
 `GET /ca.pem` (public, `Cache-Control: no-store`).
 
