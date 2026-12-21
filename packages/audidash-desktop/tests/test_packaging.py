@@ -83,7 +83,12 @@ def test_release_workflow_write_permission_only_where_needed() -> None:
     jobs = workflow["jobs"]
     assert isinstance(jobs, dict)
     assert "permissions" not in jobs["build"]
-    assert jobs["publish"]["permissions"] == {"contents": "write"}
+    # Publishing writes the release and signs the provenance of every file it attaches.
+    assert jobs["publish"]["permissions"] == {
+        "contents": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
     # The server image job alone may push packages and sign its provenance.
     assert jobs["image"]["permissions"] == {
         "contents": "read",

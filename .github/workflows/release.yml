@@ -188,6 +188,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.name.outputs.image }}:${{ steps.name.outputs.version }}
+          # SBOM and full build provenance attached to the image in the registry.
+          sbom: true
+          provenance: mode=max
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ steps.name.outputs.version }}
@@ -224,11 +227,17 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          python-version: "3.12"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -244,16 +253,31 @@ jobs:
             > artifacts/docker-compose.yml
           grep -qF "${IMAGE_REF}" artifacts/docker-compose.yml
 
+      - name: SBOM of the Python dependencies (CycloneDX, from uv.lock)
+        run: |
+          uv export --format cyclonedx1.5 --no-dev --all-packages --frozen \
+            -o artifacts/sbom-python.cdx.json
+          python3 -c "import json; d = json.load(open('artifacts/sbom-python.cdx.json')); assert d['bomFormat'] == 'CycloneDX' and d['components']"
+
       - name: Checksums
         run: |
           cd artifacts
-          sha256sum audidash-desktop-* docker-compose.yml > SHA256SUMS.txt
+          sha256sum audidash-desktop-* docker-compose.yml sbom-python.cdx.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      - name: Signed provenance for every release file (Sigstore)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            artifacts/audidash-desktop-*
+            artifacts/docker-compose.yml
+            artifacts/sbom-python.cdx.json
+            artifacts/SHA256SUMS.txt
 
       - name: Create the release if missing (prerelease) and upload
         run: |
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
-              --title "$TAG" --notes "Server: download docker-compose.yml and run docker compose up -d. Desktop: unsigned binaries. Verify them against SHA256SUMS.txt."
+              --title "$TAG" --notes "Server: download docker-compose.yml and run docker compose up -d. Desktop: binaries not code-signed. Verify them against SHA256SUMS.txt and with gh attestation verify <file> --repo $GITHUB_REPOSITORY."
           fi
           gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
