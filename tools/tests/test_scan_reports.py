@@ -78,3 +78,17 @@ def test_totp_matches_rfc_6238() -> None:
     secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  # noqa: S105 - RFC 6238 test key
     assert login.totp(secret, 59) == "287082"
     assert login.totp(secret, 1111111109) == "081804"
+
+
+def test_an_empty_or_failed_scan_never_passes(tmp_path: Path) -> None:
+    tool = _load("check_scan_reports")
+    zap, testssl, allowlist = _files(tmp_path)
+    allow = tool.load_allowlist(allowlist)
+    zap.write_text("{}", encoding="utf-8")
+    assert any("ZAP" in p and "no site" in p for p in tool.problems(zap, testssl, allow))
+    zap.write_text(json.dumps(ZAP), encoding="utf-8")
+    testssl.write_text("[]", encoding="utf-8")
+    assert any("testssl" in p and "empty" in p for p in tool.problems(zap, testssl, allow))
+    testssl.write_text(json.dumps([{"id": "scanProblem", "severity": "FATAL",
+                                    "finding": "no connection"}]), encoding="utf-8")  # fmt: skip
+    assert any("scanProblem" in p for p in tool.problems(zap, testssl, allow))

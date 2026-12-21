@@ -334,3 +334,11 @@ def test_the_server_redacts_findings_and_run_text_again(api: Any) -> None:
     for canary in (CANARY_AWS, CANARY_CPF, CANARY_EMAIL, CANARY_BEARER):
         assert canary not in dump, canary
     assert "[REDACTED:" in dump
+
+
+def test_the_server_redacts_references_and_item_keys_too(api: Any) -> None:
+    finding = {**_finding("F2", item_key=f"user {CANARY_EMAIL}"),
+               "references": [f"https://x.example/r?cpf={CANARY_CPF}"]}  # fmt: skip
+    assert _upload(api, _result([finding])).status_code == 201
+    dump = repr([vars(row) for row in _rows(api.client, FindingRecord)])
+    assert CANARY_EMAIL not in dump and CANARY_CPF not in dump

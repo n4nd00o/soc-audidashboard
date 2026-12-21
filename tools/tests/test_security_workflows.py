@@ -126,3 +126,5 @@ def test_dast_attacks_the_running_install_and_gates_the_reports() -> None:
     assert "ghcr.io/zaproxy/zaproxy@sha256:" in text and "zap-full-scan.py" in text
     assert "drwetter/testssl.sh:3.2@sha256:" in text
     assert "tools/ci/check_scan_reports.py" in text
+    # The authenticated scan must really have stayed authenticated.
+    assert "Still signed in after the scan" in str(job["steps"])

@@ -67,20 +67,26 @@ def test_a_well_formed_run_with_hostile_text_never_answers_500(make_api_user: An
     assert api.post("/api/v1/assets", asset).status_code == 201
     text = st.text(max_size=400)
 
+    title = st.text(min_size=1, max_size=200).filter(str.strip)
+
     @FUZZ
-    @given(text, text, text, text, st.lists(text, max_size=3), text)
-    def upload(fid: str, title: str, evidence: str, reason: str, warnings: list[str],
-               stderr: str) -> None:  # fmt: skip
-        finding = {"id": fid, "title": title, "severity": "high", "category": "misconfiguration",
-                   "target": "srv1.local", "evidence": evidence}  # fmt: skip
+    @given(title, text, text, st.lists(text, max_size=3), text, text)
+    def upload(title: str, evidence: str, reason: str, warnings: list[str], item: str,
+               recommendation: str) -> None:  # fmt: skip
+        finding = {"id": "F1", "title": title, "severity": "high", "category": "misconfiguration",
+                   "target": "srv1.local", "evidence": evidence, "item_key": item[:500] or None,
+                   "recommendation": recommendation}  # fmt: skip
         result = {"plugin_id": "linux-baseline", "plugin_version": "1.0.0",
                   "target": "srv1.local", "status": "error", "reason": reason,
                   "findings": [finding], "warnings": warnings,
                   "started_at": "2026-11-25T11:59:00Z", "finished_at": "2026-11-25T12:00:00Z",
-                  "stderr_tail": stderr, "manifest_sha256": "a" * 64,
+                  "stderr_tail": "", "manifest_sha256": "a" * 64,
                   "trust": "official"}  # fmt: skip
         body = {"run_id": str(uuid.uuid4()), "asset": "srv1", "result": result}
         response = api.client.post("/api/v1/runs", json=body, headers=api.headers)
-        assert response.status_code < 500, response.text
+        if any("\x00" in v for v in (title, evidence, reason, item, recommendation, *warnings)):
+            assert response.status_code == 422, response.text
+        else:
+            assert response.status_code == 201, response.text  # the run really was stored
 
     upload()

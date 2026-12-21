@@ -15,7 +15,7 @@ import uuid
 from typing import Any
 
 import pytest
-from audidash_server.models import Base, Role
+from audidash_server.models import Base, FindingRecord, Role
 from audidash_server.settings import Settings
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -105,9 +105,17 @@ def test_planted_secrets_never_leave_the_server(
                 "OIDC client secret": OIDC_SECRET, "webhook token": WEBHOOK_TOKEN,
                 "admin password": admin.password, "admin TOTP secret": admin.totp_secret,
                 "AWS key": AWS_KEY, "CPF": CPF, "enrolment token": token.group(1)}  # fmt: skip
-    for page in PAGES:
-        response = app_client.get(page, headers=HTML)
+    with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        finding_id = db.scalars(select(FindingRecord.id)).first()
+    responses = [app_client.get(p, headers=HTML) for p in [*PAGES, f"/findings/{finding_id}"]]
+    for response in responses:
+        assert response.status_code == 200, response.url
+    responses += [shown_once, added, app_client.get("/login", headers=HTML)]
+    for response in responses:
+        page = str(response.url)
         exposed = response.text + repr(dict(response.headers))
+        if response is shown_once:
+            exposed = exposed.replace(token.group(1), "")  # shown once on purpose
         for what, value in canaries.items():
             assert value not in exposed, f"{what} on {page}"
     stored = _database_text(app_client)
