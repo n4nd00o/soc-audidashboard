@@ -46,7 +46,7 @@ services:
 
   db:
     <<: *hardening
-    image: postgres:16.11-alpine
+    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
     # The entrypoint starts as root, reads the password file, fixes ownership and drops to
     # "postgres".
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
@@ -95,7 +95,7 @@ services:
 
   proxy:
     <<: *hardening
-    image: caddy:2.8.4-alpine
+    image: caddy:2.8.4-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
     user: "10001:10001"
     # The caddy binary carries the cap_net_bind_service file capability; keeping it in the
     # bounding set lets it exec. No privileged port is bound.
