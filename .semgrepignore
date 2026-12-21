@@ -1,0 +1,6 @@
+# Paths Semgrep (.github/workflows/code-scanning.yml) skips: tests plant fake secrets on purpose,
+# lab/ holds the intentionally vulnerable demo targets, docs/ has no code.
+**/tests/
+lab/
+docs/
+.venv/
