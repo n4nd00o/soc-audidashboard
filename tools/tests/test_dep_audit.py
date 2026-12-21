@@ -1,0 +1,149 @@
+"""tools/dep_audit.py: every locked package checked against deps.dev and OpenSSF Scorecard."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from datetime import date
+from pathlib import Path
+from types import ModuleType
+
+import httpx
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+LOCK = """
+version = 1
+[[package]]
+name = "audidash-core"
+version = "0.7.0a1"
+source = { editable = "packages/audidash-core" }
+
+[[package]]
+name = "fastapi"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "badlib"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "gpl-thing"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+"""
+
+POLICY = """
+allowed_licenses = ["MIT", "Apache-2.0", "BSD-3-Clause"]
+min_scorecard_direct = 4.0
+
+[exceptions.gpl-thing]
+reason = "build-only tool, never shipped"
+until = "2099-01-01"
+"""
+
+VERSIONS = {
+    "fastapi": {"licenses": ["MIT"], "advisoryKeys": [], "repo": "github.com/fastapi/fastapi"},
+    "badlib": {"licenses": ["MIT OR Apache-2.0"], "advisoryKeys": [{"id": "GHSA-xxxx-yyyy-zzzz"}],
+               "repo": "github.com/bad/lib"},
+    "gpl-thing": {"licenses": ["GPL-3.0-only"], "advisoryKeys": [], "repo": None},
+}  # fmt: skip
+SCORES = {"github.com/fastapi/fastapi": 7.5, "github.com/bad/lib": 2.0}
+
+
+def _tool() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("dep_audit", ROOT / "tools" / "dep_audit.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["dep_audit"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _transport() -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "api.deps.dev" in url:
+            name = request.url.path.split("/packages/")[1].split("/")[0]
+            info = VERSIONS[name]
+            related = (
+                [{"projectKey": {"id": info["repo"]}, "relationType": "SOURCE_REPO"}]
+                if info["repo"]
+                else []
+            )
+            body = {"licenses": info["licenses"], "advisoryKeys": info["advisoryKeys"],
+                    "relatedProjects": related}  # fmt: skip
+            return httpx.Response(200, json=body)
+        if "securityscorecards.dev" in url:
+            repo = request.url.path.removeprefix("/projects/")
+            if repo in SCORES:
+                return httpx.Response(200, json={"score": SCORES[repo], "date": "2026-12-01"})
+            return httpx.Response(404)
+        return httpx.Response(500)
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture
+def files(tmp_path: Path) -> tuple[Path, Path, Path]:
+    lock, policy = tmp_path / "uv.lock", tmp_path / "policy.toml"
+    lock.write_text(LOCK, encoding="utf-8")
+    policy.write_text(POLICY, encoding="utf-8")
+    report = tmp_path / "dependencies.md"
+    return lock, policy, report
+
+
+def _audit(files: tuple[Path, Path, Path], direct: set[str]) -> list[str]:
+    tool = _tool()
+    lock, policy, report = files
+    with httpx.Client(transport=_transport()) as client:
+        results = tool.audit(tool.locked_packages(lock), client)
+    problems: list[str] = tool.violations(
+        results, tool.load_policy(policy), direct=direct, today=date(2026, 12, 21)
+    )
+    report.write_text(tool.render(results, problems), encoding="utf-8")
+    return problems
+
+
+def test_workspace_packages_are_skipped(files: tuple[Path, Path, Path]) -> None:
+    names = [p.name for p in _tool().locked_packages(files[0])]
+    assert names == ["fastapi", "badlib", "gpl-thing"]
+
+
+def test_advisories_and_low_direct_scores_are_violations(files: tuple[Path, Path, Path]) -> None:
+    problems = _audit(files, direct={"fastapi", "badlib"})
+    assert any("badlib" in p and "GHSA-xxxx-yyyy-zzzz" in p for p in problems)
+    assert any("badlib" in p and "Scorecard 2.0" in p for p in problems)
+    assert not any("fastapi" in p for p in problems)
+
+
+def test_licenses_follow_the_policy_and_exceptions(files: tuple[Path, Path, Path]) -> None:
+    problems = _audit(files, direct={"fastapi"})
+    assert not any("gpl-thing" in p for p in problems)  # excepted with a reason
+    assert not any("badlib" in p and "license" in p for p in problems)  # MIT OR Apache-2.0
+
+
+def test_an_expired_exception_no_longer_applies(files: tuple[Path, Path, Path]) -> None:
+    files[1].write_text(POLICY.replace("2099-01-01", "2026-01-01"), encoding="utf-8")
+    problems = _audit(files, direct=set())
+    assert any("gpl-thing" in p and "license" in p for p in problems)
+
+
+def test_the_report_lists_every_package(files: tuple[Path, Path, Path]) -> None:
+    _audit(files, direct={"fastapi"})
+    report = files[2].read_text(encoding="utf-8")
+    for name in ("fastapi", "badlib", "gpl-thing"):
+        assert f"| {name} |" in report
+    assert "7.5" in report and "não avaliado" in report
+
+
+def test_the_repository_policy_is_valid() -> None:
+    tool = _tool()
+    policy = tool.load_policy(ROOT / "security" / "dependency-policy.toml")
+    assert "MIT" in policy.allowed_licenses
+    assert all(e.reason.strip() for e in policy.exceptions.values())
+    json.dumps([e.until.isoformat() for e in policy.exceptions.values()])
