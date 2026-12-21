@@ -1,0 +1,10 @@
+# syntax=docker/dockerfile:1
+# PostgreSQL for the single-file install: the official image plus the Alpine security fixes
+# published after it was built, and without gosu (a Go binary built with an old toolchain that
+# scanners flag): su-exec, a tiny C program with the same "user command" interface, takes its
+# place for the one privilege drop the official entrypoint does. Trivy gates it in CI.
+FROM postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+
+RUN apk upgrade --no-cache \
+    && apk add --no-cache su-exec \
+    && ln -sf /sbin/su-exec /usr/local/bin/gosu

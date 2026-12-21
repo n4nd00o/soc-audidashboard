@@ -65,8 +65,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build the server image
-        run: docker build -f deploy/Dockerfile.server -t audidash-server:scan .
+      - name: Build the server and database images
+        run: |
+          docker build -f deploy/Dockerfile.server -t audidash-server:scan .
+          docker build -f deploy/Dockerfile.postgres -t audidash-postgres:scan .
       - name: Server image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -74,14 +76,16 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-      - name: PostgreSQL image (as pinned in the install file)
+      - name: Database image (deploy/Dockerfile.postgres)
+        if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+          image-ref: audidash-postgres:scan
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
       - name: Caddy image (as pinned in the install file)
+        if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
@@ -89,6 +93,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
       - name: Dockerfile misconfigurations (compose files are checked by deploy/tests)
+        if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config

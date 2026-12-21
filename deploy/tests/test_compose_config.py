@@ -433,7 +433,7 @@ def test_every_external_image_is_pinned_by_digest() -> None:
     for compose in (COMPOSE, install):
         for service in yaml.safe_load(compose.read_text(encoding="utf-8"))["services"].values():
             image = str(service.get("image", ""))
-            if image.endswith(":local") or "AUDIDASH_IMAGE" in image or not image:
+            if image.endswith(":local") or "@AUDIDASH_" in image or not image:
                 continue
             assert re.search(r"@sha256:[0-9a-f]{64}$", image), (compose.name, image)
     for dockerfile in REPO.glob("lab/*/Dockerfile"):

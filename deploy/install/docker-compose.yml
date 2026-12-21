@@ -46,7 +46,8 @@ services:
 
   db:
     <<: *hardening
-    image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    # The official image with the latest Alpine fixes and no gosu (deploy/Dockerfile.postgres).
+    image: ${AUDIDASH_DB_IMAGE:-@AUDIDASH_DB_IMAGE@}
     # The entrypoint starts as root, reads the password file, fixes ownership and drops to
     # "postgres".
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]

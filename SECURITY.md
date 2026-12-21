@@ -75,7 +75,7 @@ impersonate any device (the fingerprint header is then trusted). Keep the backen
   release's `docker-compose.yml` pins it by digest. The release job accepts only version tags,
   passes values to scripts through the environment and runs the pushed image (by digest) before
   attesting it. GHCR creates a new package as private: the maintainer makes
-  `audidash-server` public once. / Imagem com procedência atestada.
+  `audidash-server` and `audidash-postgres` public once. / Imagem com procedência atestada.
 - **Proxy isolation.** Caddy, the only process facing the network, mounts only its own copy of
   `proxy_secret` (volume `proxy_secret`), never the server's secrets volume. / O proxy só vê o
   próprio segredo.
@@ -218,6 +218,11 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   and Caddy images and the Dockerfile configuration, and GitHub dependency review on pull
   requests (with Dependabot alerts on the repository).
   CodeQL, Bandit and Gitleaks keep running in their own workflows. / Varreduras a cada mudança.
+- **Patched database image.** The single-file install runs `ghcr.io/n4nd00o/audidash-postgres`
+  (`deploy/Dockerfile.postgres`): the official PostgreSQL image plus the Alpine fixes published
+  after it was built, and with `su-exec` (C) in place of `gosu` (a Go binary built with an old
+  toolchain), so Trivy finds no fixable HIGH or CRITICAL issue. Published and attested like the
+  server image. / Imagem do banco corrigida.
 - **Nothing moves under us.** Every GitHub Action is pinned by commit SHA and every container
   image by digest; `uv.lock` pins every package by hash; the bundled Python and Inno Setup are
   pinned by SHA-256. / Tudo fixado por hash.
