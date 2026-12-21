@@ -39,7 +39,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["packages", "plugins", "deploy"]
+testpaths = ["packages", "plugins", "deploy", "tools/tests"]
 addopts = "-ra"
 filterwarnings = [
     "ignore:Using .httpx. with .starlette.testclient. is deprecated",

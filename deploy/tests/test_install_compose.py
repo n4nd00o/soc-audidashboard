@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +47,6 @@ def test_secrets_live_only_in_the_private_volume() -> None:
     mounts = {name: service.get("volumes", []) for name, service in services.items()}
     assert "secrets:/secrets" in mounts["init"]
     assert "secrets:/secrets:ro" in mounts["server"]
-    assert "secrets:/run/secrets:ro" in mounts["db"]
 
 
 def test_services_start_in_order_and_are_hardened() -> None:
@@ -80,7 +80,10 @@ def test_the_proxy_reads_the_demo_caddyfile_from_its_private_volume() -> None:
 
 def test_the_image_has_a_private_secrets_directory() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
-    assert "/secrets" in text and "chmod 0700 /data /data/proxy /secrets /proxy-secret" in text
+    assert (
+        "/secrets" in text
+        and "chmod 0700 /data /data/proxy /secrets /proxy-secret /db-secret" in text
+    )
 
 
 def test_the_proxy_sees_only_its_own_secret() -> None:
@@ -93,3 +96,43 @@ def test_the_proxy_sees_only_its_own_secret() -> None:
     assert "audidash-server init-secrets --dir /secrets --proxy-dir /proxy-secret" in init
     assert "proxy_secret:/proxy-secret" in services["init"]["volumes"]
     assert "/proxy-secret" in DOCKERFILE.read_text(encoding="utf-8")
+
+
+def test_the_database_runs_our_patched_postgres_image() -> None:
+    db = _compose()["services"]["db"]
+    assert db["image"] == "${AUDIDASH_DB_IMAGE:-@AUDIDASH_DB_IMAGE@}"
+    assert db["user"] == "10001:10001" and "cap_add" not in db  # no root, no capability
+    text = (DEPLOY / "Dockerfile.postgres").read_text(encoding="utf-8")
+    assert re.search(r"^FROM postgres:16\.\d+-alpine@sha256:[0-9a-f]{64} AS patched$", text, re.M)
+    assert "apk upgrade --no-cache" in text and "rm -f /usr/local/bin/gosu" in text
+    # One flattened layer: the removed gosu must not survive in a lower layer for scanners.
+    assert "FROM scratch" in text and "COPY --from=patched / /" in text
+    for keep in ("ENV PGDATA=/var/lib/postgresql/data", 'ENTRYPOINT ["docker-entrypoint.sh"]',
+                 'CMD ["postgres"]', "STOPSIGNAL SIGINT", "USER 10001:10001"):  # fmt: skip
+        assert keep in text, keep
+
+
+def test_the_database_sees_only_its_own_password() -> None:
+    services = _compose()["services"]
+    db_mounts = services["db"]["volumes"]
+    assert not any(m.startswith("secrets:") for m in db_mounts)
+    assert "db_secret:/run/secrets:ro" in db_mounts
+    init = " ".join(services["init"]["entrypoint"])
+    assert "--db-dir /db-secret" in init
+    assert "db_secret:/db-secret" in services["init"]["volumes"]
+    assert "/db-secret" in DOCKERFILE.read_text(encoding="utf-8")
+
+
+def test_the_proxy_runs_our_rebuilt_caddy_image() -> None:
+    proxy = _compose()["services"]["proxy"]
+    assert proxy["image"] == "${AUDIDASH_PROXY_IMAGE:-@AUDIDASH_PROXY_IMAGE@}"
+    assert proxy["user"] == "10001:10001" and "cap_add" not in proxy
+    text = (DEPLOY / "Dockerfile.proxy").read_text(encoding="utf-8")
+    assert re.search(r"^FROM golang:1\.\d+\.\d+-alpine@sha256:[0-9a-f]{64} AS build$", text, re.M)
+    assert re.search(r"xcaddy@v\d+\.\d+\.\d+", text)
+    assert re.search(r"xcaddy build v2\.\d+\.\d+", text)
+    # Dependency upgrades use --replace (--with would import the module as a plugin).
+    assert re.search(r"--replace golang\.org/x/net=golang\.org/x/net@v\d", text)
+    assert "--with " not in text
+    assert re.search(r"^FROM alpine:3\.\d+\.\d+@sha256:[0-9a-f]{64}$", text, re.M)
+    assert "apk upgrade --no-cache" in text and "USER 10001:10001" in text

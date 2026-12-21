@@ -28,7 +28,7 @@ x-ssh-lab: &ssh-lab
 services:
   db:
     <<: *hardening
-    image: postgres:16.11-alpine
+    image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     # The entrypoint starts as root, fixes ownership and drops to "postgres".
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     environment:
@@ -90,7 +90,7 @@ services:
 
   proxy:
     <<: *hardening
-    image: caddy:2.8.4-alpine
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     user: "10001:10001"
     # The caddy binary carries the cap_net_bind_service file capability; keeping it in the
     # bounding set lets it exec. No privileged port is bound.
@@ -137,7 +137,7 @@ services:
 
   redis-open:
     <<: *hardening
-    image: redis:7.4-alpine
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     user: redis
     command: ["redis-server", "--protected-mode", "no", "--save", "", "--appendonly", "no"]
     tmpfs:

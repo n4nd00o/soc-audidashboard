@@ -49,23 +49,28 @@ def with_password(url: str, password: str) -> str:
     return urlunsplit(parts._replace(netloc=netloc))
 
 
-def share_proxy_secret(directory: Path, proxy_dir: Path) -> bool:
-    """Copy ``proxy_secret`` alone into ``proxy_dir`` (Caddy's volume); True when written."""
-    value = read_secret(directory, "proxy_secret")
+def share_secret(directory: Path, name: str, dest_dir: Path) -> bool:
+    """Copy the secret ``name`` alone into ``dest_dir`` (one service's volume); True if written."""
+    value = read_secret(directory, name)
     if value is None:
-        raise SecretFileError("secret file proxy_secret is missing")
-    proxy_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        raise SecretFileError(f"secret file {name} is missing")
+    dest_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
-        if read_secret(proxy_dir, "proxy_secret") == value:
+        if read_secret(dest_dir, name) == value:
             return False
     except SecretFileError:
         pass  # empty or broken copy: replaced below
-    temp = proxy_dir / f".proxy_secret.{secrets.token_hex(8)}.tmp"
+    temp = dest_dir / f".{name}.{secrets.token_hex(8)}.tmp"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(value)
-    os.replace(temp, proxy_dir / "proxy_secret")
+    os.replace(temp, dest_dir / name)
     return True
+
+
+def share_proxy_secret(directory: Path, proxy_dir: Path) -> bool:
+    """Copy ``proxy_secret`` alone into ``proxy_dir`` (Caddy's volume); True when written."""
+    return share_secret(directory, "proxy_secret", proxy_dir)
 
 
 def init_secrets(directory: Path) -> set[str]:

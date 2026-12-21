@@ -1,0 +1,83 @@
+# Policy for tools/dep_audit.py. Any known advisory always fails; a licence must be on the list
+# below (some OR branch of an SPDX expression); a direct dependency needs at least this OpenSSF
+# Scorecard. An exception needs a reason anyone can check and an expiry date.
+
+allowed_licenses = [
+  "MIT", "MIT-0", "MIT-CMU", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD",
+  "Unlicense", "PSF-2.0", "Python-2.0", "CNRI-Python", "MPL-2.0", "Zlib", "CC0-1.0", "HPND",
+  "LGPL-2.1", "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+]
+min_scorecard_direct = 4.0
+
+# deps.dev reports "non-standard" or nothing for these; each SPDX id was checked on PyPI.
+[license_overrides]
+antlr4-python3-runtime = { spdx = "BSD-3-Clause", source = "PyPI: License BSD (ANTLR is BSD-3-Clause)" }
+colorama = { spdx = "BSD-3-Clause", source = "PyPI classifier: OSI Approved :: BSD License; LICENSE.txt" }
+defusedxml = { spdx = "PSF-2.0", source = "PyPI classifier: Python Software Foundation License" }
+itsdangerous = { spdx = "BSD-3-Clause", source = "PyPI classifier: BSD License; LICENSE.txt (Pallets)" }
+jinja2 = { spdx = "BSD-3-Clause", source = "PyPI classifier: BSD License; LICENSE.txt (Pallets)" }
+pip-audit = { spdx = "Apache-2.0", source = "PyPI classifier: OSI Approved :: Apache Software License" }
+python-dateutil = { spdx = "BSD-3-Clause", source = "PyPI license_expression BSD-3-Clause" }
+segno = { spdx = "BSD-3-Clause", source = "PyPI classifier: BSD License; LICENSE" }
+sympy = { spdx = "BSD-3-Clause", source = "PyPI License BSD; LICENSE (New BSD)" }
+pywin32 = { spdx = "PSF-2.0", source = "PyPI License PSF; classifier Python Software Foundation License" }
+
+[exceptions.pyinstaller]
+reason = "Build tool only. GPL-2.0 with the bootloader exception, which allows shipping the frozen app under any licence; no PyInstaller code is linked into the project's own code."
+until = "2027-06-30"
+waives = ["license"]
+
+[exceptions.pyinstaller-hooks-contrib]
+reason = "Build tool only (hooks run at build time), dual GPL-2.0 / Apache-2.0; nothing of it ships in the app."
+until = "2027-06-30"
+waives = ["license"]
+
+[exceptions.psycopg]
+reason = "Scorecard 3.9: the reference PostgreSQL driver for Python, actively maintained; used only by the server on the internal Docker network, version pinned by hash in uv.lock and scanned by pip-audit and OSV."
+until = "2027-06-30"
+waives = ["scorecard"]
+
+[exceptions.pypsrp]
+reason = "Scorecard 3.6: the only maintained PowerShell Remoting client for Python (author maintains the Ansible WinRM stack); used only for WinRM targets, connections forced to HTTPS with certificate checks, pinned by hash and scanned by pip-audit and OSV."
+until = "2027-06-30"
+waives = ["scorecard"]
+
+[exceptions.bandit]
+reason = "No OpenSSF Scorecard in the public dataset yet (PyCQA static analyser, dev only); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
+until = "2027-03-31"
+waives = ["scorecard"]
+
+[exceptions.fastapi]
+reason = "No OpenSSF Scorecard in the public dataset yet (server web framework); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
+until = "2027-03-31"
+waives = ["scorecard"]
+
+[exceptions.joserfc]
+reason = "No OpenSSF Scorecard in the public dataset yet (ID token validation (authlib author)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
+until = "2027-03-31"
+waives = ["scorecard"]
+
+[exceptions.pydantic-settings]
+reason = "No OpenSSF Scorecard in the public dataset yet (server settings (pydantic org)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
+until = "2027-03-31"
+waives = ["scorecard"]
+
+[exceptions.pyside6-essentials]
+reason = "No OpenSSF Scorecard in the public dataset yet (Qt for Python, desktop UI (Qt Company)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
+until = "2027-03-31"
+waives = ["scorecard"]
+
+[exceptions.python-multipart]
+reason = "No OpenSSF Scorecard in the public dataset yet (form parsing for FastAPI (Kludex/encode)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
+until = "2027-03-31"
+waives = ["scorecard"]
+
+[exceptions.ruff]
+reason = "No OpenSSF Scorecard in the public dataset yet (linter, dev only (Astral)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
+until = "2027-03-31"
+waives = ["scorecard"]
+
+[exceptions.uvicorn]
+reason = "No OpenSSF Scorecard in the public dataset yet (ASGI server (encode)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
+until = "2027-03-31"
+waives = ["scorecard"]

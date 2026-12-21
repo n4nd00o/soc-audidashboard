@@ -83,7 +83,12 @@ def test_release_workflow_write_permission_only_where_needed() -> None:
     jobs = workflow["jobs"]
     assert isinstance(jobs, dict)
     assert "permissions" not in jobs["build"]
-    assert jobs["publish"]["permissions"] == {"contents": "write"}
+    # Publishing writes the release and signs the provenance of every file it attaches.
+    assert jobs["publish"]["permissions"] == {
+        "contents": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
     # The server image job alone may push packages and sign its provenance.
     assert jobs["image"]["permissions"] == {
         "contents": "read",
@@ -197,3 +202,13 @@ def test_release_image_job_validates_the_tag_and_never_expands_it_in_scripts() -
     push = next(i for i, n in enumerate(names) if n.startswith("Build and push"))
     smoke = next(i for i, n in enumerate(names) if "published image" in n)
     assert smoke > push  # the image that is tested is the one that was pushed
+
+
+def test_every_workflow_action_is_pinned_by_commit_sha() -> None:
+    import re
+
+    for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+        for line in workflow.read_text(encoding="utf-8").splitlines():
+            match = re.search(r"uses:\s*(\S+)", line)
+            if match and not match.group(1).startswith("./"):
+                assert re.search(r"@[0-9a-f]{40}\b", match.group(1)), (workflow.name, line)

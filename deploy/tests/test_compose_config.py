@@ -283,8 +283,10 @@ def test_caddy_api_listener_requires_client_cert(caddy_sites: dict[str, str]) ->
 
 def test_dockerfile_server() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
-    assert re.search(r"^FROM ghcr\.io/astral-sh/uv:\d+\.\d+\.\d+ AS uv", text, re.M)
-    assert re.search(r"^FROM python:3\.12\.\d+-slim AS ", text, re.M)
+    digest = r"@sha256:[0-9a-f]{64}"  # every base image pinned by digest, not only by tag
+    assert re.search(rf"^FROM ghcr\.io/astral-sh/uv:\d+\.\d+\.\d+{digest} AS uv", text, re.M)
+    assert re.search(rf"^FROM python:3\.12\.\d+-slim{digest} AS ", text, re.M)
+    assert all(re.search(digest, line) for line in text.splitlines() if line.startswith("FROM "))
     assert "uv sync --frozen --no-dev --package audidash-server" in text
     assert "HEALTHCHECK" in text and "/healthz" in text
     assert "audidash_server.asgi:app_factory" in text
@@ -424,3 +426,17 @@ def test_docker_compose_config_is_valid() -> None:
     if result.returncode != 0 and "unknown" in result.stderr and "compose" in result.stderr:
         pytest.skip("docker compose plugin not available")
     assert result.returncode == 0, result.stderr
+
+
+def test_every_external_image_is_pinned_by_digest() -> None:
+    install = DEPLOY / "install" / "docker-compose.yml"
+    for compose in (COMPOSE, install):
+        for service in yaml.safe_load(compose.read_text(encoding="utf-8"))["services"].values():
+            image = str(service.get("image", ""))
+            if image.endswith(":local") or "@AUDIDASH_" in image or not image:
+                continue
+            assert re.search(r"@sha256:[0-9a-f]{64}$", image), (compose.name, image)
+    for dockerfile in REPO.glob("lab/*/Dockerfile"):
+        for line in dockerfile.read_text(encoding="utf-8").splitlines():
+            if line.startswith("FROM "):
+                assert re.search(r"@sha256:[0-9a-f]{64}", line), (dockerfile, line)

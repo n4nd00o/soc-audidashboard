@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+# PostgreSQL for the single-file install: the official image plus the Alpine security fixes
+# published after it was built, running as an unprivileged user (uid 10001) from the start, so
+# the entrypoint never needs root nor gosu (a Go binary built with an old toolchain that scanners
+# flag), which is removed. Trivy gates it in CI.
+FROM postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93 AS patched
+
+RUN apk upgrade --no-cache \
+    && rm -f /usr/local/bin/gosu \
+    && addgroup -S -g 10001 audidash \
+    && adduser -S -D -H -u 10001 -G audidash -h /var/lib/postgresql audidash \
+    && mkdir -p /var/lib/postgresql/data /var/run/postgresql \
+    && chown -R 10001:10001 /var/lib/postgresql /var/run/postgresql \
+    && chmod 0700 /var/lib/postgresql/data
+
+# One flattened layer, so the removed gosu does not survive in a lower layer; the settings
+# below are the official image's (docker-library/postgres 16/alpine).
+FROM scratch
+COPY --from=patched / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ENV LANG=en_US.utf8
+ENV PG_MAJOR=16
+ENV PGDATA=/var/lib/postgresql/data
+VOLUME /var/lib/postgresql/data
+USER 10001:10001
+ENTRYPOINT ["docker-entrypoint.sh"]
+STOPSIGNAL SIGINT
+EXPOSE 5432
+CMD ["postgres"]

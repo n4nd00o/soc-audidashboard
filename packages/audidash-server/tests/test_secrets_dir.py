@@ -131,3 +131,13 @@ def test_init_secrets_prints_only_fixed_names(
     from audidash_server import secrets_files
 
     assert secrets_files.init_secrets(tmp_path / "s") == set()  # names created this time
+
+
+def test_init_secrets_gives_the_database_only_its_password(tmp_path: Path) -> None:
+    secrets_dir, db_dir = tmp_path / "secrets", tmp_path / "db"
+    args = ["init-secrets", "--dir", str(secrets_dir), "--db-dir", str(db_dir)]
+    assert cli.main(args) == 0
+    assert sorted(p.name for p in db_dir.iterdir()) == ["database_password"]
+    assert (db_dir / "database_password").read_text(encoding="utf-8") == (
+        secrets_dir / "database_password"
+    ).read_text(encoding="utf-8")

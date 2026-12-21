@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+# Caddy for the single-file install, rebuilt from its v2.11.9 source with the current Go and the
+# fixed versions of the Go modules scanners flag in the official image (klauspost/compress,
+# golang.org/x/net), on an up-to-date Alpine, running as a non-root user. Modules come from the
+# Go module proxy and are verified against the Go checksum database. Trivy gates it in CI.
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+RUN go install github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7 \
+    && xcaddy build v2.11.9 \
+        --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
+        --replace golang.org/x/net=golang.org/x/net@v0.64.0 \
+        --output /out/caddy \
+    && /out/caddy version
+
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates mailcap \
+    && addgroup -S -g 10001 audidash \
+    && adduser -S -D -H -u 10001 -G audidash audidash
+COPY --from=build /out/caddy /usr/bin/caddy
+ENV XDG_CONFIG_HOME=/config XDG_DATA_HOME=/data
+USER 10001:10001
+EXPOSE 8443 9443
+ENTRYPOINT ["caddy"]
+CMD ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

@@ -1,0 +1,103 @@
+"""The supply-chain and Scorecard workflows exist and gate what they should."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+
+
+def _load(name: str) -> dict[str, Any]:
+    data: dict[Any, Any] = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+    data["on"] = data.pop(True, data.get("on"))  # YAML 1.1 reads the bare key ``on`` as True
+    return data
+
+
+def _runs(job: dict[str, Any]) -> str:
+    return "\n".join(str(step.get("run", "")) + str(step.get("with", "")) for step in job["steps"])
+
+
+def test_supply_chain_runs_on_every_change_and_weekly() -> None:
+    wf = _load("supply-chain.yml")
+    assert {"pull_request", "push", "schedule"} <= set(wf["on"])
+    assert wf["permissions"] == {"contents": "read"}
+
+
+def test_supply_chain_audits_dependencies_lockfile_and_images() -> None:
+    jobs = _load("supply-chain.yml")["jobs"]
+    assert "tools/dep_audit.py --check" in _runs(jobs["dependencies"])
+    assert "uv.lock" in _runs(jobs["osv"])
+    trivy = _runs(jobs["images"])
+    assert "exit-code" in trivy and "HIGH,CRITICAL" in trivy
+    for image in (
+        "audidash-server:scan",
+        "audidash-postgres:scan",
+        "audidash-proxy:scan",
+    ):
+        assert image in trivy, image
+    review = jobs["dependency-review"]
+    assert review["if"] == "github.event_name == 'pull_request'"
+    assert "fail-on-severity" in _runs(review)
+
+
+def test_scorecard_publishes_to_code_scanning_with_minimal_permissions() -> None:
+    wf = _load("scorecard.yml")
+    assert wf["permissions"] == "read-all"
+    job = wf["jobs"]["analysis"]
+    assert job["permissions"] == {"security-events": "write", "id-token": "write"}
+    text = _runs(job)
+    assert "publish_results" in text and "upload-sarif" in str(job["steps"])
+
+
+def test_the_release_ships_sboms_and_attests_every_artifact() -> None:
+    jobs = _load("release.yml")["jobs"]
+    publish = jobs["publish"]
+    assert publish["permissions"] == {
+        "contents": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
+    text = _runs(publish)
+    assert "uv export --format cyclonedx1.5" in text and "sbom-python.cdx.json" in text
+    attest = [s for s in publish["steps"] if "attest-build-provenance" in str(s.get("uses", ""))]
+    assert attest and "artifacts/" in str(attest[0]["with"]["subject-path"])
+    push = next(s for s in jobs["image"]["steps"] if "build-push-action" in str(s.get("uses", "")))
+    assert push["with"]["sbom"] is True and push["with"]["provenance"] == "mode=max"
+
+
+def test_dependabot_keeps_image_digests_fresh() -> None:
+    config = yaml.safe_load((WORKFLOWS.parent / "dependabot.yml").read_text(encoding="utf-8"))
+    entries = {(u["package-ecosystem"], u.get("directory", "")) for u in config["updates"]}
+    for entry in (("docker", "/deploy"), ("docker-compose", "/deploy"),
+                  ("docker-compose", "/deploy/install")):  # fmt: skip
+        assert entry in entries, entry
+
+
+def test_the_python_sbom_export_is_exercised_on_every_change() -> None:
+    jobs = _load("supply-chain.yml")["jobs"]
+    assert "uv export --format cyclonedx1.5" in _runs(jobs["dependencies"])
+    for job in jobs.values():
+        for step in job["steps"]:
+            if "setup-uv" in str(step.get("uses", "")):
+                assert "version" in step["with"]  # the uv that exports the SBOM is pinned
+
+
+def test_checkouts_do_not_keep_the_token() -> None:
+    for name in ("supply-chain.yml", "release.yml"):
+        for job in _load(name)["jobs"].values():
+            for step in job["steps"]:
+                if "actions/checkout" in str(step.get("uses", "")):
+                    assert step.get("with", {}).get("persist-credentials") is False, name
+
+
+def test_the_release_publishes_the_patched_postgres_image() -> None:
+    jobs = _load("release.yml")["jobs"]
+    text = str(jobs["image"]["steps"])
+    assert "deploy/Dockerfile.postgres" in text and "audidash-postgres" in text
+    assert "deploy/Dockerfile.proxy" in text and "audidash-proxy" in text
+    assert {"db_ref", "proxy_ref"} <= set(jobs["image"]["outputs"])
+    assert "@AUDIDASH_DB_IMAGE@" in _runs(jobs["publish"])
+    assert "@AUDIDASH_PROXY_IMAGE@" in _runs(jobs["publish"])
