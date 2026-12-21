@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -93,3 +94,12 @@ def test_the_proxy_sees_only_its_own_secret() -> None:
     assert "audidash-server init-secrets --dir /secrets --proxy-dir /proxy-secret" in init
     assert "proxy_secret:/proxy-secret" in services["init"]["volumes"]
     assert "/proxy-secret" in DOCKERFILE.read_text(encoding="utf-8")
+
+
+def test_the_database_runs_our_patched_postgres_image() -> None:
+    db = _compose()["services"]["db"]
+    assert db["image"] == "${AUDIDASH_DB_IMAGE:-@AUDIDASH_DB_IMAGE@}"
+    text = (DEPLOY / "Dockerfile.postgres").read_text(encoding="utf-8")
+    assert re.search(r"^FROM postgres:16\.\d+-alpine@sha256:[0-9a-f]{64}$", text, re.M)
+    assert "apk upgrade --no-cache" in text
+    assert "su-exec" in text and "/usr/local/bin/gosu" in text  # no Go helper left in the image
