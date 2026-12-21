@@ -202,6 +202,30 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   The client secret comes only from `AUDIDASH_OIDC_CLIENT_SECRET`. / Quem controla o provedor
   controla o acesso.
 
+### Supply chain / Cadeia de dependências
+
+- **Every dependency checked against public sources.** `tools/dep_audit.py` checks each of the
+  packages in `uv.lock` on deps.dev (licences and known advisories from OSV and the GitHub
+  Advisory Database) and the OpenSSF Scorecard of its source repository; the policy in
+  `security/dependency-policy.toml` fails on any advisory, a licence outside the allowed list or
+  a direct dependency below Scorecard 4.0. Exceptions carry a reason and an expiry date; the
+  current report is `docs/security/dependencies.md`. / Cada dependência conferida em fontes
+  públicas.
+- **Scanners on every change and weekly** (`.github/workflows/supply-chain.yml`): the audit
+  above, pip-audit, OSV-Scanner on `uv.lock`, Trivy on the server image, the pinned PostgreSQL
+  and Caddy images and the deploy configuration, and GitHub dependency review on pull requests.
+  CodeQL, Bandit and Gitleaks keep running in their own workflows. / Varreduras a cada mudança.
+- **Nothing moves under us.** Every GitHub Action is pinned by commit SHA and every container
+  image by digest; `uv.lock` pins every package by hash; the bundled Python and Inno Setup are
+  pinned by SHA-256. / Tudo fixado por hash.
+- **Verifiable releases.** Release files carry a Sigstore provenance attestation
+  (`gh attestation verify <file> --repo n4nd00o/soc-audidashboard`); the release has a CycloneDX
+  SBOM of the Python dependencies and the server image an SBOM and provenance in the registry.
+  The repository's own OpenSSF Scorecard is published to Code scanning. / Releases verificáveis.
+- **Limits.** No scanner proves a library is free of flaws: these checks guarantee no *known*
+  vulnerability in the public databases, a checked licence and a measured project health, and
+  they block regressions. / Nenhum scanner prova ausência total de falhas.
+
 ### Known server limitations / Limitações conhecidas do servidor
 
 - **Per-process, in-memory rate limiter.** The per-IP login limiter lives in process memory: it

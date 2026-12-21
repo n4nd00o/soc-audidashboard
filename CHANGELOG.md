@@ -6,6 +6,13 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- Supply-chain checks on every change and weekly: every locked package audited on deps.dev and
+  the OpenSSF Scorecard (`tools/dep_audit.py`, report in `docs/security/dependencies.md`),
+  OSV-Scanner, Trivy on the images, dependency review on pull requests, and this repository's
+  own Scorecard. Every action is pinned by commit SHA and every image by digest. Releases carry
+  a CycloneDX SBOM and Sigstore provenance for every file.
+
 ## [0.7.0-alpha.1] - 2026-12-13
 
 Seventh alpha: easy installation (milestone 8). The server installs from one
