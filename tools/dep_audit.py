@@ -36,6 +36,7 @@ WORKERS = 8
 RETRIES = 3
 WAIVABLE = frozenset({"license", "scorecard"})  # a known advisory is never waivable
 UNCLASSIFIED = frozenset({"", "non-standard"})
+_GITHUB_REPO = re.compile(r"github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _SPDX_TOKEN = re.compile(r"\(|\)|[A-Za-z0-9.+\-]+")
 
 
@@ -139,7 +140,7 @@ def load_policy(path: Path) -> Policy:
 
 
 def _scorecard(client: httpx.Client, repo: str | None) -> float | None:
-    if not repo or not repo.startswith("github.com/"):
+    if not repo or not _GITHUB_REPO.fullmatch(repo):
         return None
     response = client.get(SCORECARD.format(repo=repo), timeout=TIMEOUT_S)
     if response.status_code == 404:
