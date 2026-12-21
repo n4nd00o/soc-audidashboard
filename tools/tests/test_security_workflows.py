@@ -34,8 +34,8 @@ def test_supply_chain_audits_dependencies_lockfile_and_images() -> None:
     assert "exit-code" in trivy and "HIGH,CRITICAL" in trivy
     for image in (
         "audidash-server:scan",
-        "postgres:16.11-alpine@sha256:",
-        "caddy:2.8.4-alpine@sha256:",
+        "postgres:16.16-alpine@sha256:",
+        "caddy:2.11.9-alpine@sha256:",
     ):
         assert image in trivy, image
     review = jobs["dependency-review"]

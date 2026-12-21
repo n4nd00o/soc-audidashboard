@@ -287,3 +287,25 @@ def test_an_unused_exception_is_reported() -> None:
     )
     problems = tool.violations([_result("lib")], policy, direct=set(), today=date(2026, 12, 21))
     assert problems == ["gone: exception for a package that is not in uv.lock"]
+
+
+@pytest.mark.parametrize(
+    "repo",
+    [
+        "evilgithub.com/x/y",
+        "github.com.evil.org/x/y",
+        "gitlab.com/x/y",
+        "github.com/x",
+        "github.com/x/y/z",
+    ],
+)
+def test_only_a_github_owner_repo_is_looked_up_on_scorecard(repo: str) -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(200, json={"score": 9.0})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert _tool()._scorecard(client, repo) is None
+    assert calls == []
