@@ -35,7 +35,7 @@ def test_supply_chain_audits_dependencies_lockfile_and_images() -> None:
     for image in (
         "audidash-server:scan",
         "audidash-postgres:scan",
-        "caddy:2.11.9-alpine@sha256:",
+        "audidash-proxy:scan",
     ):
         assert image in trivy, image
     review = jobs["dependency-review"]
@@ -97,5 +97,7 @@ def test_the_release_publishes_the_patched_postgres_image() -> None:
     jobs = _load("release.yml")["jobs"]
     text = str(jobs["image"]["steps"])
     assert "deploy/Dockerfile.postgres" in text and "audidash-postgres" in text
-    assert "db_ref" in jobs["image"]["outputs"]
+    assert "deploy/Dockerfile.proxy" in text and "audidash-proxy" in text
+    assert {"db_ref", "proxy_ref"} <= set(jobs["image"]["outputs"])
     assert "@AUDIDASH_DB_IMAGE@" in _runs(jobs["publish"])
+    assert "@AUDIDASH_PROXY_IMAGE@" in _runs(jobs["publish"])
