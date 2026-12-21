@@ -34,7 +34,7 @@ def test_supply_chain_audits_dependencies_lockfile_and_images() -> None:
     assert "exit-code" in trivy and "HIGH,CRITICAL" in trivy
     for image in (
         "audidash-server:scan",
-        "postgres:16.16-alpine@sha256:",
+        "audidash-postgres:scan",
         "caddy:2.11.9-alpine@sha256:",
     ):
         assert image in trivy, image
@@ -91,3 +91,11 @@ def test_checkouts_do_not_keep_the_token() -> None:
             for step in job["steps"]:
                 if "actions/checkout" in str(step.get("uses", "")):
                     assert step.get("with", {}).get("persist-credentials") is False, name
+
+
+def test_the_release_publishes_the_patched_postgres_image() -> None:
+    jobs = _load("release.yml")["jobs"]
+    text = str(jobs["image"]["steps"])
+    assert "deploy/Dockerfile.postgres" in text and "audidash-postgres" in text
+    assert "db_ref" in jobs["image"]["outputs"]
+    assert "@AUDIDASH_DB_IMAGE@" in _runs(jobs["publish"])
