@@ -17,7 +17,7 @@ _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
 def generate_key() -> ec.EllipticCurvePrivateKey:
-    return ec.generate_private_key(ec.SECP256R1())
+    return ec.generate_private_key(ec.SECP384R1())
 
 
 def key_to_pem(key: ec.EllipticCurvePrivateKey) -> bytes:

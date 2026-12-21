@@ -62,7 +62,7 @@ def _totp_step(user: User, code: str, secret_key: str) -> int | None:
     try:
         secret = decrypt_totp_secret(user.totp_secret_enc, secret_key)
     except ValueError:
-        logger.warning("TOTP secret of user %s cannot be decrypted (secret key changed?)", user.id)
+        logger.warning("TOTP data of user %s cannot be decrypted (server key changed?)", user.id)
         return None
     step = totp_match_step(secret, code)
     if step is None or (user.totp_last_step is not None and step <= user.totp_last_step):

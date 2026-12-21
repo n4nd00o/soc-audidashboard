@@ -106,7 +106,9 @@ jobs:
                 -config replacer.full_list(0).matchstr=Cookie \
                 -config replacer.full_list(0).regex=false \
                 -config replacer.full_list(0).replacement=${DAST_COOKIE} \
-                -config spider.excludedUrls=.*/logout.*"
+                -config globalexcludeurl.url_list.url(0).regex=.*/logout.* \
+                -config globalexcludeurl.url_list.url(0).description=logout \
+                -config globalexcludeurl.url_list.url(0).enabled=true"
 
       - name: Still signed in after the scan (the authenticated pages were really tested)
         if: ${{ !cancelled() }}
@@ -121,7 +123,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mkdir -p "$RUNNER_TEMP/tls" && cp "$RUNNER_TEMP/ca.crt" "$RUNNER_TEMP/tls/ca.crt"
-          chmod 777 "$RUNNER_TEMP/tls"
+          chmod 777 "$RUNNER_TEMP/tls" && chmod 644 "$RUNNER_TEMP/tls/ca.crt"
           docker run --rm --network host -v "$RUNNER_TEMP/tls:/data" \
             drwetter/testssl.sh:3.2@sha256:4d416222ad11e88e16c715e99ebb159a8f535e2f052dd722099e0a3955202e82 \
             --quiet --color 0 --add-ca /data/ca.crt --jsonfile /data/testssl.json \
