@@ -80,7 +80,10 @@ def test_the_proxy_reads_the_demo_caddyfile_from_its_private_volume() -> None:
 
 def test_the_image_has_a_private_secrets_directory() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
-    assert "/secrets" in text and "chmod 0700 /data /data/proxy /secrets /proxy-secret" in text
+    assert (
+        "/secrets" in text
+        and "chmod 0700 /data /data/proxy /secrets /proxy-secret /db-secret" in text
+    )
 
 
 def test_the_proxy_sees_only_its_own_secret() -> None:
@@ -128,5 +131,5 @@ def test_the_proxy_runs_our_rebuilt_caddy_image() -> None:
     assert re.search(r"^FROM golang:1\.\d+\.\d+-alpine@sha256:[0-9a-f]{64} AS build$", text, re.M)
     assert re.search(r"xcaddy@v\d+\.\d+\.\d+", text)
     assert re.search(r"xcaddy build v2\.\d+\.\d+", text)
-    assert re.search(r"^FROM alpine:3\.\d+@sha256:[0-9a-f]{64}$", text, re.M)
+    assert re.search(r"^FROM alpine:3\.\d+\.\d+@sha256:[0-9a-f]{64}$", text, re.M)
     assert "apk upgrade --no-cache" in text and "USER 10001:10001" in text

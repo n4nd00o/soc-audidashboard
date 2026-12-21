@@ -65,10 +65,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build the server and database images
+      - name: Build the server, database and proxy images
         run: |
           docker build -f deploy/Dockerfile.server -t audidash-server:scan .
           docker build -f deploy/Dockerfile.postgres -t audidash-postgres:scan .
+          docker build -f deploy/Dockerfile.proxy -t audidash-proxy:scan .
       - name: Server image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -84,11 +85,11 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-      - name: Caddy image (as pinned in the install file)
+      - name: Proxy image (deploy/Dockerfile.proxy)
         if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+          image-ref: audidash-proxy:scan
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"

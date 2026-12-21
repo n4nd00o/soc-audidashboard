@@ -75,7 +75,7 @@ impersonate any device (the fingerprint header is then trusted). Keep the backen
   release's `docker-compose.yml` pins it by digest. The release job accepts only version tags,
   passes values to scripts through the environment and runs the pushed image (by digest) before
   attesting it. GHCR creates a new package as private: the maintainer makes
-  `audidash-server` and `audidash-postgres` public once. / Imagem com procedência atestada.
+  `audidash-server`, `audidash-postgres` and `audidash-proxy` public once. / Imagem com procedência atestada.
 - **Proxy isolation.** Caddy, the only process facing the network, mounts only its own copy of
   `proxy_secret` (volume `proxy_secret`), never the server's secrets volume. / O proxy só vê o
   próprio segredo.
@@ -218,11 +218,14 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   and Caddy images and the Dockerfile configuration, and GitHub dependency review on pull
   requests (with Dependabot alerts on the repository).
   CodeQL, Bandit and Gitleaks keep running in their own workflows. / Varreduras a cada mudança.
-- **Patched database image.** The single-file install runs `ghcr.io/n4nd00o/audidash-postgres`
-  (`deploy/Dockerfile.postgres`): the official PostgreSQL image plus the Alpine fixes published
-  after it was built, and with `su-exec` (C) in place of `gosu` (a Go binary built with an old
-  toolchain), so Trivy finds no fixable HIGH or CRITICAL issue. Published and attested like the
-  server image. / Imagem do banco corrigida.
+- **Patched database and proxy images.** The single-file install runs three images we build
+  and scan: the server, `audidash-postgres` (`deploy/Dockerfile.postgres`: the official
+  PostgreSQL image with the latest Alpine fixes, running as uid 10001 from the start, without
+  gosu) and `audidash-proxy` (`deploy/Dockerfile.proxy`: Caddy v2.11.9 rebuilt from source with
+  current Go and fixed modules on an up-to-date Alpine, uid 10001). Neither container keeps any
+  Linux capability, and each sees only its own secret (`db_secret`, `proxy_secret`). Trivy finds
+  no fixable HIGH or CRITICAL issue in any of them; all three are published with SBOM and
+  provenance. / Imagens do banco e do proxy corrigidas, sem root.
 - **Nothing moves under us.** Every GitHub Action is pinned by commit SHA and every container
   image by digest; `uv.lock` pins every package by hash; the bundled Python and Inno Setup are
   pinned by SHA-256. / Tudo fixado por hash.

@@ -150,7 +150,7 @@ jobs:
           if-no-files-found: error
 
   image:
-    name: server and database images (GHCR)
+    name: server, database and proxy images (GHCR)
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -162,6 +162,7 @@ jobs:
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
       db_ref: ${{ steps.db_ref.outputs.ref }}
+      proxy_ref: ${{ steps.proxy_ref.outputs.ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,6 +176,7 @@ jobs:
           owner=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
           echo "image=ghcr.io/${owner}/audidash-server" >> "$GITHUB_OUTPUT"
           echo "db_image=ghcr.io/${owner}/audidash-postgres" >> "$GITHUB_OUTPUT"
+          echo "proxy_image=ghcr.io/${owner}/audidash-proxy" >> "$GITHUB_OUTPUT"
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
@@ -248,7 +250,7 @@ jobs:
           DIGEST: ${{ steps.push_db.outputs.digest }}
         run: |
           docker run --rm --entrypoint postgres "${IMAGE}@${DIGEST}" --version
-          docker run --rm --entrypoint gosu "${IMAGE}@${DIGEST}" postgres id -u
+          test "$(docker run --rm --entrypoint id "${IMAGE}@${DIGEST}" -u)" = "10001"
 
       - name: Database image provenance attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -263,6 +265,42 @@ jobs:
           IMAGE: ${{ steps.name.outputs.db_image }}
           VERSION: ${{ steps.name.outputs.version }}
           DIGEST: ${{ steps.push_db.outputs.digest }}
+        run: echo "ref=${IMAGE}:${VERSION}@${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push the proxy image (deploy/Dockerfile.proxy)
+        id: push_proxy
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: deploy/Dockerfile.proxy
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.name.outputs.proxy_image }}:${{ steps.name.outputs.version }}
+          sbom: true
+          provenance: mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.name.outputs.version }}
+
+      - name: Smoke test the published proxy image (by digest)
+        env:
+          IMAGE: ${{ steps.name.outputs.proxy_image }}
+          DIGEST: ${{ steps.push_proxy.outputs.digest }}
+        run: docker run --rm "${IMAGE}@${DIGEST}" version
+
+      - name: Proxy image provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.name.outputs.proxy_image }}
+          subject-digest: ${{ steps.push_proxy.outputs.digest }}
+          push-to-registry: true
+
+      - name: Proxy image reference pinned by digest
+        id: proxy_ref
+        env:
+          IMAGE: ${{ steps.name.outputs.proxy_image }}
+          VERSION: ${{ steps.name.outputs.version }}
+          DIGEST: ${{ steps.push_proxy.outputs.digest }}
         run: echo "ref=${IMAGE}:${VERSION}@${DIGEST}" >> "$GITHUB_OUTPUT"
 
   publish:
@@ -297,11 +335,14 @@ jobs:
         env:
           IMAGE_REF: ${{ needs.image.outputs.ref }}
           DB_IMAGE_REF: ${{ needs.image.outputs.db_ref }}
+          PROXY_IMAGE_REF: ${{ needs.image.outputs.proxy_ref }}
         run: |
           sed -e "s|@AUDIDASH_IMAGE@|${IMAGE_REF}|" -e "s|@AUDIDASH_DB_IMAGE@|${DB_IMAGE_REF}|" \
+            -e "s|@AUDIDASH_PROXY_IMAGE@|${PROXY_IMAGE_REF}|" \
             deploy/install/docker-compose.yml > artifacts/docker-compose.yml
           grep -qF "${IMAGE_REF}" artifacts/docker-compose.yml
           grep -qF "${DB_IMAGE_REF}" artifacts/docker-compose.yml
+          grep -qF "${PROXY_IMAGE_REF}" artifacts/docker-compose.yml
           if grep -q "@AUDIDASH_" artifacts/docker-compose.yml; then echo "placeholder left"; exit 1; fi
 
       - name: SBOM of the Python dependencies (CycloneDX, from uv.lock)

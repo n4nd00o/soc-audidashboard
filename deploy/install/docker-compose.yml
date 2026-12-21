@@ -36,21 +36,21 @@ services:
       - /bin/sh
       - -c
       - >-
-        audidash-server init-secrets --dir /secrets --proxy-dir /proxy-secret &&
+        audidash-server init-secrets --dir /secrets --proxy-dir /proxy-secret --db-dir /db-secret &&
         cp /app/Caddyfile /proxy-secret/Caddyfile.new &&
         mv -f /proxy-secret/Caddyfile.new /proxy-secret/Caddyfile
     network_mode: none
     volumes:
       - secrets:/secrets
       - proxy_secret:/proxy-secret
+      - db_secret:/db-secret
 
   db:
     <<: *hardening
     # The official image with the latest Alpine fixes and no gosu (deploy/Dockerfile.postgres).
     image: ${AUDIDASH_DB_IMAGE:-@AUDIDASH_DB_IMAGE@}
-    # The entrypoint starts as root, reads the password file, fixes ownership and drops to
-    # "postgres".
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    # Runs as an unprivileged user from the start: no root, no capability.
+    user: "10001:10001"
     depends_on:
       init:
         condition: service_completed_successfully
@@ -60,7 +60,7 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/database_password
     volumes:
       - db_data:/var/lib/postgresql/data
-      - secrets:/run/secrets:ro
+      - db_secret:/run/secrets:ro
     tmpfs:
       - /var/run/postgresql
       - /tmp
@@ -96,11 +96,10 @@ services:
 
   proxy:
     <<: *hardening
-    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    # Caddy rebuilt with current Go and fixed modules (deploy/Dockerfile.proxy). Only ports above
+    # 1024 are bound, so it needs no capability.
+    image: ${AUDIDASH_PROXY_IMAGE:-@AUDIDASH_PROXY_IMAGE@}
     user: "10001:10001"
-    # The caddy binary carries the cap_net_bind_service file capability; keeping it in the
-    # bounding set lets it exec. No privileged port is bound.
-    cap_add: [NET_BIND_SERVICE]
     depends_on:
       server:
         condition: service_healthy
@@ -138,3 +137,4 @@ volumes:
   proxy_shared:
   secrets:
   proxy_secret:
+  db_secret:

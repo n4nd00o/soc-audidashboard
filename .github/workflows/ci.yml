@@ -389,6 +389,7 @@ jobs:
     env:
       AUDIDASH_IMAGE: audidash-server:local
       AUDIDASH_DB_IMAGE: audidash-postgres:local
+      AUDIDASH_PROXY_IMAGE: audidash-proxy:local
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -396,6 +397,7 @@ jobs:
         run: |
           docker build -f ../Dockerfile.server -t audidash-server:local ../..
           docker build -f ../Dockerfile.postgres -t audidash-postgres:local ../..
+          docker build -f ../Dockerfile.proxy -t audidash-proxy:local ../..
 
       - name: Start with no configuration at all
         run: docker compose up -d
