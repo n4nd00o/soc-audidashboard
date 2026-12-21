@@ -117,3 +117,12 @@ def test_semgrep_and_hadolint_gate_every_change() -> None:
     hadolint = _runs(wf["jobs"]["hadolint"])
     for dockerfile in ("Dockerfile.server", "Dockerfile.postgres", "Dockerfile.proxy"):
         assert dockerfile in hadolint, dockerfile
+
+
+def test_dast_attacks_the_running_install_and_gates_the_reports() -> None:
+    job = _load("code-scanning.yml")["jobs"]["dast"]
+    text = _runs(job)
+    assert "docker compose up -d" in text and "tools/ci/dast_login.py" in text
+    assert "ghcr.io/zaproxy/zaproxy@sha256:" in text and "zap-full-scan.py" in text
+    assert "drwetter/testssl.sh:3.2@sha256:" in text
+    assert "tools/ci/check_scan_reports.py" in text
