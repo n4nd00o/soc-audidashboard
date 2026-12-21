@@ -1,0 +1,52 @@
+"""The supply-chain and Scorecard workflows exist and gate what they should."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+
+
+def _load(name: str) -> dict[str, Any]:
+    data: dict[str, Any] = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+    data["on"] = data.pop(True, data.get("on"))  # YAML 1.1 reads the bare key ``on`` as True
+    return data
+
+
+def _runs(job: dict[str, Any]) -> str:
+    return "\n".join(str(step.get("run", "")) + str(step.get("with", "")) for step in job["steps"])
+
+
+def test_supply_chain_runs_on_every_change_and_weekly() -> None:
+    wf = _load("supply-chain.yml")
+    assert {"pull_request", "push", "schedule"} <= set(wf["on"])
+    assert wf["permissions"] == {"contents": "read"}
+
+
+def test_supply_chain_audits_dependencies_lockfile_and_images() -> None:
+    jobs = _load("supply-chain.yml")["jobs"]
+    assert "tools/dep_audit.py --check" in _runs(jobs["dependencies"])
+    assert "uv.lock" in _runs(jobs["osv"])
+    trivy = _runs(jobs["images"])
+    assert "exit-code" in trivy and "HIGH,CRITICAL" in trivy
+    for image in (
+        "audidash-server:scan",
+        "postgres:16.11-alpine@sha256:",
+        "caddy:2.8.4-alpine@sha256:",
+    ):
+        assert image in trivy, image
+    review = jobs["dependency-review"]
+    assert review["if"] == "github.event_name == 'pull_request'"
+    assert "fail-on-severity" in _runs(review)
+
+
+def test_scorecard_publishes_to_code_scanning_with_minimal_permissions() -> None:
+    wf = _load("scorecard.yml")
+    assert wf["permissions"] == "read-all"
+    job = wf["jobs"]["analysis"]
+    assert job["permissions"] == {"security-events": "write", "id-token": "write"}
+    text = _runs(job)
+    assert "publish_results" in text and "upload-sarif" in str(job["steps"])
