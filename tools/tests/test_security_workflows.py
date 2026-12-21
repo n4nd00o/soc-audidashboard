@@ -50,3 +50,19 @@ def test_scorecard_publishes_to_code_scanning_with_minimal_permissions() -> None
     assert job["permissions"] == {"security-events": "write", "id-token": "write"}
     text = _runs(job)
     assert "publish_results" in text and "upload-sarif" in str(job["steps"])
+
+
+def test_the_release_ships_sboms_and_attests_every_artifact() -> None:
+    jobs = _load("release.yml")["jobs"]
+    publish = jobs["publish"]
+    assert publish["permissions"] == {
+        "contents": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
+    text = _runs(publish)
+    assert "uv export --format cyclonedx1.5" in text and "sbom-python.cdx.json" in text
+    attest = [s for s in publish["steps"] if "attest-build-provenance" in str(s.get("uses", ""))]
+    assert attest and "artifacts/" in str(attest[0]["with"]["subject-path"])
+    push = next(s for s in jobs["image"]["steps"] if "build-push-action" in str(s.get("uses", "")))
+    assert push["with"]["sbom"] is True and push["with"]["provenance"] == "mode=max"
