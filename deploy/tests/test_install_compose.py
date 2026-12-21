@@ -100,6 +100,11 @@ def test_the_database_runs_our_patched_postgres_image() -> None:
     db = _compose()["services"]["db"]
     assert db["image"] == "${AUDIDASH_DB_IMAGE:-@AUDIDASH_DB_IMAGE@}"
     text = (DEPLOY / "Dockerfile.postgres").read_text(encoding="utf-8")
-    assert re.search(r"^FROM postgres:16\.\d+-alpine@sha256:[0-9a-f]{64}$", text, re.M)
+    assert re.search(r"^FROM postgres:16\.\d+-alpine@sha256:[0-9a-f]{64} AS patched$", text, re.M)
+    # One flattened layer: the replaced gosu must not survive in a lower layer for scanners.
+    assert "FROM scratch" in text and "COPY --from=patched / /" in text
+    for keep in ('ENV PGDATA=/var/lib/postgresql/data', 'ENTRYPOINT ["docker-entrypoint.sh"]',
+                 'CMD ["postgres"]', "STOPSIGNAL SIGINT"):  # fmt: skip
+        assert keep in text, keep
     assert "apk upgrade --no-cache" in text
     assert "su-exec" in text and "/usr/local/bin/gosu" in text  # no Go helper left in the image
