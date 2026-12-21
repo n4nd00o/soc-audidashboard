@@ -24,4 +24,6 @@ regexes = [
   '''^AKIALONGTERM00000001$''',
   # Name of a SigV4 test case, taken for an API key because the previous one ends in "token".
   '''^s3-put-body-signed$''',
+  # RFC 6238 published TOTP test key (base32 of "12345678901234567890"), DAST helper tests.
+  '''^GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ$''',
 ]
