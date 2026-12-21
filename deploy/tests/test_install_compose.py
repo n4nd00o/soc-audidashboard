@@ -131,5 +131,8 @@ def test_the_proxy_runs_our_rebuilt_caddy_image() -> None:
     assert re.search(r"^FROM golang:1\.\d+\.\d+-alpine@sha256:[0-9a-f]{64} AS build$", text, re.M)
     assert re.search(r"xcaddy@v\d+\.\d+\.\d+", text)
     assert re.search(r"xcaddy build v2\.\d+\.\d+", text)
+    # Dependency upgrades use --replace (--with would import the module as a plugin).
+    assert re.search(r"--replace golang\.org/x/net=golang\.org/x/net@v\d", text)
+    assert "--with " not in text
     assert re.search(r"^FROM alpine:3\.\d+\.\d+@sha256:[0-9a-f]{64}$", text, re.M)
     assert "apk upgrade --no-cache" in text and "USER 10001:10001" in text
