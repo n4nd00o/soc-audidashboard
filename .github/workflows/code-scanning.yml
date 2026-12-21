@@ -59,3 +59,77 @@ jobs:
         with:
           dockerfile: deploy/Dockerfile.proxy
           failure-threshold: warning
+
+  dast:
+    name: DAST (OWASP ZAP, testssl) against the single-file install
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      AUDIDASH_IMAGE: audidash-server:local
+      AUDIDASH_DB_IMAGE: audidash-postgres:local
+      AUDIDASH_PROXY_IMAGE: audidash-proxy:local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start the install stack
+        working-directory: deploy/install
+        run: |
+          docker build -f ../Dockerfile.server -t audidash-server:local ../..
+          docker build -f ../Dockerfile.postgres -t audidash-postgres:local ../..
+          docker build -f ../Dockerfile.proxy -t audidash-proxy:local ../..
+          docker compose up -d --wait --wait-timeout 300
+          docker compose cp server:/data/proxy/ca.crt "$RUNNER_TEMP/ca.crt"
+
+      - name: First administrator and a session for the authenticated scan
+        run: |
+          code=$(cd deploy/install && docker compose exec -T server audidash-server setup-code \
+            | sed -n 's/^Código de instalação: //p')
+          header=$(python3 tools/ci/dast_login.py --url https://localhost:8443 \
+            --ca "$RUNNER_TEMP/ca.crt" --code "$code")
+          echo "::add-mask::${header#*=}"
+          echo "DAST_COOKIE=${header#Cookie: }" >> "$GITHUB_ENV"
+
+      - name: OWASP ZAP full scan (active, authenticated)
+        run: |
+          mkdir -p "$RUNNER_TEMP/zap" && chmod 777 "$RUNNER_TEMP/zap"
+          docker run --rm --network host -v "$RUNNER_TEMP/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
+            zap-full-scan.py -t https://localhost:8443/ -m 5 -T 30 -I -J zap.json \
+            -z "-config replacer.full_list(0).description=session \
+                -config replacer.full_list(0).enabled=true \
+                -config replacer.full_list(0).matchtype=REQ_HEADER \
+                -config replacer.full_list(0).matchstr=Cookie \
+                -config replacer.full_list(0).regex=false \
+                -config replacer.full_list(0).replacement=${DAST_COOKIE} \
+                -config spider.excludedUrls=.*/logout.*"
+
+      - name: testssl.sh (dashboard and device API listeners)
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tls" && cp "$RUNNER_TEMP/ca.crt" "$RUNNER_TEMP/tls/ca.crt"
+          chmod 777 "$RUNNER_TEMP/tls"
+          docker run --rm --network host -v "$RUNNER_TEMP/tls:/data" \
+            drwetter/testssl.sh:3.2@sha256:4d416222ad11e88e16c715e99ebb159a8f535e2f052dd722099e0a3955202e82 \
+            --quiet --color 0 --add-ca /data/ca.crt --jsonfile /data/testssl.json \
+            https://localhost:8443
+
+      - name: Gate the reports (medium risk or above fails)
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tools/ci/check_scan_reports.py --zap "$RUNNER_TEMP/zap/zap.json" \
+            --testssl "$RUNNER_TEMP/tls/testssl.json"
+
+      - name: Logs on failure
+        if: failure()
+        working-directory: deploy/install
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        working-directory: deploy/install
+        run: docker compose down -v
