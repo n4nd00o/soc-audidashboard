@@ -1,6 +1,6 @@
 # INTENTIONALLY INSECURE demo target: nginx serving an EXPIRED self-signed certificate.
 # The certificate (valid 2020-01-01..2020-01-02) is generated at build time.
-FROM python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS certgen
+FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS certgen
 RUN pip install --no-cache-dir cryptography==50.0.2
 COPY gen_cert.py /gen_cert.py
 RUN python /gen_cert.py /out
