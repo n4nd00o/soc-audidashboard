@@ -38,6 +38,9 @@ def test_supply_chain_audits_dependencies_lockfile_and_images() -> None:
         "caddy:2.11.9-alpine@sha256:",
     ):
         assert image in trivy, image
+    review = jobs["dependency-review"]
+    assert review["if"] == "github.event_name == 'pull_request'"
+    assert "fail-on-severity" in _runs(review)
 
 
 def test_scorecard_publishes_to_code_scanning_with_minimal_permissions() -> None:
