@@ -36,6 +36,7 @@ dev = [
     "botocore>=1.44.13",
     "moto[server]>=5",
     "boto3>=1.44.15",
+    "hypothesis>=6.140",
 ]
 
 [tool.pytest.ini_options]
