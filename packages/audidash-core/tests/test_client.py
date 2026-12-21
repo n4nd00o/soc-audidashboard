@@ -1202,3 +1202,9 @@ def test_an_invite_with_a_wrong_ca_sends_no_token(
 
 def test_an_invite_cannot_be_combined_with_addresses(env: Env) -> None:
     assert main(["enroll", "--invite", "--server", SERVER]) == 2
+
+
+def test_device_keys_use_p384() -> None:
+    from audidash_core.client import identity
+
+    assert identity.generate_key().curve.name == "secp384r1"

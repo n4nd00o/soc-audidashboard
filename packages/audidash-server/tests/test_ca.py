@@ -32,7 +32,7 @@ def test_ca_root_properties(tmp_path: Path, frozen_clock: Any) -> None:
     ca = load_or_create_ca(tmp_path, PASS)
     cert = x509.load_pem_x509_certificate(ca.cert_pem)
     assert isinstance(cert.public_key(), ec.EllipticCurvePublicKey)
-    assert cert.public_key().curve.name == "secp256r1"  # type: ignore[union-attr]
+    assert cert.public_key().curve.name == "secp384r1"  # type: ignore[union-attr]
     bc = cert.extensions.get_extension_for_class(x509.BasicConstraints)
     assert bc.critical and bc.value.ca
     validity = cert.not_valid_after_utc - cert.not_valid_before_utc
@@ -78,12 +78,13 @@ def test_sign_csr_sets_cn_eku_and_validity(tmp_path: Path, frozen_clock: Any, cs
 @pytest.mark.parametrize(
     "key",
     [
-        ec.generate_private_key(ec.SECP384R1()),
+        ec.generate_private_key(ec.SECP521R1()),
+        ec.generate_private_key(ec.SECP256K1()),
         rsa.generate_private_key(public_exponent=65537, key_size=2048),
     ],
-    ids=["p384", "rsa"],
+    ids=["p521", "secp256k1", "rsa"],
 )
-def test_sign_csr_rejects_non_p256(tmp_path: Path, key: object) -> None:
+def test_sign_csr_rejects_other_keys(tmp_path: Path, key: object) -> None:
     from cryptography.hazmat.primitives import hashes
 
     ca = load_or_create_ca(tmp_path, PASS)
@@ -107,3 +108,21 @@ def test_sign_csr_rejects_garbage(tmp_path: Path) -> None:
     ca = load_or_create_ca(tmp_path, PASS)
     with pytest.raises(CAError):
         ca.sign_csr(b"-----BEGIN CERTIFICATE REQUEST-----\nAAAA\n", uuid.uuid4())
+
+
+@pytest.mark.parametrize(
+    "curve", [ec.SECP384R1(), ec.SECP256R1()], ids=["p384", "p256-older-clients"]
+)
+def test_sign_csr_accepts_p384_and_p256(tmp_path: Path, curve: ec.EllipticCurve) -> None:
+    from cryptography.hazmat.primitives import hashes
+
+    ca = load_or_create_ca(tmp_path, PASS)
+    key = ec.generate_private_key(curve)
+    csr = (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "x")]))
+        .sign(key, hashes.SHA256())
+        .public_bytes(serialization.Encoding.PEM)
+    )
+    cert = ca.sign_csr(csr, uuid.uuid4())
+    assert cert.public_key().public_numbers() == key.public_key().public_numbers()  # type: ignore[union-attr]
