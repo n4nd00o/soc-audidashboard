@@ -147,3 +147,19 @@ def test_the_repository_policy_is_valid() -> None:
     assert "MIT" in policy.allowed_licenses
     assert all(e.reason.strip() for e in policy.exceptions.values())
     json.dumps([e.until.isoformat() for e in policy.exceptions.values()])
+
+
+def test_a_verified_license_override_replaces_an_unclassified_one(
+    files: tuple[Path, Path, Path],
+) -> None:
+    VERSIONS["fastapi"] = {**VERSIONS["fastapi"], "licenses": ["non-standard"]}
+    try:
+        assert any("fastapi" in p and "license" in p for p in _audit(files, direct=set()))
+        files[1].write_text(
+            POLICY + '\n[license_overrides.fastapi]\nspdx = "MIT"\n'
+            'source = "PyPI classifier: OSI Approved :: MIT License"\n',
+            encoding="utf-8",
+        )
+        assert not any("fastapi" in p for p in _audit(files, direct=set()))
+    finally:
+        VERSIONS["fastapi"] = {**VERSIONS["fastapi"], "licenses": ["MIT"]}
