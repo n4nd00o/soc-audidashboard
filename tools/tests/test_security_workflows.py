@@ -101,3 +101,19 @@ def test_the_release_publishes_the_patched_postgres_image() -> None:
     assert {"db_ref", "proxy_ref"} <= set(jobs["image"]["outputs"])
     assert "@AUDIDASH_DB_IMAGE@" in _runs(jobs["publish"])
     assert "@AUDIDASH_PROXY_IMAGE@" in _runs(jobs["publish"])
+
+
+def test_semgrep_and_hadolint_gate_every_change() -> None:
+    wf = _load("code-scanning.yml")
+    assert {"pull_request", "push", "schedule"} <= set(wf["on"])
+    assert wf["permissions"] == {"contents": "read"}
+    semgrep = wf["jobs"]["semgrep"]
+    assert "semgrep/semgrep:1." in semgrep["container"]["image"]
+    assert "@sha256:" in semgrep["container"]["image"]
+    text = _runs(semgrep)
+    for ruleset in ("p/python", "p/fastapi", "p/secrets", "p/owasp-top-ten"):
+        assert ruleset in text, ruleset
+    assert "--error" in text and "--metrics off" in text
+    hadolint = _runs(wf["jobs"]["hadolint"])
+    for dockerfile in ("Dockerfile.server", "Dockerfile.postgres", "Dockerfile.proxy"):
+        assert dockerfile in hadolint, dockerfile
