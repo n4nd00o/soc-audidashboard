@@ -2,8 +2,8 @@ name: Supply chain
 
 # Every change (and once a week, for advisories published later) is checked against public,
 # trusted sources: deps.dev + OpenSSF Scorecard for each locked package (tools/dep_audit.py),
-# OSV for the lockfile and Trivy for the images we ship or run. Any known vulnerability with a
-# fix fails the run. (GitHub's dependency review needs the repository's Dependency graph.)
+# OSV for the lockfile, Trivy for the images we ship or run, and GitHub's dependency review for
+# what a pull request adds. Any known vulnerability with a fix fails the run.
 on:
   pull_request:
   push:
@@ -96,3 +96,15 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
 
+  dependency-review:
+    name: dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low

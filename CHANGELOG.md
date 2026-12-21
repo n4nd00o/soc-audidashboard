@@ -9,7 +9,7 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ### Security
 - Supply-chain checks on every change and weekly: every locked package audited on deps.dev and
   the OpenSSF Scorecard (`tools/dep_audit.py`, report in `docs/security/dependencies.md`),
-  OSV-Scanner, Trivy on the images, and this repository's
+  OSV-Scanner, Trivy on the images, dependency review on pull requests, and this repository's
   own Scorecard. Every action is pinned by commit SHA and every image by digest. Releases carry
   a CycloneDX SBOM and Sigstore provenance for every file.
 

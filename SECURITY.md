@@ -215,7 +215,8 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   públicas.
 - **Scanners on every change and weekly** (`.github/workflows/supply-chain.yml`): the audit
   above, pip-audit, OSV-Scanner on `uv.lock`, Trivy on the server image, the pinned PostgreSQL
-  and Caddy images and the Dockerfile configuration.
+  and Caddy images and the Dockerfile configuration, and GitHub dependency review on pull
+  requests (with Dependabot alerts on the repository).
   CodeQL, Bandit and Gitleaks keep running in their own workflows. / Varreduras a cada mudança.
 - **Nothing moves under us.** Every GitHub Action is pinned by commit SHA and every container
   image by digest; `uv.lock` pins every package by hash; the bundled Python and Inno Setup are
