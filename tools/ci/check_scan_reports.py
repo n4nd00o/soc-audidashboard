@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ZAP_FAIL_RISK = 2  # 0 info, 1 low, 2 medium, 3 high
-TESTSSL_FAIL = frozenset({"MEDIUM", "HIGH", "CRITICAL"})
+TESTSSL_FAIL = frozenset({"MEDIUM", "HIGH", "CRITICAL", "FATAL"})  # FATAL: the scan broke
 
 
 @dataclass(frozen=True)
@@ -39,8 +39,11 @@ def load_allowlist(path: Path) -> Allowlist:
 
 
 def _zap(report: Path, allow: Allowlist) -> list[str]:
+    sites = json.loads(report.read_text(encoding="utf-8")).get("site", [])
+    if not sites:
+        return ["ZAP report has no site: the scan did not run"]
     problems = []
-    for site in json.loads(report.read_text(encoding="utf-8")).get("site", []):
+    for site in sites:
         for alert in site.get("alerts", []):
             pid, risk = str(alert.get("pluginid")), int(alert.get("riskcode", 0))
             if risk < ZAP_FAIL_RISK or pid in allow.zap:
@@ -55,6 +58,8 @@ def _testssl(report: Path, allow: Allowlist) -> list[str]:
     if isinstance(entries, dict):  # --jsonfile-pretty layout
         entries = [f for scan in entries.get("scanResult", []) for v in scan.values()
                    if isinstance(v, list) for f in v]  # fmt: skip
+    if not entries:
+        return ["testssl report is empty: the scan did not run"]
     return [
         f"testssl {e.get('id')} ({e.get('severity')}): {e.get('finding')}"
         for e in entries

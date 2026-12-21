@@ -87,8 +87,9 @@ def main(argv: list[str] | None = None) -> int:
             "setup_token": _field(page, "setup_token"), "code": code}  # fmt: skip
     _form(opener, f"{args.url}/totp/setup", form)
     session = next((c.value for c in jar if c.name == SESSION_COOKIE), None)
-    if not session:
-        raise SystemExit("dast-login: no session cookie")
+    users = _get(opener, f"{args.url}/users")  # a pending (pre-TOTP) session is sent elsewhere
+    if not session or "dast-admin" not in users:
+        raise SystemExit("dast-login: TOTP enrolment did not give a full admin session")
     print(f"Cookie: {SESSION_COOKIE}={session}")
     return 0
 

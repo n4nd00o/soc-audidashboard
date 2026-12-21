@@ -1,8 +1,8 @@
 name: Code scanning
 
 # Static analysis beyond CodeQL and Bandit: Semgrep's open rulesets for Python, FastAPI, secrets
-# and the OWASP Top 10 over our code, and hadolint over the three Dockerfiles we ship. Any
-# finding fails the run.
+# and the OWASP Top 10 over our code, and hadolint over the three Dockerfiles we ship. Semgrep
+# WARNING/ERROR and hadolint warning findings fail the run.
 on:
   pull_request:
   push:
@@ -108,7 +108,16 @@ jobs:
                 -config replacer.full_list(0).replacement=${DAST_COOKIE} \
                 -config spider.excludedUrls=.*/logout.*"
 
-      - name: testssl.sh (dashboard and device API listeners)
+      - name: Still signed in after the scan (the authenticated pages were really tested)
+        if: ${{ !cancelled() }}
+        run: |
+          status=$(curl -s --cacert "$RUNNER_TEMP/ca.crt" -o /dev/null -w '%{http_code}' \
+            -H "Cookie: ${DAST_COOKIE}" https://localhost:8443/users)
+          test "$status" = "200" || { echo "session lost during the scan (HTTP $status)"; exit 1; }
+
+      # The device API listener (9443) accepts only enrolled client certificates; it runs the
+      # same Caddy TLS configuration as the dashboard listener checked here.
+      - name: testssl.sh (dashboard listener)
         if: ${{ !cancelled() }}
         run: |
           mkdir -p "$RUNNER_TEMP/tls" && cp "$RUNNER_TEMP/ca.crt" "$RUNNER_TEMP/tls/ca.crt"
