@@ -25,8 +25,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
+          version: "0.12.0"
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --locked
@@ -34,6 +37,10 @@ jobs:
         run: uv run python tools/dep_audit.py --check --report "$RUNNER_TEMP/dependencies.md"
       - name: Known vulnerabilities (PyPA advisory database)
         run: uv run pip-audit
+      - name: The release SBOM export works (CycloneDX from uv.lock)
+        run: |
+          uv export --format cyclonedx1.5 --no-dev --all-packages --frozen -o "$RUNNER_TEMP/sbom.json"
+          python3 -c "import json, sys; d = json.load(open(sys.argv[1])); assert d['bomFormat'] == 'CycloneDX' and d['components']" "$RUNNER_TEMP/sbom.json"
 
   osv:
     name: OSV (uv.lock)
@@ -41,9 +48,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: google/osv-scanner-action/osv-scanner-action@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
         with:
           scan-args: |-
+            scan
+            source
             --lockfile=uv.lock
 
   images:
@@ -52,6 +63,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build the server image
         run: docker build -f deploy/Dockerfile.server -t audidash-server:scan .
       - name: Server image
@@ -75,7 +88,7 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-      - name: Dockerfile and compose configuration
+      - name: Dockerfile misconfigurations (compose files are checked by deploy/tests)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
@@ -90,6 +103,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: low

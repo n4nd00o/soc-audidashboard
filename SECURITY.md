@@ -208,7 +208,9 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   packages in `uv.lock` on deps.dev (licences and known advisories from OSV and the GitHub
   Advisory Database) and the OpenSSF Scorecard of its source repository; the policy in
   `security/dependency-policy.toml` fails on any advisory, a licence outside the allowed list or
-  a direct dependency below Scorecard 4.0. Exceptions carry a reason and an expiry date; the
+  a direct dependency without a Scorecard or below 4.0. An exception waives only a licence or a
+  Scorecard check (never an advisory) and carries a reason and an expiry date; a licence checked
+  by hand fills in only what deps.dev cannot classify. The
   current report is `docs/security/dependencies.md`. / Cada dependência conferida em fontes
   públicas.
 - **Scanners on every change and weekly** (`.github/workflows/supply-chain.yml`): the audit

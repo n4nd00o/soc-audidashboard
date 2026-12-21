@@ -263,9 +263,8 @@ def test_missing_data_on_deps_dev_is_a_clear_violation(files: tuple[Path, Path, 
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         results = tool.audit([tool.Package("fresh", "9.9")], client)
-    problems = tool.violations(
-        results, tool.load_policy(files[1]), direct=set(), today=date(2026, 12, 21)
-    )
+    policy = _policy('allowed_licenses = ["MIT"]\nmin_scorecard_direct = 4.0\n')
+    problems = tool.violations(results, policy, direct=set(), today=date(2026, 12, 21))
     assert problems == ["fresh 9.9: deps.dev has no data (HTTP 404)"]
 
 
