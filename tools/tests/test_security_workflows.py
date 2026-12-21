@@ -128,3 +128,9 @@ def test_dast_attacks_the_running_install_and_gates_the_reports() -> None:
     assert "tools/ci/check_scan_reports.py" in text
     # The authenticated scan must really have stayed authenticated.
     assert "Still signed in after the scan" in str(job["steps"])
+
+
+def test_the_zap_scan_never_signs_itself_out_and_testssl_can_read_the_ca() -> None:
+    text = _runs(_load("code-scanning.yml")["jobs"]["dast"])
+    assert "globalexcludeurl.url_list.url(0).regex=.*/logout.*" in text
+    assert 'chmod 644 "$RUNNER_TEMP/tls/ca.crt"' in text
