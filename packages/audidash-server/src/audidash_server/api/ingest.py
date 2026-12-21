@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 from audidash_core.runner import RunResult
+from audidash_core.sanitizer import MAX_EVIDENCE_CHARS, redact_capped, sanitize_finding
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -18,6 +19,18 @@ from audidash_server.textguard import nul_path
 router = APIRouter(prefix="/api/v1")
 
 MAX_BODY_BYTES = 5 * 1024 * 1024
+
+
+def redacted(result: RunResult) -> RunResult:
+    """``result`` with every free-text field redacted again, whatever the client did."""
+    return result.model_copy(
+        update={
+            "findings": [sanitize_finding(f) for f in result.findings],
+            "reason": None if result.reason is None else redact_capped(result.reason, 2000),
+            "warnings": [redact_capped(w, 2000) for w in result.warnings],
+            "stderr_tail": redact_capped(result.stderr_tail, MAX_EVIDENCE_CHARS),
+        }
+    )
 
 
 class IngestRequest(BaseModel):
@@ -69,7 +82,7 @@ async def upload_run(
             db,
             run_id=body.run_id,
             asset_name=body.asset,
-            result=body.result,
+            result=redacted(body.result),  # defence in depth: never trust the client's redaction
             device=principal.device,
             user=principal.user,
         )
