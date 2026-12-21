@@ -8,6 +8,7 @@ import sys
 from datetime import date
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import httpx
 import pytest
@@ -46,7 +47,7 @@ reason = "build-only tool, never shipped"
 until = "2099-01-01"
 """
 
-VERSIONS = {
+VERSIONS: dict[str, dict[str, Any]] = {
     "fastapi": {"licenses": ["MIT"], "advisoryKeys": [], "repo": "github.com/fastapi/fastapi"},
     "badlib": {"licenses": ["MIT OR Apache-2.0"], "advisoryKeys": [{"id": "GHSA-xxxx-yyyy-zzzz"}],
                "repo": "github.com/bad/lib"},
