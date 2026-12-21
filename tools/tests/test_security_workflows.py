@@ -66,3 +66,28 @@ def test_the_release_ships_sboms_and_attests_every_artifact() -> None:
     assert attest and "artifacts/" in str(attest[0]["with"]["subject-path"])
     push = next(s for s in jobs["image"]["steps"] if "build-push-action" in str(s.get("uses", "")))
     assert push["with"]["sbom"] is True and push["with"]["provenance"] == "mode=max"
+
+
+def test_dependabot_keeps_image_digests_fresh() -> None:
+    config = yaml.safe_load((WORKFLOWS.parent / "dependabot.yml").read_text(encoding="utf-8"))
+    entries = {(u["package-ecosystem"], u.get("directory", "")) for u in config["updates"]}
+    for entry in (("docker", "/deploy"), ("docker-compose", "/deploy"),
+                  ("docker-compose", "/deploy/install")):  # fmt: skip
+        assert entry in entries, entry
+
+
+def test_the_python_sbom_export_is_exercised_on_every_change() -> None:
+    jobs = _load("supply-chain.yml")["jobs"]
+    assert "uv export --format cyclonedx1.5" in _runs(jobs["dependencies"])
+    for job in jobs.values():
+        for step in job["steps"]:
+            if "setup-uv" in str(step.get("uses", "")):
+                assert "version" in step["with"]  # the uv that exports the SBOM is pinned
+
+
+def test_checkouts_do_not_keep_the_token() -> None:
+    for name in ("supply-chain.yml", "release.yml"):
+        for job in _load(name)["jobs"].values():
+            for step in job["steps"]:
+                if "actions/checkout" in str(step.get("uses", "")):
+                    assert step.get("with", {}).get("persist-credentials") is False, name

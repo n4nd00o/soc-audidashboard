@@ -45,6 +45,7 @@ min_scorecard_direct = 4.0
 [exceptions.gpl-thing]
 reason = "build-only tool, never shipped"
 until = "2099-01-01"
+waives = ["license"]
 """
 
 VERSIONS: dict[str, dict[str, Any]] = {
@@ -164,3 +165,126 @@ def test_a_verified_license_override_replaces_an_unclassified_one(
         assert not any("fastapi" in p for p in _audit(files, direct=set()))
     finally:
         VERSIONS["fastapi"] = {**VERSIONS["fastapi"], "licenses": ["MIT"]}
+
+
+def _result(name: str, licenses: tuple[str, ...] = ("MIT",), advisories: tuple[str, ...] = (),
+            scorecard: float | None = 8.0) -> Any:  # fmt: skip
+    tool = _tool()
+    return tool.Result(tool.Package(name, "1.0"), licenses, advisories, "github.com/x/y", scorecard)
+
+
+def _policy(text: str) -> Any:
+    tool = _tool()
+    return tool.parse_policy(tool.tomllib.loads(text))
+
+
+def test_an_exception_never_waives_an_advisory() -> None:
+    tool = _tool()
+    policy = _policy(
+        'allowed_licenses = ["MIT"]\nmin_scorecard_direct = 4.0\n'
+        '[exceptions.lib]\nreason = "low score"\nuntil = "2099-01-01"\nwaives = ["scorecard"]\n'
+    )
+    results = [_result("lib", advisories=("GHSA-1",), scorecard=1.0)]
+    problems = tool.violations(results, policy, direct={"lib"}, today=date(2026, 12, 21))
+    assert problems == ["lib 1.0: known advisory GHSA-1"]
+
+
+def test_an_exception_must_say_what_it_waives() -> None:
+    with pytest.raises(ValueError, match="waives"):
+        _policy(
+            'allowed_licenses = ["MIT"]\nmin_scorecard_direct = 4.0\n'
+            '[exceptions.lib]\nreason = "x"\nuntil = "2099-01-01"\nwaives = ["advisory"]\n'
+        )
+
+
+def test_an_override_only_fills_a_licence_deps_dev_cannot_classify() -> None:
+    tool = _tool()
+    policy = _policy(
+        'allowed_licenses = ["MIT"]\nmin_scorecard_direct = 4.0\n'
+        '[license_overrides.lib]\nspdx = "MIT"\nsource = "PyPI classifier"\n'
+    )
+    today = date(2026, 12, 21)
+    unknown = [_result("lib", licenses=("non-standard",))]
+    assert tool.violations(unknown, policy, direct=set(), today=today) == []
+    changed = [_result("lib", licenses=("GPL-3.0-only",))]
+    assert any("license" in p for p in tool.violations(changed, policy, direct=set(), today=today))
+
+
+def test_an_override_without_a_source_is_an_error() -> None:
+    with pytest.raises(ValueError, match="source"):
+        _policy(
+            'allowed_licenses = ["MIT"]\nmin_scorecard_direct = 4.0\n'
+            '[license_overrides.lib]\nspdx = "MIT"\nsource = ""\n'
+        )
+
+
+@pytest.mark.parametrize(
+    ("expression", "ok"),
+    [
+        ("MIT", True),
+        ("MIT OR GPL-3.0-only", True),
+        ("GPL-3.0-only AND (MIT OR BSD-3-Clause)", False),
+        ("(MIT OR GPL-3.0-only) AND BSD-3-Clause", True),
+        ("Apache-2.0 WITH LLVM-exception", True),
+        ("GPL-3.0-only", False),
+        ("MIT AND", False),
+        ("((MIT)", False),
+    ],  # fmt: skip
+)
+def test_spdx_expressions_keep_their_precedence(expression: str, ok: bool) -> None:
+    allowed = frozenset({"MIT", "BSD-3-Clause", "Apache-2.0", "LLVM-exception"})
+    assert _tool().license_allowed(expression, allowed) is ok
+
+
+def test_a_direct_dependency_without_a_scorecard_is_a_violation() -> None:
+    tool = _tool()
+    policy = _policy('allowed_licenses = ["MIT"]\nmin_scorecard_direct = 4.0\n')
+    results = [_result("lib", scorecard=None), _result("transitive", scorecard=None)]
+    problems = tool.violations(results, policy, direct={"lib"}, today=date(2026, 12, 21))
+    assert problems == ["lib 1.0: no OpenSSF Scorecard for its source repository"]
+
+
+def test_a_package_from_outside_pypi_is_reported(tmp_path: Path) -> None:
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        LOCK + '\n[[package]]\nname = "gitdep"\nversion = "0.1"\n'
+        'source = { git = "https://example.org/x.git" }\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="gitdep"):
+        _tool().locked_packages(lock)
+
+
+def test_missing_data_on_deps_dev_is_a_clear_violation(files: tuple[Path, Path, Path]) -> None:
+    tool = _tool()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        results = tool.audit([tool.Package("fresh", "9.9")], client)
+    problems = tool.violations(
+        results, tool.load_policy(files[1]), direct=set(), today=date(2026, 12, 21)
+    )
+    assert problems == ["fresh 9.9: deps.dev has no data (HTTP 404)"]
+
+
+def test_optional_dependencies_count_as_direct(tmp_path: Path) -> None:
+    (tmp_path / "packages" / "p").mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "r"\n', encoding="utf-8")
+    (tmp_path / "packages" / "p" / "pyproject.toml").write_text(
+        '[project]\nname = "p"\ndependencies = ["uvicorn[standard]>=1"]\n'
+        '[project.optional-dependencies]\nextra = ["Some_Lib>=2"]\n',
+        encoding="utf-8",
+    )
+    assert _tool().direct_dependencies(tmp_path) == {"uvicorn", "some-lib"}
+
+
+def test_an_unused_exception_is_reported() -> None:
+    tool = _tool()
+    policy = _policy(
+        'allowed_licenses = ["MIT"]\nmin_scorecard_direct = 4.0\n'
+        '[exceptions.gone]\nreason = "x"\nuntil = "2099-01-01"\nwaives = ["license"]\n'
+    )
+    problems = tool.violations([_result("lib")], policy, direct=set(), today=date(2026, 12, 21))
+    assert problems == ["gone: exception for a package that is not in uv.lock"]
