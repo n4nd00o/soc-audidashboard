@@ -75,6 +75,6 @@ def test_the_repository_allowlist_is_valid() -> None:
 
 def test_totp_matches_rfc_6238() -> None:
     login = _load("dast_login")
-    secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  # RFC 6238 test key "12345678901234567890"
+    secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  # noqa: S105 - RFC 6238 test key
     assert login.totp(secret, 59) == "287082"
     assert login.totp(secret, 1111111109) == "081804"

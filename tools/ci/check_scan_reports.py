@@ -1,0 +1,84 @@
+"""Fail CI on DAST findings: OWASP ZAP alerts of medium risk or more, testssl MEDIUM or worse.
+
+    python tools/ci/check_scan_reports.py --zap zap.json --testssl testssl.json
+
+An entry of ``security/dast-allowlist.toml`` (ZAP plugin id or testssl id) silences one kind of
+finding; each needs a reason anyone can check.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+ZAP_FAIL_RISK = 2  # 0 info, 1 low, 2 medium, 3 high
+TESTSSL_FAIL = frozenset({"MEDIUM", "HIGH", "CRITICAL"})
+
+
+@dataclass(frozen=True)
+class Allowlist:
+    zap: frozenset[str]
+    testssl: frozenset[str]
+
+
+def load_allowlist(path: Path) -> Allowlist:
+    data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    for kind, key in (("zap", "pluginid"), ("testssl", "id")):
+        for entry in data.get(kind, []):
+            if not str(entry.get("reason", "")).strip():
+                raise ValueError(f"{kind} {entry.get(key)}: a reason is required")
+    return Allowlist(
+        zap=frozenset(str(e["pluginid"]) for e in data.get("zap", [])),
+        testssl=frozenset(str(e["id"]) for e in data.get("testssl", [])),
+    )
+
+
+def _zap(report: Path, allow: Allowlist) -> list[str]:
+    problems = []
+    for site in json.loads(report.read_text(encoding="utf-8")).get("site", []):
+        for alert in site.get("alerts", []):
+            pid, risk = str(alert.get("pluginid")), int(alert.get("riskcode", 0))
+            if risk < ZAP_FAIL_RISK or pid in allow.zap:
+                continue
+            uri = next((i.get("uri", "") for i in alert.get("instances", [])), "")
+            problems.append(f"ZAP {pid} {alert.get('alert')} (risk {risk}): {uri}")
+    return problems
+
+
+def _testssl(report: Path, allow: Allowlist) -> list[str]:
+    entries = json.loads(report.read_text(encoding="utf-8"))
+    if isinstance(entries, dict):  # --jsonfile-pretty layout
+        entries = [f for scan in entries.get("scanResult", []) for v in scan.values()
+                   if isinstance(v, list) for f in v]  # fmt: skip
+    return [
+        f"testssl {e.get('id')} ({e.get('severity')}): {e.get('finding')}"
+        for e in entries
+        if str(e.get("severity", "")).upper() in TESTSSL_FAIL
+        and str(e.get("id")) not in allow.testssl
+    ]
+
+
+def problems(zap: Path, testssl: Path, allow: Allowlist) -> list[str]:
+    return [*_zap(zap, allow), *_testssl(testssl, allow)]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Gate DAST reports.")
+    parser.add_argument("--zap", type=Path, required=True)
+    parser.add_argument("--testssl", type=Path, required=True)
+    parser.add_argument("--allowlist", type=Path, default=ROOT / "security" / "dast-allowlist.toml")
+    args = parser.parse_args(argv)
+    found = problems(args.zap, args.testssl, load_allowlist(args.allowlist))
+    for problem in found:
+        print(f"dast: {problem}", file=sys.stderr)
+    print(f"dast: {len(found)} findings at medium risk or above")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

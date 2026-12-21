@@ -1,0 +1,2 @@
+# DAST findings accepted on purpose (tools/ci/check_scan_reports.py). Each entry needs a reason
+# anyone can check; keep this list short and review it at every release.
