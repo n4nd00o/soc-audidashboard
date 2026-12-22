@@ -7,6 +7,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Security
+- Critical actions (any account change, device invites and revocations, plugin approvals, CLI
+  codes, alert channels) ask for the second factor again when the last one is older than 5 minutes.
+- After a sign-in the dashboard shows the last access, failed attempts and credential changes.
+- **Breaking for SSO:** the provider must prove a second factor (`amr` or
+  `AUDIDASH_OIDC_MFA_ACR_VALUES`) or the sign-in is refused. See `deploy/README.md` before
+  upgrading; `AUDIDASH_OIDC_REQUIRE_MFA=0` keeps the previous behaviour, on the record.
 - Supply-chain checks on every change and weekly: every locked package audited on deps.dev and
   the OpenSSF Scorecard (`tools/dep_audit.py`, report in `docs/security/dependencies.md`),
   OSV-Scanner, Trivy on the images, dependency review on pull requests, and this repository's

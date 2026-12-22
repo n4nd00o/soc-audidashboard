@@ -4,6 +4,7 @@
 {% if is_admin %}
 <section class="card">
   <div class="page-head"><h1>Dispositivos</h1></div>
+  {% include "partials/_confirm_hint.html" %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   {% if new_command %}
   <div role="status">

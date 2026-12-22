@@ -1,0 +1,12 @@
+<section class="card" aria-labelledby="notice-h">
+  <h2 id="notice-h">Último acesso</h2>
+  <p>Último acesso ao painel: {{ notice.last_at }} (UTC), do endereço {{ notice.last_ip }}.</p>
+  {% if notice.failed %}<p class="error">{% if notice.failed == 1 %}1 tentativa de entrar falhou{% else %}{{ notice.failed }} tentativas de entrar falharam{% endif %} desde então.</p>{% endif %}
+  {% if notice.password_changed %}<p class="error">A senha foi trocada desde então.</p>{% endif %}
+  {% if notice.factor_changed %}<p class="error">O autenticador foi trocado desde então.</p>{% endif %}
+  <p class="hint">Não reconhece algo? Troque a senha em <a href="/account">Minha conta</a> e avise um administrador.</p>
+  <form method="post" action="/account/notice/dismiss">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-actions"><button type="submit">Entendi</button></div>
+  </form>
+</section>

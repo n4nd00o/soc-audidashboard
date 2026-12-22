@@ -172,12 +172,23 @@ def change_password(
         return _refused(request, db, user_id, session_id, WRONG_MESSAGE)
     set_own_password(user, new)
     _record(db, user, action, request)
+    notice, confirmed_at = sess.notice, sess.confirmed_at if code is None else clock.now()
     end_access(db, user_id)
-    token, _ = create_session(db, user, ip, user_agent=request.headers.get("user-agent"))
+    token, row = create_session(
+        db, user, ip, user_agent=request.headers.get("user-agent"), confirmed_at=confirmed_at
+    )
+    row.notice = notice
     db.commit()
     response = RedirectResponse(f"{ACCOUNT_URL}?changed=1", status_code=303)
     set_cookie(response, SESSION_COOKIE, token)
     return response
+
+
+@router.post("/notice/dismiss")
+def dismiss_notice(db: Db, sess: CurrentSession) -> Response:
+    sess.notice = None
+    db.commit()
+    return RedirectResponse("/", status_code=303)
 
 
 def _end(

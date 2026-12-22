@@ -22,12 +22,15 @@ from audidash_server.auth.rbac import require_role
 from audidash_server.auth.recovery import TEMPORARY_TTL, reset_access, set_temporary_password
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
+from audidash_server.auth.stepup import recent_confirmation
 from audidash_server.db import get_session
 from audidash_server.models import Role, Session, User
 from audidash_server.textguard import without_nul
 from audidash_server.web.forms import Form, form_text
 from audidash_server.web.layout import page_context
 
+# Any new, changed or restored account can outlive a stolen session.
+CRITICAL = [Depends(recent_confirmation("/users"))]
 router = APIRouter(prefix="/users", dependencies=[require_role(Role.admin), Depends(csrf_protect)])
 
 Db = Annotated[DbSession, Depends(get_session)]
@@ -119,7 +122,7 @@ def list_page(request: Request, db: Db, user: CurrentUser, sess: CurrentSession)
     return _render_page(request, db, user, sess)
 
 
-@router.post("")
+@router.post("", dependencies=CRITICAL)
 def create(
     request: Request, db: Db, user: CurrentUser, sess: CurrentSession, form: Form
 ) -> Response:
@@ -166,7 +169,7 @@ def create(
     return _show_once(request, db, user, sess, username, password)
 
 
-@router.post("/{user_id}/role")
+@router.post("/{user_id}/role", dependencies=CRITICAL)
 def change_role(
     user_id: uuid.UUID,
     request: Request,
@@ -200,7 +203,7 @@ def change_role(
     return _see_other("/users")
 
 
-@router.post("/{user_id}/disable")
+@router.post("/{user_id}/disable", dependencies=CRITICAL)
 def disable(
     user_id: uuid.UUID, request: Request, db: Db, user: CurrentUser, sess: CurrentSession
 ) -> Response:
@@ -223,7 +226,7 @@ def disable(
     return _see_other("/users")
 
 
-@router.post("/{user_id}/enable")
+@router.post("/{user_id}/enable", dependencies=CRITICAL)
 def enable(user_id: uuid.UUID, db: Db, user: CurrentUser) -> Response:
     target = _get_user(db, user_id)
     if target.disabled:
@@ -240,7 +243,7 @@ def enable(user_id: uuid.UUID, db: Db, user: CurrentUser) -> Response:
     return _see_other("/users")
 
 
-@router.post("/{user_id}/reset")
+@router.post("/{user_id}/reset", dependencies=CRITICAL)
 def reset(
     user_id: uuid.UUID,
     request: Request,

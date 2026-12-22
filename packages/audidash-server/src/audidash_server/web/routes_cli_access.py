@@ -13,6 +13,7 @@ from audidash_server.auth import login_codes
 from audidash_server.auth.csrf import csrf_protect
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
+from audidash_server.auth.stepup import recent_confirmation
 from audidash_server.db import get_session
 from audidash_server.models import Session, User
 from audidash_server.proxy import client_ip
@@ -36,7 +37,7 @@ def page(request: Request, user: CurrentUser, sess: CurrentSession) -> Response:
     return _page(request, user, sess)
 
 
-@router.post("/code")
+@router.post("/code", dependencies=[Depends(recent_confirmation("/cli-access"))])
 def new_code(request: Request, db: Db, user: CurrentUser, sess: CurrentSession) -> Response:
     code = login_codes.issue(db, user.id)
     audit.record(

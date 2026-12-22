@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Confirmar · SOC AudiDashboard{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="page-head"><h1>Confirme que é você</h1></div>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <p>Esta ação é crítica. A confirmação vale por 5 minutos; depois dela, repita a ação.</p>
+  {% if local %}
+  <form class="asset-form" method="post" action="/confirm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="{{ next_page }}">
+    <label for="totp">Código do autenticador</label>
+    <input id="totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required autofocus>
+    <div class="form-actions"><button type="submit">Confirmar</button></div>
+  </form>
+  {% else %}
+  <p><a href="/confirm/sso?next={{ next_page }}">Entrar de novo com a conta corporativa</a></p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -34,5 +34,6 @@ def overview(
         ov=data,
         band_labels=queries.BAND_LABELS,
         severity_labels=queries.SEVERITY_LABELS,
+        notice=sess.notice,
     )
     return render(request, "overview.html", context)

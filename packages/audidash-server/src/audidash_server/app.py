@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -34,6 +35,7 @@ from audidash_server.auth.sessions import (
     password_change_handler,
 )
 from audidash_server.auth.sso_routes import router as sso_router
+from audidash_server.auth.stepup import ConfirmationRequired, confirmation_handler
 from audidash_server.db import init_db, make_engine, make_sessionmaker
 from audidash_server.security_headers import SecurityHeadersMiddleware
 from audidash_server.settings import Settings
@@ -42,6 +44,7 @@ from audidash_server.web.routes_alerts import router as web_alerts_router
 from audidash_server.web.routes_assets import router as web_assets_router
 from audidash_server.web.routes_audit import router as web_audit_router
 from audidash_server.web.routes_cli_access import router as web_cli_access_router
+from audidash_server.web.routes_confirm import router as web_confirm_router
 from audidash_server.web.routes_devices import router as web_devices_router
 from audidash_server.web.routes_findings import router as web_findings_router
 from audidash_server.web.routes_overview import router as overview_router
@@ -53,6 +56,8 @@ from audidash_server.web.routes_users import router as web_users_router
 PACKAGE_DIR = Path(__file__).parent
 STATIC_DIR = PACKAGE_DIR / "static"
 TEMPLATES_DIR = PACKAGE_DIR / "templates"
+
+logger = logging.getLogger(__name__)
 
 
 class _OutermostHeadersFastAPI(FastAPI):
@@ -94,6 +99,8 @@ def _oidc_client(settings: Settings) -> OidcClient | None:
         raise ValueError(
             "SSO needs at least one AUDIDASH_OIDC_*_GROUPS mapping (no group, no access)"
         )
+    if not settings.oidc_require_mfa:
+        logger.warning("SSO sign-ins are accepted without proof of a second factor")
     config = OidcConfig(
         issuer=settings.oidc_issuer,
         client_id=settings.oidc_client_id,
@@ -136,6 +143,7 @@ def create_app(settings: Settings) -> FastAPI:
     dummy_hash()  # precompute so the first unknown-user login is not measurably slower
     app.add_exception_handler(NotAuthenticated, not_authenticated_handler)
     app.add_exception_handler(PasswordChangeRequired, password_change_handler)
+    app.add_exception_handler(ConfirmationRequired, confirmation_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.include_router(auth_router)
     app.include_router(sso_router)
@@ -150,6 +158,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(web_alerts_router)
     app.include_router(web_cli_access_router)
     app.include_router(web_account_router)
+    app.include_router(web_confirm_router)
     app.include_router(web_audit_router)
     app.include_router(enroll_router)
     app.include_router(auth_token_router)

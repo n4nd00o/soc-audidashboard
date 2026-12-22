@@ -17,6 +17,7 @@ from audidash_server.auth.csrf import csrf_protect
 from audidash_server.auth.rbac import require_role
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
+from audidash_server.auth.stepup import recent_confirmation
 from audidash_server.db import get_session
 from audidash_server.models import Role, Run, Session, User, VerifiedPlugin
 from audidash_server.web import run_queries as rq
@@ -63,7 +64,8 @@ def list_page(request: Request, db: Db, user: CurrentUser, sess: CurrentSession)
     return render(request, "plugins/list.html", context)
 
 
-@router.post("/verify", dependencies=ADMIN)
+# An approved plugin runs with fewer questions on every analyst machine.
+@router.post("/verify", dependencies=[*ADMIN, Depends(recent_confirmation("/plugins"))])
 def verify(db: Db, user: CurrentUser, form: Form) -> Response:
     digest = _digest(form)
     known = select(VerifiedPlugin.id).where(VerifiedPlugin.manifest_sha256 == digest)

@@ -219,20 +219,22 @@ def confirm_identity(
     user: User,
     session_id: uuid.UUID,
     *,
-    password: str,
+    password: str | None,
     totp_code: str | None,
     secret_key: str,
     failure_action: str,
     ip: str | None = None,
 ) -> bool:
-    """Check a signed-in user's password (and TOTP unless None) again.
+    """Check a signed-in user's password and TOTP again (None skips one of them, never both).
 
     Failures count against the session, not the account: whoever holds a stolen session gets a few
     guesses and loses it, but cannot lock the owner out. A failure is audited and committed here
     (the session may be gone afterwards); on success nothing is committed yet.
     """
     user_id, username, verified = user.id, user.username, user.password_hash
-    password_ok = passwords.verify_password(verified, password)
+    if password is None and totp_code is None:
+        raise ValueError("nothing to confirm")
+    password_ok = password is None or passwords.verify_password(verified, password)
     step = None if totp_code is None else _totp_step(user, totp_code, secret_key)
     if password_ok and (totp_code is None or step is not None):
         held = _hold_password(db, user_id, verified)

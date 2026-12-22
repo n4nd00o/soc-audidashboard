@@ -14,7 +14,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.orm import Session as DbSession
 from starlette.responses import Response
 
-from audidash_server import clock
+from audidash_server import audit, clock
 from audidash_server.auth import first_admin, service
 from audidash_server.auth.csrf import (
     check_login_csrf,
@@ -23,6 +23,7 @@ from audidash_server.auth.csrf import (
     set_login_csrf_cookie,
     tokens_equal,
 )
+from audidash_server.auth.notices import record_sign_in
 from audidash_server.auth.ratelimit import LoginRateLimiter
 from audidash_server.auth.sessions import (
     SESSION_COOKIE,
@@ -150,9 +151,16 @@ def login_submit(  # nosec B107
         )
     enrolled = result.totp_enrolled
     delete_session_by_token(db, request.cookies.get(SESSION_COOKIE))  # rotate
-    token, _ = create_session(
-        db, result.user, ip, pending=not enrolled, user_agent=request.headers.get("user-agent")
+    token, row = create_session(
+        db,
+        result.user,
+        ip,
+        pending=not enrolled,
+        user_agent=request.headers.get("user-agent"),
+        confirmed_at=clock.now() if enrolled else None,
     )
+    if enrolled:
+        record_sign_in(db, result.user, row, ip)
     db.commit()
     response = _see_other("/" if enrolled else "/totp/setup")
     set_cookie(response, SESSION_COOKIE, token)
@@ -253,9 +261,28 @@ def totp_setup_submit(  # nosec B107
     if getattr(enrolled, "rowcount", 0) != 1 or getattr(removed, "rowcount", 0) != 1:
         db.rollback()
         return _see_other("/")
-    token, _ = create_session(
-        db, user, client_ip(request), user_agent=request.headers.get("user-agent")
+    return _enrolled(request, db, user)
+
+
+def _enrolled(request: Request, db: DbSession, user: User) -> Response:
+    """The authenticator is set: audit it and open the full session."""
+    ip = client_ip(request)
+    audit.record(
+        db,
+        action="user.second_factor_set",
+        actor_user_id=user.id,
+        actor_device_id=None,
+        target=user.username,
+        details={"ip": ip or "unknown"},
     )
+    token, row = create_session(
+        db,
+        user,
+        ip,
+        user_agent=request.headers.get("user-agent"),
+        confirmed_at=clock.now(),
+    )
+    record_sign_in(db, user, row, ip)
     db.commit()
     response = _see_other("/")
     set_cookie(response, SESSION_COOKIE, token)
