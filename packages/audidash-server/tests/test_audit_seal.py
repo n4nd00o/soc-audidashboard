@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from audidash_server import audit, audit_guard, cli
+from audidash_server import audit, audit_guard, cli, clock
 from audidash_server.app import create_app
 from audidash_server.db import init_db, make_sessionmaker, open_engine
 from audidash_server.models import AuditEntry
@@ -123,7 +123,9 @@ def test_another_key_does_not_validate_the_log(db: DbSession, sealed: Settings) 
     assert audit_guard.check(db, other).bad_seq == 1
 
 
-@pytest.mark.parametrize("content", [b"", b"{}", b"[1]", b"\xff", b'{"protected_from": "1"}'])
+@pytest.mark.parametrize(
+    "content", [b"", b"{}", b"[1]", b"\xff", b'{"seq": "1", "row_hash": "", "legacy_hash": ""}']
+)
 def test_a_damaged_anchor_is_a_failure_not_a_fresh_start(
     db: DbSession, sealed: Settings, content: bytes
 ) -> None:
@@ -223,3 +225,92 @@ def test_the_page_shows_a_cut(
         session.commit()
     bad = app_client.post("/audit/verify", data={"csrf_token": token}, headers=HTML)
     assert "apagados do fim" in bad.text
+
+
+# --- attacks found in review --------------------------------------------------------------
+
+
+def _replace_everything(db: DbSession, seqs: range) -> None:
+    """Delete the log and write a new one without seals, with every plain hash right."""
+    db.execute(delete(AuditEntry))
+    db.commit()
+    db.expunge_all()
+    previous = audit.GENESIS_HASH
+    for seq in seqs:
+        entry = AuditEntry(seq=seq, at=clock.now(), actor_user_id=None, actor_device_id=None,
+                           action="asset.create", target=f"forjado{seq}", details={},
+                           prev_hash=previous, row_hash="")  # fmt: skip
+        db.add(entry)
+        db.flush()
+        db.refresh(entry)
+        entry.row_hash = previous = audit._entry_hash(entry)
+    db.commit()
+    db.expire_all()
+
+
+def test_a_forged_log_with_low_numbers_fails_on_a_new_server(
+    db: DbSession, sealed: Settings
+) -> None:
+    audit_guard.advance(db, sealed)  # started with an empty log
+    _add(db, 3)
+    _replace_everything(db, range(-2, 1))
+    assert audit.verify_chain(db) is None
+    assert not audit_guard.check(db, sealed).ok
+    assert not audit_guard.accept_restore(db, sealed)
+
+
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_an_upgraded_server_does_not_accept_a_log_without_seals(
+    db: DbSession, sealed: Settings, count: int
+) -> None:
+    _add(db, 3)
+    db.execute(update(AuditEntry).values(seal=None))
+    db.commit()
+    db.expire_all()
+    audit_guard.advance(db, sealed)
+    _add(db, 2)
+    _replace_everything(db, range(1, count + 1))
+    assert not audit_guard.check(db, sealed).ok
+    assert not audit_guard.accept_restore(db, sealed)
+
+
+def test_a_seal_that_is_not_text_we_write_is_a_broken_entry(
+    db: DbSession, sealed: Settings
+) -> None:
+    audit_guard.advance(db, sealed)
+    _add(db, 2)
+    db.execute(update(AuditEntry).where(AuditEntry.seq == 2).values(seal="é"))
+    db.commit()
+    db.expire_all()
+    assert audit_guard.check(db, sealed).bad_seq == 2
+
+
+def test_a_failing_anchor_never_stops_the_cleaning(
+    db: DbSession, sealed: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_args: Any) -> bool:
+        raise OSError("read-only")
+
+    monkeypatch.setattr(audit_guard, "advance", broken)
+    monkeypatch.setattr(maintenance, "uptime", lambda: 7200.0)
+    assert maintenance.run_once(make_sessionmaker(db.get_bind()), sealed) == 1  # type: ignore[arg-type]
+
+
+@pytest.mark.usefixtures("cli_env")
+def test_a_missing_anchor_is_never_reported_as_ok(
+    db: DbSession, sealed: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _add(db, 1)
+    assert not audit_guard.check(db, sealed).anchored
+    assert cli.main(["audit", "verify"]) == 1
+    assert "no anchor" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("cli_env")
+def test_verify_needs_the_server_key(
+    db: DbSession, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("AUDIDASH_SECRET_KEY")
+    monkeypatch.delenv("AUDIDASH_DEV_MODE")
+    assert cli.main(["audit", "verify"]) == 2
+    assert "BROKEN" not in capsys.readouterr().out

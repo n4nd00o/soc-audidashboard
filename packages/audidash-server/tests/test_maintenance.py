@@ -9,7 +9,7 @@ import pytest
 from audidash_server import audit, cli
 from audidash_server.app import create_app
 from audidash_server.models import AuditEntry, FindingRecord, LoginCode, Run, Session
-from audidash_server.services import maintenance
+from audidash_server.services import audit_export, maintenance
 from audidash_server.settings import Settings
 from conftest import FrozenClock, LoginFn, MakeUser
 from fastapi.testclient import TestClient
@@ -32,6 +32,32 @@ def _purges(client: TestClient) -> list[dict[str, Any]]:
 
 def _run(client: TestClient, settings: Settings) -> int:
     return maintenance.run_once(client.app.state.sessionmaker, settings)  # type: ignore[attr-defined]
+
+
+@pytest.fixture(autouse=True)
+def _running_for_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(maintenance, "uptime", lambda: 7200.0)
+
+
+def test_nothing_is_deleted_right_after_the_start_or_a_clock_jump(
+    app_client: TestClient,
+    settings: Settings,
+    frozen_clock: FrozenClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frozen_clock.current = NOW
+    with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        seed_old_and_new(db)
+    monkeypatch.setattr(maintenance, "uptime", lambda: 5.0)
+    assert _run(app_client, settings) == 0  # first start ever: someone may still turn it off
+    monkeypatch.setattr(maintenance, "uptime", lambda: 7200.0)
+    assert _run(app_client, settings) == 1
+    monkeypatch.setattr(maintenance, "uptime", lambda: 5.0)
+    frozen_clock.current += timedelta(days=2)
+    assert _run(app_client, settings) == 1  # an ordinary restart
+    frozen_clock.current += timedelta(days=400)  # a machine that woke up with a wrong clock
+    assert _run(app_client, settings) == 0
+    assert _count(app_client, Run) == 1
 
 
 def test_old_data_leaves_once_a_day(
@@ -149,3 +175,17 @@ def test_an_export_continues_where_the_last_one_stopped(
     assert cli.main(["audit", "export", "--output", str(out)]) == 2  # never overwrites
     assert out.read_bytes() == before
     assert "ativo" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("cli_env")
+def test_a_failed_export_leaves_no_half_file(
+    app_client: TestClient, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing(_db: Any, _after: int) -> Any:
+        yield "{}"
+        raise OSError("disk full")
+
+    monkeypatch.setattr(audit_export, "lines", failing)
+    out = tmp_path / "auditoria.jsonl"
+    assert cli.main(["audit", "export", "--output", str(out)]) == 2
+    assert not out.exists()
