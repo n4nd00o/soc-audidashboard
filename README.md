@@ -310,7 +310,8 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
 ## Contribuindo e segurança
 
 Veja [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) e
-[SECURITY.md](SECURITY.md). Vulnerabilidades: use o relato privado do GitHub, nunca issues públicas.
+[SECURITY.md](SECURITY.md). Vulnerabilidades: use o relato privado do GitHub, nunca issues públicas. Autoavaliação [OWASP ASVS nível 2](docs/security/asvs.md), com o que falta, e
+[modelo de ameaças](docs/security/threat-model.md).
 
 ## Licença
 

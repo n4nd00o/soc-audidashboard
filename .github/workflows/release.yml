@@ -312,6 +312,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+      actions: read # results of the security checks on this commit
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
@@ -351,10 +352,21 @@ jobs:
             -o artifacts/sbom-python.cdx.json
           python3 -c "import json; d = json.load(open('artifacts/sbom-python.cdx.json')); assert d['bomFormat'] == 'CycloneDX' and d['components']"
 
+      # Fails, and nothing is published, unless every security check is green on this commit. If one
+      # is still running or was flaky, wait or re-run it on main, then re-run this job.
+      - name: Security report
+        run: |
+          gh run list --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --limit 100 \
+            --json workflowName,conclusion,event,headSha,createdAt,url > "$RUNNER_TEMP/runs.json"
+          python3 tools/security_report.py --tag "$TAG" --commit "$GITHUB_SHA" \
+            --runs "$RUNNER_TEMP/runs.json" --sbom artifacts/sbom-python.cdx.json \
+            --out artifacts/security-report.md
+
       - name: Checksums
         run: |
           cd artifacts
-          sha256sum audidash-desktop-* docker-compose.yml sbom-python.cdx.json > SHA256SUMS.txt
+          sha256sum audidash-desktop-* docker-compose.yml sbom-python.cdx.json \
+            security-report.md > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Signed provenance for every release file (Sigstore)
@@ -364,6 +376,7 @@ jobs:
             artifacts/audidash-desktop-*
             artifacts/docker-compose.yml
             artifacts/sbom-python.cdx.json
+            artifacts/security-report.md
             artifacts/SHA256SUMS.txt
 
       - name: Create the release if missing (prerelease) and upload

@@ -28,6 +28,11 @@ This tool must only be used against systems you own or are explicitly authorized
 > audited by third parties. / Escopo: servidor e `deploy/` em `0.2.0-alpha.1`; projeto estudantil,
 > sem auditoria externa.
 
+The whole project's threat model is in [docs/security/threat-model.md](docs/security/threat-model.md)
+and the OWASP ASVS level 2 self-assessment, gaps included, in
+[docs/security/asvs.md](docs/security/asvs.md). Each release carries a `security-report.md`. /
+Modelo de ameaças completo, autoavaliação ASVS (com o que falta) e relatório por release.
+
 ### Trust boundaries / Fronteiras de confiança
 
 | Boundary | Protection | Trust placed in it |

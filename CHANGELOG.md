@@ -12,6 +12,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
   OSV-Scanner, Trivy on the images, dependency review on pull requests, and this repository's
   own Scorecard. Every action is pinned by commit SHA and every image by digest. Releases carry
   a CycloneDX SBOM and Sigstore provenance for every file.
+- Security evidence: OWASP ASVS 4.0.3 level 2 self-assessment (`docs/security/asvs.md`, all 259
+  requirements, evidence checked by CI) and a STRIDE threat model (`docs/security/threat-model.md`).
+- Every release carries a signed `security-report.md`, and is not published unless CI, Code
+  scanning, CodeQL, Gitleaks and Supply chain are green on its commit.
 - **Fixed:** the findings list stayed in the browser's `localStorage` after sign-out (htmx history
   cache). It is off now and older copies are removed on the next visit; every page and API answer
   is `no-store` and sign-out asks the browser to drop its cache.
