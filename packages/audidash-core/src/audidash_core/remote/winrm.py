@@ -186,9 +186,9 @@ class WinrmTransport:
             password=self._password or None,
             ssl=True,
             auth=self._auth,
-            # pypsrp's annotation says bool; it also takes a CA bundle path (requests ``verify``).
+            # A CA bundle path (requests ``verify``), or True for the default trust store.
             # An explicit path also stops REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE from replacing it.
-            cert_validation=verify,  # type: ignore[arg-type]
+            cert_validation=verify,
             no_proxy=True,  # HTTP(S)_PROXY from the environment must not see the traffic
             connection_timeout=max(1, min(math.ceil(deadline - time.monotonic()), _MAX_CONNECT_S)),
             operation_timeout=_OPERATION_TIMEOUT_S,
