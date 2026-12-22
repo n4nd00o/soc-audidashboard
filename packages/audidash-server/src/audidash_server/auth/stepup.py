@@ -34,7 +34,8 @@ class ConfirmationRequired(Exception):
 
 
 def return_page(raw: str) -> str:
-    return raw if raw in RETURN_PAGES else "/"
+    """Our own constant that equals `raw`, or the home page; the text received is never returned."""
+    return next((page for page in RETURN_PAGES if page == raw), "/")
 
 
 def confirm_url(page: str) -> str:

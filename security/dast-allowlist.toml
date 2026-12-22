@@ -24,3 +24,9 @@ pluginid = "40038"
 path = "/"
 params = [""]
 reason = "Bypassing 403, false positive: ZAP asks for / with an X-Original-URL or X-Rewrite-URL header naming a refused page and reads the 200 as a bypass. That 200 is the home page itself: neither Caddy nor the server reads those headers, and test_url_override_headers_never_reach_another_page gets the same page with and without them. Any other path still fails."
+
+[[zap]]
+pluginid = "40038"
+path = "/users"
+params = [""]
+reason = "Bypassing 403, false positive: the scan is signed in as an administrator. A POST to /users with a bad form token is refused (403), ZAP repeats the address as a GET and the page opens (200), as it should for that role. test_no_header_or_path_trick_opens_the_users_page tries the usual tricks as a viewer and without the token: all refused."

@@ -212,3 +212,43 @@ def test_url_override_headers_never_reach_another_page(
     override = {**HTML, header: "/cli-access/code"}
     assert app_client.post("/", data={"csrf_token": token}, headers=override).status_code == 405
     assert "login.code.issue" not in _actions(app_client)
+
+
+TRICK_HEADERS = [
+    {"X-Forwarded-For": "127.0.0.1"},
+    {"X-Real-IP": "127.0.0.1"},
+    {"X-Custom-IP-Authorization": "127.0.0.1"},
+    {"X-Forwarded-Host": "localhost"},
+    {"X-Original-URL": "/users"},
+    {"X-Rewrite-URL": "/users"},
+    {"X-HTTP-Method-Override": "GET"},
+    {"Referer": "https://testserver/users"},
+]
+TRICK_PATHS = [
+    "/%2e/users", "/users/.", "/./users", "//users", "/users%20", "/users%09", "/users..;/",
+    "/users;/", "/users/", "/USERS", "/users.json", "/users?", "/users%2f", "/x/../users",
+]  # fmt: skip
+
+
+def test_no_header_or_path_trick_opens_the_users_page(
+    app_client: TestClient, make_user: MakeUser, login: LoginFn, frozen_clock: FrozenClock
+) -> None:
+    """ZAP 40038 on /users (security/dast-allowlist.toml): roles and tokens hold regardless."""
+    viewer = make_user("leitora", Role.viewer)
+    login(viewer.username, viewer.password, viewer.code(frozen_clock.current))
+    for headers in TRICK_HEADERS:
+        assert app_client.get("/users", headers={**HTML, **headers}).status_code == 403, headers
+        refused = app_client.post("/users", data={"username": "x"}, headers={**HTML, **headers})
+        assert refused.status_code == 403, headers
+    base = str(app_client.base_url).rstrip("/")  # a bare "//users" would name another host
+    for path in TRICK_PATHS:
+        assert app_client.get(base + path, headers=HTML).status_code in (403, 404), path
+
+
+def test_a_form_without_its_token_is_refused_whatever_the_headers(
+    app_client: TestClient, admin: AuthUser
+) -> None:
+    for headers in TRICK_HEADERS:
+        data = {"username": "sem-token", "role": "viewer"}
+        assert app_client.post("/users", data=data, headers=headers).status_code == 403, headers
+    assert _count(app_client, User) == 1
