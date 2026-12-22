@@ -210,12 +210,12 @@ def reset_admin(username: str, *, password_stdin: bool = False) -> int:
 
 
 def audit_verify() -> int:
-    settings = Settings()
-    if not settings.database_url:
-        return _err("AUDIDASH_DATABASE_URL is missing")
     try:
+        settings = _ops_settings()  # without the server key every seal would look wrong
         with _db(settings) as db:
             verdict = audit_guard.check(db, settings)
+    except ValueError as exc:
+        return _fail(str(exc))
     except SQLAlchemyError as exc:
         return _fail(f"banco de dados inacessível ({type(exc).__name__})")
     if verdict.anchor_problem:
@@ -224,10 +224,12 @@ def audit_verify() -> int:
         print(f"audit chain BROKEN at seq {verdict.bad_seq}")
     elif verdict.cut:
         print("audit chain BROKEN: entries were removed from the end")
+    elif not verdict.anchored:
+        print("audit chain UNCONFIRMED: the hashes are right, but no anchor file was found")
     else:
         old = f", {verdict.unprotected} from before the seal" if verdict.unprotected else ""
         print(f"audit chain OK ({verdict.total} entries{old})")
-    return 0 if verdict.ok else 1
+    return 0 if verdict.ok and verdict.anchored else 1
 
 
 def audit_accept_restore() -> int:
@@ -254,6 +256,16 @@ def _write_export(db: DbSession, out: IO[str], after_seq: int) -> int:
     return count
 
 
+def _export_file(db: DbSession, output: Path, after_seq: int) -> int:
+    fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            return _write_export(db, handle, after_seq)
+    except BaseException:
+        output.unlink(missing_ok=True)  # half an export must not pass for a whole one
+        raise
+
+
 def audit_export_lines(*, output: Path | None, after_seq: int) -> int:
     """Write the audit log as JSON Lines to a new owner-only file, or to stdout."""
     try:
@@ -262,9 +274,7 @@ def audit_export_lines(*, output: Path | None, after_seq: int) -> int:
             if output is None:
                 count = _write_export(db, sys.stdout, after_seq)
             else:
-                fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-                    count = _write_export(db, handle, after_seq)
+                count = _export_file(db, output, after_seq)
             audit.record(
                 db,
                 action="audit.export",

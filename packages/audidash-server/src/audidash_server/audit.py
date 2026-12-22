@@ -148,23 +148,31 @@ def record(
     return entry
 
 
-def _seal_ok(entry: AuditEntry, key: bytes, sealed_from: int) -> bool:
-    if entry.seal is None:
-        return entry.seq < sealed_from
-    return hmac.compare_digest(entry.seal, seal(key, entry.row_hash))
+def _seal_ok(entry: AuditEntry, key: bytes) -> bool:
+    # Bytes: compare_digest refuses text outside ASCII, and this comes from the database.
+    expected = seal(key, entry.row_hash).encode()
+    return entry.seal is not None and hmac.compare_digest(entry.seal.encode(), expected)
 
 
-def verify_chain(db: DbSession, *, key: bytes | None = None, sealed_from: int = 0) -> int | None:
+def verify_chain(
+    db: DbSession, *, key: bytes | None = None, legacy_hash: str = GENESIS_HASH
+) -> int | None:
     """The first `seq` whose link, content or (with `key`) seal is wrong, None when intact.
 
-    Entries before `sealed_from` may have no seal; a seal that is there must be right.
+    `legacy_hash` is the hash of the last entry written before seals existed. Entries may lack a
+    seal only up to exactly that one: its number would prove nothing, since whoever writes to the
+    database chooses it, but its hash commits to everything before it.
     """
     expected_prev = GENESIS_HASH
+    legacy = key is not None and legacy_hash != GENESIS_HASH
+    seq = 0
     rows = db.scalars(select(AuditEntry).order_by(AuditEntry.seq).execution_options(yield_per=1000))
     for entry in rows:
-        if entry.prev_hash != expected_prev or entry.row_hash != _entry_hash(entry):
-            return int(entry.seq)
-        if key is not None and not _seal_ok(entry, key, sealed_from):
-            return int(entry.seq)
+        seq = int(entry.seq)
+        if seq <= 0 or entry.prev_hash != expected_prev or entry.row_hash != _entry_hash(entry):
+            return seq
+        if key is not None and (entry.seal is not None if legacy else not _seal_ok(entry, key)):
+            return seq
         expected_prev = entry.row_hash
-    return None
+        legacy = legacy and entry.row_hash != legacy_hash
+    return seq if legacy else None  # the old entries we know about are not there

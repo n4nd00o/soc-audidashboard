@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from dataclasses import asdict, dataclass
@@ -39,7 +40,7 @@ class AnchorError(ValueError):
 
 @dataclass(frozen=True)
 class Anchor:
-    protected_from: int  # entries before this one may have no seal (written by older versions)
+    legacy_hash: str  # the last entry without a seal (older versions); genesis when none
     seq: int  # this entry must exist...
     row_hash: str  # ...with this hash; seq 0 and the genesis hash mean an empty log
 
@@ -51,10 +52,15 @@ class Verdict:
     bad_seq: int | None = None
     cut: bool = False  # the anchored entry is gone: the end of the log was removed
     anchor_problem: bool = False
+    anchored: bool = True  # False: nothing outside the database vouches for old or cut entries
 
     @property
     def ok(self) -> bool:
         return self.bad_seq is None and not self.cut and not self.anchor_problem
+
+
+def _is_hash(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
 def _load(data_dir: Path) -> Anchor | None:
@@ -67,8 +73,8 @@ def _load(data_dir: Path) -> Anchor | None:
         return None
     except (OSError, ValueError, TypeError) as exc:
         raise AnchorError(type(exc).__name__) from None
-    numbers = (anchor.protected_from, anchor.seq)
-    if any(type(n) is not int or n < 0 for n in numbers) or not isinstance(anchor.row_hash, str):
+    hashes = (anchor.legacy_hash, anchor.row_hash)
+    if type(anchor.seq) is not int or anchor.seq < 0 or not all(_is_hash(h) for h in hashes):
         raise AnchorError("unexpected values")
     return anchor
 
@@ -99,10 +105,10 @@ def _last(db: DbSession) -> tuple[int, str]:
     return (int(row.seq), row.row_hash) if row is not None else (0, audit.GENESIS_HASH)
 
 
-def _first_sealed(db: DbSession) -> int:
-    """Where the seals begin: the first sealed entry, or the next one to be written."""
-    first = db.scalar(select(func.min(AuditEntry.seq)).where(AuditEntry.seal.is_not(None)))
-    return int(first) if first is not None else _last(db)[0] + 1
+def _legacy_hash(db: DbSession) -> str:
+    """The last entry without a seal, according to the database itself (first start only)."""
+    query = select(AuditEntry.row_hash).where(AuditEntry.seal.is_(None))
+    return db.scalar(query.order_by(AuditEntry.seq.desc()).limit(1)) or audit.GENESIS_HASH
 
 
 def _is_cut(db: DbSession, anchor: Anchor) -> bool:
@@ -113,14 +119,15 @@ def _is_cut(db: DbSession, anchor: Anchor) -> bool:
 
 
 def _check(db: DbSession, settings: Settings, anchor: Anchor | None) -> Verdict:
-    protected_from = anchor.protected_from if anchor is not None else _first_sealed(db)
+    legacy_hash = anchor.legacy_hash if anchor is not None else _legacy_hash(db)
     key = audit.seal_key(settings.secret_key.get_secret_value())
     counted = select(func.count()).select_from(AuditEntry)
     return Verdict(
         total=db.scalar(counted) or 0,
         unprotected=db.scalar(counted.where(AuditEntry.seal.is_(None))) or 0,
-        bad_seq=audit.verify_chain(db, key=key, sealed_from=protected_from),
+        bad_seq=audit.verify_chain(db, key=key, legacy_hash=legacy_hash),
         cut=anchor is not None and _is_cut(db, anchor),
+        anchored=anchor is not None,
     )
 
 
@@ -141,11 +148,11 @@ def advance(db: DbSession, settings: Settings) -> bool:
         logger.error("the audit anchor file is damaged (%s): kept as it is", exc)
         return False
     seq, row_hash = _last(db)  # before the check: entries written meanwhile wait for the next move
-    protected_from = anchor.protected_from if anchor is not None else _first_sealed(db)
+    legacy_hash = anchor.legacy_hash if anchor is not None else _legacy_hash(db)
     if not _check(db, settings, anchor).ok:
         logger.error("the audit log does not pass its integrity check: the anchor stays put")
         return False
-    _save(settings.data_dir, Anchor(protected_from, seq, row_hash))
+    _save(settings.data_dir, Anchor(legacy_hash, seq, row_hash))
     return True
 
 
@@ -155,8 +162,8 @@ def accept_restore(db: DbSession, settings: Settings) -> bool:
         anchor = _load(settings.data_dir)
     except AnchorError:
         anchor = None
-    protected_from = anchor.protected_from if anchor is not None else _first_sealed(db)
-    verdict = _check(db, settings, Anchor(protected_from, 0, audit.GENESIS_HASH))
+    legacy_hash = anchor.legacy_hash if anchor is not None else _legacy_hash(db)
+    verdict = _check(db, settings, Anchor(legacy_hash, 0, audit.GENESIS_HASH))
     if not verdict.ok:
         return False
     audit.record(
@@ -168,5 +175,5 @@ def accept_restore(db: DbSession, settings: Settings) -> bool:
         details={"entries": verdict.total},
     )
     db.commit()
-    _save(settings.data_dir, Anchor(protected_from, *_last(db)))
+    _save(settings.data_dir, Anchor(legacy_hash, *_last(db)))
     return True

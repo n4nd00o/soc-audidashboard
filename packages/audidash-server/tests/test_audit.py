@@ -1,7 +1,7 @@
 from typing import Any
 
 import pytest
-from audidash_server import audit, cli
+from audidash_server import audit, audit_guard, cli
 from audidash_server.audit import GENESIS_HASH, record, verify_chain
 from audidash_server.models import AuditEntry
 from audidash_server.settings import Settings
@@ -122,11 +122,19 @@ def test_login_success_audited(
         assert verify_chain(s) is None
 
 
+def _verify_env(monkeypatch: pytest.MonkeyPatch, url: str, data_dir: Any) -> None:
+    monkeypatch.setenv("AUDIDASH_DATABASE_URL", url)
+    monkeypatch.setenv("AUDIDASH_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("AUDIDASH_DEV_MODE", "1")
+    monkeypatch.setenv("AUDIDASH_CA_PASSPHRASE", "x" * 32)
+
+
 def test_cli_audit_verify_ok_and_broken(
     settings: Settings, db_session: DbSession, monkeypatch: pytest.MonkeyPatch, capsys: Any
 ) -> None:
-    monkeypatch.setenv("AUDIDASH_DATABASE_URL", settings.database_url)
+    _verify_env(monkeypatch, settings.database_url, settings.data_dir)
     _add(db_session, 3)
+    assert audit_guard.advance(db_session, settings)
     assert cli.main(["audit", "verify"]) == 0
     assert "audit chain OK (3 entries, 3 from before the seal)" in capsys.readouterr().out
 
@@ -222,7 +230,7 @@ def test_non_utc_aware_clock_roundtrips(
 def test_cli_audit_verify_unreachable_db(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any
 ) -> None:
-    monkeypatch.setenv("AUDIDASH_DATABASE_URL", f"sqlite:///{(tmp_path / 'empty.db').as_posix()}")
+    _verify_env(monkeypatch, f"sqlite:///{(tmp_path / 'empty.db').as_posix()}", tmp_path)
     assert cli.main(["audit", "verify"]) == 2  # no audit_log table
     err = capsys.readouterr().err
     assert err.count("\n") == 1 and "Traceback" not in err

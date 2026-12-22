@@ -9,7 +9,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ### Added
 - **Data is now deleted by itself:** once a day the server removes runs and findings older than
   `AUDIDASH_RETENTION_DAYS` (365) and expired sign-in data. Before, only `audidash-server purge`
-  did it. Set `AUDIDASH_RETENTION_AUTO=0` before upgrading to keep older data.
+  did it. The first cleaning waits about an hour after the start. Set
+  `AUDIDASH_RETENTION_AUTO=0` before upgrading to keep older data.
 - Backup and restore guide (`docs/backup.md`), run by CI on every change.
 - `audidash-server audit export` writes the audit log as JSON Lines, hashes included.
 

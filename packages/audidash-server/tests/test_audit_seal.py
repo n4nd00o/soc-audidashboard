@@ -124,7 +124,7 @@ def test_another_key_does_not_validate_the_log(db: DbSession, sealed: Settings) 
 
 
 @pytest.mark.parametrize(
-    "content", [b"", b"{}", b"[1]", b"\xff", b'{"seq": "1", "row_hash": "", "legacy_hash": ""}']
+    "content", [b"", b"{}", b"[1]", b"\xff", b'{"seq": 1, "row_hash": "", "legacy_hash": ""}']
 )
 def test_a_damaged_anchor_is_a_failure_not_a_fresh_start(
     db: DbSession, sealed: Settings, content: bytes
@@ -254,7 +254,6 @@ def test_a_forged_log_with_low_numbers_fails_on_a_new_server(
     audit_guard.advance(db, sealed)  # started with an empty log
     _add(db, 3)
     _replace_everything(db, range(-2, 1))
-    assert audit.verify_chain(db) is None
     assert not audit_guard.check(db, sealed).ok
     assert not audit_guard.accept_restore(db, sealed)
 

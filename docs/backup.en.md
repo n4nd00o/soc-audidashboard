@@ -14,11 +14,17 @@ docker compose stop
 ```
 
 ```bash
-docker run --rm --user 0 --network none --entrypoint sh -v audidash_db_data:/v/db_data:ro -v audidash_server_data:/v/server_data:ro -v audidash_secrets:/v/secrets:ro -v "${PWD}:/backup" $(docker compose images -q db) -c "umask 077 && tar -czf /backup/audidash-backup.tar.gz -C /v ."
+docker run --rm --user 0 --network none --entrypoint sh -v audidash_db_data:/v/db_data:ro -v audidash_server_data:/v/server_data:ro -v audidash_secrets:/v/secrets:ro -v "${PWD}:/backup" $(docker compose images -q db) -c "umask 077 && tar -czf /backup/audidash-backup.tmp -C /v . && tar -tzf /backup/audidash-backup.tmp > /dev/null && mv /backup/audidash-backup.tmp /backup/audidash-backup.tar.gz"
 ```
 
 ```bash
 docker compose up -d
+```
+
+On Linux the file belongs to root. To be able to copy it:
+
+```bash
+sudo chown "$USER" audidash-backup.tar.gz
 ```
 
 Keep `audidash-backup.tar.gz` (and `.env`, if you made one) somewhere else, **encrypted**: it holds
@@ -35,7 +41,7 @@ docker compose create
 ```
 
 ```bash
-docker run --rm --user 0 --network none --entrypoint sh -v audidash_db_data:/v/db_data -v audidash_server_data:/v/server_data -v audidash_secrets:/v/secrets -v "${PWD}:/backup" $(docker compose images -q db) -c "tar -xzf /backup/audidash-backup.tar.gz -C /v"
+docker run --rm --user 0 --network none --entrypoint sh -v audidash_db_data:/v/db_data -v audidash_server_data:/v/server_data -v audidash_secrets:/v/secrets -v "${PWD}:/backup" $(docker compose images -q db) -c "if [ -e /v/db_data/PG_VERSION ]; then echo 'there is a database here already: nothing was restored'; exit 1; fi; tar -xzf /backup/audidash-backup.tar.gz -C /v"
 ```
 
 ```bash
@@ -60,6 +66,9 @@ docker compose exec server audidash-server audit accept-restore
 
 The command refuses an altered log and records the acceptance in it. If you did **not** restore
 anything, do not accept it: treat it as a possible attack.
+
+The server key (`AUDIDASH_SECRET_KEY`) also seals the audit log. If it is replaced by hand, the check
+fails from the first sealed entry on.
 
 ## Take the audit log out
 

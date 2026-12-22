@@ -12,6 +12,7 @@
   {% if verdict %}
     {% if verdict.ok %}
     <p class="hint" role="status">Integridade verificada: a cadeia de auditoria está íntegra.{% if verdict.unprotected %} As {{ verdict.unprotected }} entradas mais antigas são de uma versão anterior, sem o selo de proteção.{% endif %}</p>
+    {% if not verdict.anchored %}<p class="error" role="alert">Não há arquivo de âncora: não dá para saber se registros antigos foram trocados ou se os últimos foram apagados.</p>{% endif %}
     {% elif verdict.anchor_problem %}
     <p class="error" role="alert">O arquivo de âncora da auditoria está danificado: não dá para saber se registros foram apagados.</p>
     {% elif verdict.bad_seq is not none %}
