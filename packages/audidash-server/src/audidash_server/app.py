@@ -36,7 +36,7 @@ from audidash_server.auth.sessions import (
 )
 from audidash_server.auth.sso_routes import router as sso_router
 from audidash_server.auth.stepup import ConfirmationRequired, confirmation_handler
-from audidash_server.db import init_db, make_engine, make_sessionmaker
+from audidash_server.db import init_db, make_sessionmaker, open_engine
 from audidash_server.security_headers import SecurityHeadersMiddleware
 from audidash_server.services import maintenance
 from audidash_server.settings import Settings
@@ -79,24 +79,21 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         worker.start()
     app.state.alert_worker = worker
-    cleaner = None
-    if settings.retention_auto:
-        cleaner = AlertWorker(
-            app.state.sessionmaker,
-            settings,
-            interval_s=maintenance.POLL_SECONDS,
-            run=maintenance.run_once,
-            name="maintenance",
-        )
-        cleaner.start()
+    cleaner = AlertWorker(
+        app.state.sessionmaker,
+        settings,
+        interval_s=maintenance.POLL_SECONDS,
+        run=maintenance.run_once,
+        name="maintenance",
+    )
+    cleaner.start()
     app.state.maintenance_worker = cleaner
     try:
         yield
     finally:
         if worker is not None:
             await asyncio.to_thread(worker.stop)  # never block the event loop on the join
-        if cleaner is not None:
-            await asyncio.to_thread(cleaner.stop)
+        await asyncio.to_thread(cleaner.stop)
         if app.state.oidc is not None:
             app.state.oidc.close()
         app.state.engine.dispose()
@@ -141,7 +138,7 @@ def create_app(settings: Settings) -> FastAPI:
         openapi_url="/openapi.json" if docs else None,
     )
     app.state.settings = settings
-    engine = make_engine(settings.database_url)
+    engine = open_engine(settings)
     if settings.dev_mode and settings.database_url.startswith("sqlite"):
         init_db(engine)  # dev convenience; production schema comes from Alembic only
     app.state.engine = engine

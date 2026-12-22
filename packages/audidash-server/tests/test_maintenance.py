@@ -88,7 +88,7 @@ def test_the_server_starts_and_stops_the_cleaner(settings: Settings) -> None:
     assert not worker.alive
     off = create_app(settings.model_copy(update={"retention_auto": False}))
     with TestClient(off):
-        assert off.state.maintenance_worker is None
+        assert off.state.maintenance_worker.alive  # it still moves the audit anchor
 
 
 @pytest.mark.parametrize("days", [0, -1])
@@ -129,7 +129,7 @@ def test_the_audit_log_is_exported_as_json_lines(
     assert rows[1]["prev_hash"] == rows[0]["row_hash"]
     assert set(rows[0]) == {
         "seq", "at", "actor_user_id", "actor_device_id", "action", "target", "details",
-        "prev_hash", "row_hash",
+        "prev_hash", "row_hash", "seal",
     }  # fmt: skip
     with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
         last = db.scalars(select(AuditEntry).order_by(AuditEntry.seq.desc())).first()

@@ -452,6 +452,26 @@ jobs:
             https://localhost:8443/setup)" = "404"
           rm -f setup.html
 
+      - name: Back up, delete everything and restore, with the commands of docs/backup.md
+        run: |
+          docker compose exec -T server audidash-server audit verify | tee "$RUNNER_TEMP/before"
+          block() { grep -F "docker run --rm --user 0" ../../docs/backup.md | sed -n "$1p"; }
+          docker compose stop
+          eval "$(block 1)"
+          docker compose down -v
+          docker compose create
+          eval "$(block 2)"
+          docker compose up -d
+          # The same CA and the same accounts are back, and the audit log still passes.
+          curl -fsS --cacert "$RUNNER_TEMP/ca.crt" --retry 60 --retry-all-errors \
+            --retry-delay 2 https://localhost:8443/healthz
+          test "$(curl -s --cacert "$RUNNER_TEMP/ca.crt" -o /dev/null -w '%{http_code}' \
+            https://localhost:8443/setup)" = "404"
+          docker compose exec -T server audidash-server audit verify | tee "$RUNNER_TEMP/after"
+          diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+          docker compose exec -T server audidash-server audit export | grep -c setup.admin_created
+          sudo rm -f audidash-backup.tar.gz
+
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color

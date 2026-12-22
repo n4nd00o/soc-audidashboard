@@ -1,4 +1,4 @@
-"""Daily housekeeping inside the server: the retention purge and expired sign-in data.
+"""Daily housekeeping inside the server: audit anchor, retention purge, expired sign-in data.
 
 Runs in a background thread. Every process wakes up once an hour; an advisory lock and the last
 audited purge make sure only one of them cleans, and only once a day.
@@ -12,7 +12,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.orm import sessionmaker
 
-from audidash_server import clock
+from audidash_server import audit_guard, clock
 from audidash_server.models import ApiToken, AuditEntry, LoginCode, Session
 from audidash_server.services import retention
 from audidash_server.settings import Settings
@@ -45,11 +45,19 @@ def _drop_expired_sign_ins(db: DbSession, settings: Settings) -> None:
     db.execute(delete(LoginCode).where(LoginCode.expires_at <= now))
 
 
+def _advance_anchor(db: DbSession, settings: Settings) -> None:
+    """Once a day by the file's own age; a log that fails the check is reported every hour."""
+    age = audit_guard.anchor_age(settings.data_dir)
+    if age is None or age >= INTERVAL.total_seconds():
+        audit_guard.advance(db, settings)
+
+
 def run_once(maker: sessionmaker[DbSession], settings: Settings) -> int:
     """Clean if it is time to (1) or do nothing (0)."""
-    if not settings.retention_auto:
-        return 0
     with maker() as db:
+        _advance_anchor(db, settings)
+        if not settings.retention_auto:
+            return 0
         if not _alone(db) or not _due(db):
             return 0
         _drop_expired_sign_ins(db, settings)

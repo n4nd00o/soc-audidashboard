@@ -91,7 +91,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 | Ameaça | Controle | O que sobra |
 |---|---|---|
 | Negar uma ação | Auditoria com usuário, dispositivo e horário, inclusive acessos negados | Leituras comuns não são registradas |
-| Apagar rastros no banco | Entradas encadeadas por hash | A cadeia não usa chave: quem escreve no banco pode refazê-la inteira; não há cópia externa nem envio a um SIEM |
+| Apagar rastros no banco | Entradas encadeadas por hash, seladas com chave fora do banco; âncora diária em arquivo | Registros feitos depois da última âncora podem ser cortados do fim |
 
 ### Expor informação
 

@@ -18,7 +18,9 @@ from fastapi import Request
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from audidash_server.audit import SEAL_KEY_OPTION, seal_key
 from audidash_server.models import Base
+from audidash_server.settings import Settings
 
 PACKAGE_DIR = Path(__file__).parent
 MIGRATIONS_DIR = PACKAGE_DIR / "migrations"
@@ -37,6 +39,14 @@ def make_engine(database_url: str) -> Engine:
 
         return engine
     return create_engine(database_url, pool_pre_ping=True)
+
+
+def open_engine(settings: Settings) -> Engine:
+    """The engine the server and its commands use: audit entries written through it are sealed."""
+    engine = make_engine(settings.database_url)
+    key = seal_key(settings.secret_key.get_secret_value())
+    engine.update_execution_options(**{SEAL_KEY_OPTION: key})
+    return engine
 
 
 def make_sessionmaker(engine: Engine) -> sessionmaker[Session]:

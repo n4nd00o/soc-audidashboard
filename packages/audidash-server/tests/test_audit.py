@@ -128,7 +128,7 @@ def test_cli_audit_verify_ok_and_broken(
     monkeypatch.setenv("AUDIDASH_DATABASE_URL", settings.database_url)
     _add(db_session, 3)
     assert cli.main(["audit", "verify"]) == 0
-    assert "audit chain OK (3 entries)" in capsys.readouterr().out
+    assert "audit chain OK (3 entries, 3 from before the seal)" in capsys.readouterr().out
 
     db_session.execute(
         update(AuditEntry).where(AuditEntry.seq == 2).values(details={"name": "forjado"})

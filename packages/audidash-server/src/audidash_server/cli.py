@@ -15,11 +15,11 @@ from typing import IO
 
 import segno
 from cryptography import x509
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DbSession
 
-from audidash_server import audit, clock, secrets_files
+from audidash_server import audit, audit_guard, clock, secrets_files
 from audidash_server.auth import first_admin, recovery
 from audidash_server.auth.passwords import (
     USERNAME_RE,
@@ -36,8 +36,8 @@ from audidash_server.ca import (
     replace_ca,
     server_cert_problem,
 )
-from audidash_server.db import init_db, make_engine
-from audidash_server.models import AuditEntry, Role, User
+from audidash_server.db import init_db, open_engine
+from audidash_server.models import Role, User
 from audidash_server.services import audit_export, retention
 from audidash_server.services.enrollment import create_enrollment_token
 from audidash_server.settings import Settings
@@ -127,7 +127,7 @@ def create_admin(
     created = False
     try:
         secret = totp_secret_new()
-        engine = make_engine(settings.database_url)
+        engine = open_engine(settings)
         try:
             if settings.dev_mode and settings.database_url.startswith("sqlite"):
                 init_db(engine)  # same dev convenience as the app; production uses Alembic
@@ -185,7 +185,7 @@ def reset_admin(username: str, *, password_stdin: bool = False) -> int:
     password = _read_passwords(username, from_stdin=password_stdin)
     if not isinstance(password, str):
         return password
-    engine = make_engine(settings.database_url)
+    engine = open_engine(settings)
     try:
         with DbSession(engine) as db:
             user = db.scalars(select(User).where(User.username == username)).first()
@@ -210,23 +210,39 @@ def reset_admin(username: str, *, password_stdin: bool = False) -> int:
 
 
 def audit_verify() -> int:
-    database_url = Settings().database_url
-    if not database_url:
+    settings = Settings()
+    if not settings.database_url:
         return _err("AUDIDASH_DATABASE_URL is missing")
-    engine = make_engine(database_url)
     try:
-        with DbSession(engine) as db:
-            bad = audit.verify_chain(db)
-            total = db.scalar(select(func.count()).select_from(AuditEntry)) or 0
+        with _db(settings) as db:
+            verdict = audit_guard.check(db, settings)
     except SQLAlchemyError as exc:
-        print(f"erro: banco de dados inacessível ({type(exc).__name__})", file=sys.stderr)
-        return 2
-    finally:
-        engine.dispose()
-    if bad is not None:
-        print(f"audit chain BROKEN at seq {bad}")
-        return 1
-    print(f"audit chain OK ({total} entries)")
+        return _fail(f"banco de dados inacessível ({type(exc).__name__})")
+    if verdict.anchor_problem:
+        print("audit chain UNKNOWN: the anchor file is damaged")
+    elif verdict.bad_seq is not None:
+        print(f"audit chain BROKEN at seq {verdict.bad_seq}")
+    elif verdict.cut:
+        print("audit chain BROKEN: entries were removed from the end")
+    else:
+        old = f", {verdict.unprotected} from before the seal" if verdict.unprotected else ""
+        print(f"audit chain OK ({verdict.total} entries{old})")
+    return 0 if verdict.ok else 1
+
+
+def audit_accept_restore() -> int:
+    """After restoring a backup: take the restored log as the new reference, on the record."""
+    try:
+        settings = _ops_settings()
+        with _db(settings) as db:
+            accepted = audit_guard.accept_restore(db, settings)
+    except ValueError as exc:
+        return _fail(str(exc))
+    except SQLAlchemyError as exc:
+        return _fail(f"banco de dados inacessível ({type(exc).__name__})")
+    if not accepted:
+        return _err("the restored audit log has a wrong hash or seal; nothing was accepted")
+    print("restored audit log accepted")
     return 0
 
 
@@ -289,7 +305,7 @@ def _ops_settings(*, need_db: bool = True) -> Settings:
 
 @contextmanager
 def _db(settings: Settings) -> Iterator[DbSession]:
-    engine = make_engine(settings.database_url)
+    engine = open_engine(settings)
     try:
         with DbSession(engine) as db:
             yield db
@@ -488,6 +504,7 @@ def build_parser() -> argparse.ArgumentParser:
     audit_cmd = sub.add_parser("audit", help="audit log tools")
     audit_sub = audit_cmd.add_subparsers(dest="audit_command", required=True)
     audit_sub.add_parser("verify", help="verify the audit hash chain")
+    audit_sub.add_parser("accept-restore", help="accept the audit log of a restored backup")
     export_cmd = audit_sub.add_parser("export", help="write the audit log as JSON Lines")
     export_cmd.add_argument("--output", type=Path, help="new file (default: standard output)")
     export_cmd.add_argument("--after-seq", type=int, default=0, help="only entries after this one")
@@ -532,7 +549,7 @@ def setup_code() -> int:
     settings = Settings()  # no secret is needed: the code is only read or created
     if not settings.database_url:
         return _err("AUDIDASH_DATABASE_URL is missing")
-    engine = make_engine(settings.database_url)
+    engine = open_engine(settings)
     try:
         if settings.dev_mode and settings.database_url.startswith("sqlite"):
             init_db(engine)
@@ -578,6 +595,8 @@ def main(argv: list[str] | None = None) -> int:
         return reset_admin(args.username, password_stdin=args.password_stdin)
     if args.command == "audit" and args.audit_command == "verify":
         return audit_verify()
+    if args.command == "audit" and args.audit_command == "accept-restore":
+        return audit_accept_restore()
     if args.command == "audit" and args.audit_command == "export":
         return audit_export_lines(output=args.output, after_seq=args.after_seq)
     if args.command == "purge":

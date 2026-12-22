@@ -298,6 +298,8 @@ class AuditEntry(Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     prev_hash: Mapped[str] = mapped_column(String(64))
     row_hash: Mapped[str] = mapped_column(String(64))
+    # HMAC of row_hash (audit_guard.py); NULL only in entries written by older versions.
+    seal: Mapped[str | None] = mapped_column(String(64), default=None)
 
 
 class AlertChannelKind(StrEnum):

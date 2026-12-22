@@ -24,6 +24,7 @@ def _row(entry: AuditEntry) -> dict[str, Any]:
         "details": entry.details,
         "prev_hash": entry.prev_hash,
         "row_hash": entry.row_hash,
+        "seal": entry.seal,
     }
 
 

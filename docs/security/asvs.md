@@ -11,7 +11,7 @@ existe.
 
 | Atende | Parcial | Falta | Não se aplica | Total |
 |---|---|---|---|---|
-| 174 | 42 | 13 | 30 | 259 |
+| 176 | 40 | 13 | 30 | 259 |
 
 ## O que falta
 
@@ -231,7 +231,7 @@ existe.
 | V7.2.1 | Decisões de autenticação registradas | Parcial | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_every_failure_path_does_the_same_db_write` | Logins sim; certificado ou token da API recusado, limite de tentativas e cadastro do TOTP não. |
 | V7.2.2 | Acessos negados registrados | Parcial | [denied.py](../../packages/audidash-server/src/audidash_server/auth/denied.py)<br>[test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_a_refused_api_call_is_audited` | Recusas por perfil, uma por usuário e rota a cada 15 minutos; falhas de CSRF e de token não. |
 | V7.3.1 | Injeção em logs | Atende | [test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_audit_username_sanitized_and_bounded` |  |
-| V7.3.3 | Logs protegidos contra alteração | Parcial | [test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_modified_row_detected`<br>[test_admin_web.py](../../packages/audidash-server/tests/test_admin_web.py) `test_audit_forbidden_for_non_admin` | O encadeamento por hash não usa chave: detecta edições simples, mas quem escreve no banco pode refazer a cadeia inteira. |
+| V7.3.3 | Logs protegidos contra alteração | Atende | [test_audit_seal.py](../../packages/audidash-server/tests/test_audit_seal.py) `test_rebuilding_every_hash_no_longer_hides_a_change`<br>[test_audit_seal.py](../../packages/audidash-server/tests/test_audit_seal.py) `test_a_log_cut_at_the_end_is_noticed` | Selo com chave fora do banco e âncora em arquivo; o que for cortado depois da última âncora diária ainda não aparece. |
 | V7.3.4 | Horário em UTC | Atende | [clock.py](../../packages/audidash-server/src/audidash_server/clock.py) |  |
 | V7.4.1 | Erros genéricos para o usuário | Atende | [test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_security_headers_on_unhandled_500`<br>[errors.py](../../packages/audidash-server/src/audidash_server/api/errors.py) `def sanitized_errors` |  |
 | V7.4.2 | Tratamento de exceções | Atende | [errors.py](../../packages/audidash-server/src/audidash_server/api/errors.py)<br>[test_fuzz_server.py](../../packages/audidash-server/tests/test_fuzz_server.py) |  |
@@ -337,7 +337,7 @@ existe.
 | V14.1.1 | Build e implantação repetíveis | Atende | [release.yml](../../.github/workflows/release.yml)<br>[uv.lock](../../uv.lock) |  |
 | V14.1.2 | Proteções do compilador | Não se aplica | — | O projeto não compila código nativo próprio. |
 | V14.1.3 | Servidor endurecido | Atende | [docker-compose.yml](../../deploy/install/docker-compose.yml) `no-new-privileges`<br>[test_install_compose.py](../../deploy/tests/test_install_compose.py) |  |
-| V14.1.4 | Reimplantação e restauração | Parcial | [docker-compose.yml](../../deploy/install/docker-compose.yml)<br>[install.md](../../docs/install.md) | Reinstalar é um comando; falta o roteiro de backup e restauração do banco e da CA. |
+| V14.1.4 | Reimplantação e restauração | Atende | [docker-compose.yml](../../deploy/install/docker-compose.yml)<br>[install.md](../../docs/install.md)<br>[backup.md](../../docs/backup.md) | O CI faz backup, apaga tudo e restaura com os comandos do guia. |
 | V14.2.1 | Componentes atualizados | Atende | [dependabot.yml](../../.github/dependabot.yml)<br>[supply-chain.yml](../../.github/workflows/supply-chain.yml) |  |
 | V14.2.2 | Sem recursos desnecessários | Atende | [test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_docs_disabled_in_production` |  |
 | V14.2.3 | Integridade de recursos de CDN | Não se aplica | — | Nada vem de CDN. |
