@@ -136,7 +136,8 @@ def test_the_zap_scan_never_signs_itself_out_and_testssl_can_read_the_ca() -> No
     assert "globalexcludeurl.url_list.url(0).regex=.*/logout.*" in text
     assert "url(1).regex=.*/account/password.*" in text
     assert "url(2).regex=.*/account/sessions.*" in text
-    assert text.count("globalexcludeurl.url_list.url(") == 9  # nothing else is left out
+    assert "url(3).regex=.*/confirm$" in text
+    assert text.count("globalexcludeurl.url_list.url(") == 12  # nothing else is left out
     assert 'chmod 644 "$RUNNER_TEMP/tls/ca.crt"' in text
 
 

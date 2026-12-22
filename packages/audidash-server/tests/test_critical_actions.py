@@ -157,3 +157,28 @@ def test_htmx_and_json_callers_get_an_answer_they_understand(
     assert htmx.status_code == 403
     assert htmx.headers["HX-Redirect"] == "/confirm?next=/cli-access"
     assert app_client.post("/cli-access/code", data=data).status_code == 403
+
+
+@pytest.mark.parametrize("field", ["totp", "next"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "\x00",
+        "canary' OR '1'='1' -- ",
+        '"><script>canary()</script>',
+        "{{ 7*7 }}canary",
+        "canary\r\nSet-Cookie: a=b",
+        "canary" + "é😀" * 5000,
+        "１２３４５６",
+    ],
+)
+def test_hostile_confirmations_are_refused_without_an_echo(
+    app_client: TestClient, admin: AuthUser, frozen_clock: FrozenClock, field: str, value: str
+) -> None:
+    """This form is left out of the ZAP scan, which would end its own session on it."""
+    frozen_clock.current += LATER
+    response = _post(app_client, "/confirm", **{"totp": "000000", "next": "/users", field: value})
+    assert response.status_code == 401
+    assert "canary" not in response.text and "a=b" not in str(response.headers)
+    assert "identity.confirm" not in _actions(app_client)

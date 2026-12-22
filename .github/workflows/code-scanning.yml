@@ -97,8 +97,8 @@ jobs:
       - name: OWASP ZAP full scan (active, authenticated)
         run: |
           mkdir -p "$RUNNER_TEMP/zap" && chmod 777 "$RUNNER_TEMP/zap"
-          # Left out: signing out, and the two account forms that end the session after three wrong
-          # guesses (test_my_account.py attacks those). The account page itself is scanned.
+          # Left out: signing out, and the three forms that end the session after three wrong guesses
+          # (test_my_account.py and test_critical_actions.py attack those). Their pages are scanned.
           docker run --rm --network host -v "$RUNNER_TEMP/zap:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
             zap-full-scan.py -t https://localhost:8443/ -m 5 -T 30 -I -J zap.json \
@@ -116,7 +116,10 @@ jobs:
                 -config globalexcludeurl.url_list.url(1).enabled=true \
                 -config globalexcludeurl.url_list.url(2).regex=.*/account/sessions.* \
                 -config globalexcludeurl.url_list.url(2).description=account-sessions \
-                -config globalexcludeurl.url_list.url(2).enabled=true"
+                -config globalexcludeurl.url_list.url(2).enabled=true \
+                -config globalexcludeurl.url_list.url(3).regex=.*/confirm$ \
+                -config globalexcludeurl.url_list.url(3).description=confirm \
+                -config globalexcludeurl.url_list.url(3).enabled=true"
 
       - name: Still signed in after the scan (the authenticated pages were really tested)
         if: ${{ !cancelled() }}
