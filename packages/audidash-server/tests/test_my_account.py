@@ -344,3 +344,17 @@ def test_password_fields_offer_show_and_strength_without_third_parties(
     assert 'input[type="password"]' in script and "data-strength" in script
     assert "fetch(" not in script and "XMLHttpRequest" not in script  # nothing typed is sent
     assert "data-strength" in app_client.get("/account", headers=HTML).text
+
+
+def test_thousands_of_leaked_passwords_that_fit_the_policy_are_refused() -> None:
+    leaked = passwords.leaked_passwords()
+    assert len(leaked) >= 10_000
+    assert all(passwords.MIN_LENGTH <= len(p) <= passwords.MAX_LENGTH for p in leaked)
+    for sample in sorted(leaked)[::1000]:
+        with pytest.raises(passwords.WeakPasswordError):
+            passwords.validate_password(sample.upper(), "someone")
+
+
+def test_the_leaked_list_carries_nothing_that_identifies_a_person() -> None:
+    for entry in passwords.leaked_passwords():
+        assert "@" not in entry and not re.search(r"\d{7}", entry)  # e-mails, phones, documents
