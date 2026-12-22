@@ -103,6 +103,13 @@ control (RBAC) on every route; strict CSP/security headers (no inline scripts, n
 JavaScript: charts are server-rendered SVG, htmx is vendored); every security-relevant action goes
 to a hash-chained audit log (`audidash-server audit verify`).
 
+**Account page.** Changing the password asks for the current one and an unused TOTP code, with the
+same lockout, rate limit and audit as a login, then ends every other session, API token and login
+code of the account. A password chosen by an administrator only opens the page that replaces it.
+Sessions show the address and a short browser label; the User-Agent itself is never stored. /
+Trocar a senha pede a atual e um código novo e encerra os outros acessos; a senha escolhida por um
+administrador só abre a tela que a substitui.
+
 ### Device enrolment and first contact / Inscrição e primeiro contato
 
 An enrolment token is single-use and expires in 24 h. Next to the command, the devices page shows
