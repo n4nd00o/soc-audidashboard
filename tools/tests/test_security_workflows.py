@@ -56,6 +56,7 @@ def test_the_release_ships_sboms_and_attests_every_artifact() -> None:
     jobs = _load("release.yml")["jobs"]
     publish = jobs["publish"]
     assert publish["permissions"] == {
+        "actions": "read",  # reads the results of the security checks
         "contents": "write",
         "id-token": "write",
         "attestations": "write",
