@@ -269,4 +269,5 @@ def logout(
     else:
         response = _see_other("/login")
     clear_cookie(response, SESSION_COOKIE)
+    response.headers["Clear-Site-Data"] = '"cache"'
     return response

@@ -21,6 +21,10 @@ SECURITY_HEADERS: dict[str, str] = {
 }
 
 
+# Pages and API answers carry findings: neither the disk cache nor the Back button may keep them.
+CACHEABLE_PREFIX = "/static/"
+
+
 class SecurityHeadersMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -35,6 +39,8 @@ class SecurityHeadersMiddleware:
                 headers = MutableHeaders(scope=message)
                 for name, value in SECURITY_HEADERS.items():
                     headers[name] = value
+                if not scope["path"].startswith(CACHEABLE_PREFIX):
+                    headers["Cache-Control"] = "no-store"
                 if "server" in headers:
                     del headers["server"]
             await send(message)

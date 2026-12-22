@@ -81,6 +81,9 @@ async def upload_run(
     db: Db,
     principal: Writer,
 ) -> JSONResponse:
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media_type != "application/json":
+        raise HTTPException(status_code=415, detail="Content-Type must be application/json")
     raw = await read_limited_body(request)
     try:
         body = IngestRequest.model_validate_json(raw)
