@@ -12,6 +12,11 @@ versioning follows [Semantic Versioning](https://semver.org/).
   OSV-Scanner, Trivy on the images, dependency review on pull requests, and this repository's
   own Scorecard. Every action is pinned by commit SHA and every image by digest. Releases carry
   a CycloneDX SBOM and Sigstore provenance for every file.
+- **Fixed:** the findings list stayed in the browser's `localStorage` after sign-out (htmx history
+  cache). It is off now and older copies are removed on the next visit; every page and API answer
+  is `no-store` and sign-out asks the browser to drop its cache.
+- Refused access (403) is audited as `access.denied`, sign-in entries record the client address,
+  and run uploads that are not `application/json` get a 415.
 - The server redacts secrets and personal data in uploaded runs again, whatever the client did.
 - Attack tests on every change: an end-to-end leak test with planted canary secrets, Hypothesis
   fuzzing of every untrusted input, Semgrep and hadolint, and an authenticated OWASP ZAP scan
