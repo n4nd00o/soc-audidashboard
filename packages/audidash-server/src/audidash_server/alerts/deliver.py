@@ -181,17 +181,18 @@ class AlertWorker:
         *,
         interval_s: float,
         run: Callable[[sessionmaker[DbSession], Settings], int] = run_once,
+        name: str = "alerts",
     ) -> None:
         self._maker, self._settings, self._interval, self._run = maker, settings, interval_s, run
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._loop, name="audidash-alerts", daemon=True)
+        self._thread = threading.Thread(target=self._loop, name=f"audidash-{name}", daemon=True)
 
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
                 self._run(self._maker, self._settings)
             except Exception:  # noqa: BLE001 - the worker must survive a bad cycle
-                log.exception("alert delivery cycle failed")
+                log.exception("%s cycle failed", self._thread.name)
             self._stop.wait(self._interval)
 
     def start(self) -> None:

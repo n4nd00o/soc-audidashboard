@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
+from typing import IO
 
 import segno
 from cryptography import x509
@@ -37,7 +38,7 @@ from audidash_server.ca import (
 )
 from audidash_server.db import init_db, make_engine
 from audidash_server.models import AuditEntry, Role, User
-from audidash_server.services import retention
+from audidash_server.services import audit_export, retention
 from audidash_server.services.enrollment import create_enrollment_token
 from audidash_server.settings import Settings
 from audidash_server.web import device_queries as dq
@@ -229,6 +230,46 @@ def audit_verify() -> int:
     return 0
 
 
+def _write_export(db: DbSession, out: IO[str], after_seq: int) -> int:
+    count = 0
+    for line in audit_export.lines(db, after_seq):
+        out.write(line + "\n")
+        count += 1
+    return count
+
+
+def audit_export_lines(*, output: Path | None, after_seq: int) -> int:
+    """Write the audit log as JSON Lines to a new owner-only file, or to stdout."""
+    try:
+        settings = _ops_settings()
+        with _db(settings) as db:
+            if output is None:
+                count = _write_export(db, sys.stdout, after_seq)
+            else:
+                fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                    count = _write_export(db, handle, after_seq)
+            audit.record(
+                db,
+                action="audit.export",
+                actor_user_id=None,
+                actor_device_id=None,
+                target="audit",
+                details={"entries": count, "after_seq": after_seq},
+            )
+            db.commit()
+    except FileExistsError:
+        return _fail("o arquivo de saída já existe; escolha outro nome")
+    except OSError as exc:
+        return _fail(f"não foi possível gravar o arquivo ({type(exc).__name__})")
+    except ValueError as exc:
+        return _fail(str(exc))
+    except SQLAlchemyError as exc:
+        return _fail(f"banco de dados inacessível ({type(exc).__name__})")
+    print(f"{count} registros exportados", file=sys.stderr)
+    return 0
+
+
 def _fail(msg: str, code: int = 2) -> int:
     print(f"erro: {msg}", file=sys.stderr)
     return code
@@ -260,23 +301,10 @@ def purge(*, dry_run: bool) -> int:
     try:
         settings = _ops_settings()
         with _db(settings) as db:
-            result = retention.purge(db, settings.retention_days, dry_run=dry_run)
-            if not dry_run:
-                audit.record(
-                    db,
-                    action="retention.purge",
-                    actor_user_id=None,
-                    actor_device_id=None,
-                    target="retention",
-                    details={
-                        "cutoff": result.cutoff.isoformat(),
-                        "retention_days": settings.retention_days,
-                        "runs": result.runs,
-                        "findings": result.findings,
-                        "events": result.events,
-                        "alert_deliveries": result.alert_deliveries,
-                    },
-                )
+            if dry_run:
+                result = retention.purge(db, settings.retention_days, dry_run=True)
+            else:
+                result = retention.purge_and_record(db, settings.retention_days, automatic=False)
                 db.commit()
     except ValueError as exc:
         return _fail(str(exc))
@@ -460,6 +488,9 @@ def build_parser() -> argparse.ArgumentParser:
     audit_cmd = sub.add_parser("audit", help="audit log tools")
     audit_sub = audit_cmd.add_subparsers(dest="audit_command", required=True)
     audit_sub.add_parser("verify", help="verify the audit hash chain")
+    export_cmd = audit_sub.add_parser("export", help="write the audit log as JSON Lines")
+    export_cmd.add_argument("--output", type=Path, help="new file (default: standard output)")
+    export_cmd.add_argument("--after-seq", type=int, default=0, help="only entries after this one")
     purge_cmd = sub.add_parser("purge", help="delete runs and findings past the retention window")
     purge_cmd.add_argument("--dry-run", action="store_true", help="only report the counts")
     init_cmd = sub.add_parser("init-ca", help="create the internal CA if it does not exist")
@@ -547,6 +578,8 @@ def main(argv: list[str] | None = None) -> int:
         return reset_admin(args.username, password_stdin=args.password_stdin)
     if args.command == "audit" and args.audit_command == "verify":
         return audit_verify()
+    if args.command == "audit" and args.audit_command == "export":
+        return audit_export_lines(output=args.output, after_seq=args.after_seq)
     if args.command == "purge":
         return purge(dry_run=args.dry_run)
     if args.command == "init-ca":

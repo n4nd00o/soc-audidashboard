@@ -6,6 +6,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Data is now deleted by itself:** once a day the server removes runs and findings older than
+  `AUDIDASH_RETENTION_DAYS` (365) and expired sign-in data. Before, only `audidash-server purge`
+  did it. Set `AUDIDASH_RETENTION_AUTO=0` before upgrading to keep older data.
+- `audidash-server audit export` writes the audit log as JSON Lines, hashes included.
+
 ### Security
 - Critical actions (any account change, device invites and revocations, plugin approvals, CLI
   codes, alert channels) ask for the second factor again when the last one is older than 5 minutes.

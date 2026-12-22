@@ -11,7 +11,7 @@ existe.
 
 | Atende | Parcial | Falta | Não se aplica | Total |
 |---|---|---|---|---|
-| 173 | 43 | 13 | 30 | 259 |
+| 174 | 42 | 13 | 30 | 259 |
 
 ## O que falta
 
@@ -255,7 +255,7 @@ existe.
 | V8.3.5 | Leitura de dados sensíveis registrada | Falta | — | A auditoria registra mudanças e acessos negados, não quem leu cada achado. |
 | V8.3.6 | Memória sobrescrita após o uso | Falta | — | O Python não garante apagar segredos da memória. |
 | V8.3.7 | Cifragem com integridade | Atende | [totp.py](../../packages/audidash-server/src/audidash_server/auth/totp.py) `Fernet`<br>[test_alerts_web.py](../../packages/audidash-server/tests/test_alerts_web.py) `test_a_channel_is_stored_encrypted_and_shown_masked` |  |
-| V8.3.8 | Dados antigos apagados automaticamente | Parcial | [retention.py](../../packages/audidash-server/src/audidash_server/services/retention.py)<br>[test_ops.py](../../packages/audidash-server/tests/test_ops.py) `test_purge_respects_retention_days` | A limpeza existe, mas precisa ser agendada por quem opera. |
+| V8.3.8 | Dados antigos apagados automaticamente | Atende | [maintenance.py](../../packages/audidash-server/src/audidash_server/services/maintenance.py)<br>[test_maintenance.py](../../packages/audidash-server/tests/test_maintenance.py) `test_old_data_leaves_once_a_day` | Uma vez por dia, dentro do servidor; a auditoria é mantida. |
 
 ## V9. Comunicação
 

@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from audidash_server import audit, cli
+from audidash_server.app import create_app
 from audidash_server.models import AuditEntry, FindingRecord, LoginCode, Run, Session
 from audidash_server.services import maintenance
 from audidash_server.settings import Settings
@@ -78,6 +79,16 @@ def test_expired_sign_ins_leave_with_their_addresses(
         db.commit()
     _run(app_client, settings)
     assert (_count(app_client, Session), _count(app_client, LoginCode)) == (1, 1)
+
+
+def test_the_server_starts_and_stops_the_cleaner(settings: Settings) -> None:
+    with TestClient(create_app(settings)) as client:
+        worker = client.app.state.maintenance_worker  # type: ignore[attr-defined]
+        assert worker.alive
+    assert not worker.alive
+    off = create_app(settings.model_copy(update={"retention_auto": False}))
+    with TestClient(off):
+        assert off.state.maintenance_worker is None
 
 
 @pytest.mark.parametrize("days", [0, -1])

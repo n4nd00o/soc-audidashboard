@@ -48,7 +48,9 @@ class Settings(BaseSettings):
     session_absolute_hours: int = 12
     # SSO sessions re-check the identity provider (groups, removal) at least this often.
     sso_session_hours: int = 8
-    retention_days: int = 365
+    retention_days: int = Field(default=365, ge=1)
+    # The server purges by itself once a day; off leaves it to `audidash-server purge`.
+    retention_auto: bool = True
     # Public URLs shown in the device-enrolment command; empty = derive from the request.
     public_dashboard_url: str = ""
     public_api_url: str = ""
