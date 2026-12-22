@@ -8,11 +8,12 @@ from typing import Any
 
 import pytest
 from audidash_server import cli
-from audidash_server.auth import recovery
+from audidash_server.auth import login_codes, recovery
 from audidash_server.auth.passwords import validate_password, verify_password
 from audidash_server.models import ApiToken, AuditEntry, Role, Session, User
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
+from sqlalchemy.dialects import postgresql
 
 HTML = {"Accept": "text/html"}
 TEMPORARY = re.compile(r"\b[A-Z2-9]{5}(?:-[A-Z2-9]{5}){3}\b")
@@ -195,3 +196,73 @@ def test_the_server_command_only_resets_local_administrators(
         assert cli.main(["reset-admin", "--username", name]) == 1
     captured = capsys.readouterr()
     assert not TEMPORARY.search(captured.out + captured.err)
+
+
+# --- races and deadlines found in review ------------------------------------------------
+
+
+def test_a_reset_wins_over_a_change_it_had_not_seen(app_client: TestClient, make_user: Any) -> None:
+    """The administrator's request read the account before the person finished changing it."""
+    ana = make_user("ana", Role.viewer, with_totp=False)
+    with _db(app_client) as setup:
+        setup.get(User, ana.id).must_change_password = True
+        setup.commit()
+    with _db(app_client) as db:
+        stale = db.get(User, ana.id)
+        assert stale.must_change_password and stale.totp_secret_enc is None
+        db.commit()  # keeps the loaded values, releases the read
+        with _db(app_client) as other:
+            user = other.get(User, ana.id)
+            user.must_change_password, user.totp_secret_enc = False, "enrolled-meanwhile"
+            other.commit()
+        recovery.reset_access(db, stale, second_factor=True)
+        db.commit()
+    after = _user(app_client, "ana")
+    assert after.must_change_password and after.totp_secret_enc is None
+
+
+def test_an_open_session_ends_with_the_deadline(
+    app_client: TestClient, make_user: Any, login: Any, frozen_clock: Any
+) -> None:
+    ana = make_user("ana", Role.viewer)
+    with _db(app_client) as db:
+        user = db.get(User, ana.id)
+        user.must_change_password = True
+        user.password_expires_at = frozen_clock.current + timedelta(minutes=10)
+        db.commit()
+    login(ana.username, ana.password, ana.code(frozen_clock.current))
+    assert app_client.get("/account", headers=HTML).status_code == 200
+    frozen_clock.advance(minutes=11)
+    late = app_client.get("/account", headers=HTML, follow_redirects=False)
+    assert late.status_code == 303 and late.headers["location"] == "/login"
+
+
+def test_redeeming_a_login_code_locks_the_account_first(
+    app_client: TestClient, make_user: Any
+) -> None:
+    """Same order as the reset (account, then code), so neither outlives nor blocks the other."""
+    ana = make_user("ana", Role.viewer)
+    engine = app_client.app.state.engine  # type: ignore[attr-defined]
+    seen: list[str] = []
+
+    def record(_c: Any, clause: Any, *_rest: Any) -> None:
+        seen.append(str(clause.compile(dialect=postgresql.dialect())).upper())
+
+    with _db(app_client) as db:
+        code = login_codes.issue(db, ana.id)
+        db.commit()
+        event.listen(engine, "before_execute", record)
+        try:
+            assert login_codes.redeem(db, code) is not None
+        finally:
+            event.remove(engine, "before_execute", record)
+    lock = next(i for i, sql in enumerate(seen) if "FROM USERS" in sql and "FOR UPDATE" in sql)
+    consumed = next(i for i, sql in enumerate(seen) if sql.startswith("DELETE FROM LOGIN_CODES"))
+    assert lock < consumed
+
+
+def test_the_page_warns_that_reloading_makes_another_password(
+    app_client: TestClient, root: Any, make_user: Any
+) -> None:
+    target = make_user("alvo", Role.viewer)
+    assert "Não recarregue" in _post(app_client, f"/users/{target.id}/reset").text
