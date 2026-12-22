@@ -105,7 +105,7 @@ def test_repeated_refusals_cannot_flood_the_audit_chain(
         assert app_client.get("/users", headers=HTML).status_code == 403
     assert app_client.get("/audit", headers=HTML).status_code == 403
     entries = _audit(app_client, "access.denied")
-    assert sorted(entry.target for entry in entries) == ["GET /audit", "GET /users"]
+    assert sorted(str(entry.target) for entry in entries) == ["GET /audit", "GET /users"]
     assert all(entry.details["ip"] for entry in entries)
     frozen_clock.advance(minutes=16)
     assert app_client.get("/users", headers=HTML).status_code == 403
@@ -120,4 +120,4 @@ def test_a_refusal_records_the_route_not_the_text_typed_in_the_url(
     response = app_client.post(path, data={"csrf_token": csrf}, headers=HTML)
     assert response.status_code == 403
     (entry,) = _audit(app_client, "access.denied")
-    assert "canary" not in entry.target and "{" in entry.target
+    assert entry.target and "canary" not in entry.target and "{" in entry.target
