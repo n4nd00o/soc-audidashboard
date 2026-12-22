@@ -486,16 +486,21 @@ def _user(client: TestClient, name: str) -> User:
         return found
 
 
+def _temporary(page: str) -> str:
+    match = re.search(r"[A-Z2-9]{5}(?:-[A-Z2-9]{5}){3}", page)
+    assert match
+    return match.group(0)
+
+
 def test_create_user_persists_hashed_password_without_totp(
     app_client: TestClient, admin: str, login: Any
 ) -> None:
     r = _post(app_client, "/users", admin, username="carol", role="analyst", password=TEST_PASSWORD)
-    assert r.status_code == 303 and r.headers["location"] == "/users"
+    assert r.status_code == 200  # the page that shows the temporary password once
     carol = _user(app_client, "carol")
     assert carol.role is Role.analyst and carol.totp_secret_enc is None and not carol.disabled
-    assert carol.password_hash != TEST_PASSWORD and verify_password(
-        carol.password_hash, TEST_PASSWORD
-    )
+    assert not verify_password(carol.password_hash, TEST_PASSWORD)  # a typed one is ignored
+    assert verify_password(carol.password_hash, _temporary(r.text))
     (entry,) = _audit(app_client, "user.create")
     assert entry.target == "carol" and entry.details["role"] == "analyst"
     assert TEST_PASSWORD not in str(entry.details)
@@ -505,21 +510,15 @@ def test_create_user_persists_hashed_password_without_totp(
 def test_new_user_is_sent_to_totp_enrolment_on_first_login(
     app_client: TestClient, admin: str, login: Any
 ) -> None:
-    _post(app_client, "/users", admin, username="carol", role="viewer", password=TEST_PASSWORD)
+    page = _post(app_client, "/users", admin, username="carol", role="viewer").text
     app_client.cookies.clear()
-    r = login("carol", TEST_PASSWORD)
+    r = login("carol", _temporary(page))
     assert r.status_code == 303 and r.headers["location"] == "/totp/setup"
 
 
 @pytest.mark.parametrize(
     ("form", "message"),
     [
-        ({"username": "dave", "role": "viewer", "password": "short"}, "pelo menos"),
-        (
-            {"username": "dave", "role": "viewer", "password": "dave-dave-dave-1!"},
-            "nome de usuário",
-        ),
-        ({"username": "dave", "role": "viewer", "password": "password1234"}, "comum"),
         ({"username": "a", "role": "viewer", "password": TEST_PASSWORD}, "Usuário inválido"),
         ({"username": "bad name", "role": "viewer", "password": TEST_PASSWORD}, "Usuário inválido"),
         ({"username": "dave", "role": "root", "password": TEST_PASSWORD}, "Perfil inválido"),

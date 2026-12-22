@@ -79,6 +79,10 @@ def issue_token(
         raise HTTPException(
             status_code=403, detail="complete TOTP enrolment in the dashboard first"
         )
+    if result.outcome is service.LoginOutcome.password_expired:
+        raise HTTPException(
+            status_code=403, detail="the temporary password expired; ask an administrator"
+        )
     if result.outcome is service.LoginOutcome.password_change_required:
         raise HTTPException(
             status_code=403, detail="change the temporary password in the dashboard first"

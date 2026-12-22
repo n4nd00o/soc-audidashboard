@@ -98,3 +98,9 @@ same release page, check its hash and open it. To connect the computer to the se
   `docker-compose.yml`.
 - **"o servidor já tem contas"** when asking for the code: the administrator already exists;
   sign in at <https://localhost:8443/login>.
+- **Someone forgot the password or lost the phone**: an administrator clicks **Usuários › Repor
+  acesso** and ticks "também o autenticador" if the phone was lost. A temporary password appears; it
+  is valid for 24 hours.
+- **The only administrator is locked out**: in the server folder, run
+  `docker compose exec server audidash-server reset-admin --username NAME`. It asks for a new
+  password (not shown on screen) and you enrol the authenticator again at the next sign-in.

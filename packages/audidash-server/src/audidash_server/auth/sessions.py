@@ -129,6 +129,8 @@ def _load(request: Request, db: DbSession) -> tuple[Session, User] | None:
     user = db.get(User, row.user_id)
     if user is None or user.disabled:
         return None
+    if user.password_expires_at is not None and user.password_expires_at <= clock.now():
+        return None  # the temporary password was not replaced in time
     if user.auth_source == "sso" and clock.now() - row.created_at > timedelta(
         hours=settings.sso_session_hours
     ):

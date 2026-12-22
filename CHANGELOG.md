@@ -20,6 +20,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
   see and end their own sessions. A change ends every other session, API token and login code.
 - An account created by an administrator must choose its own password before anything else opens,
   the CLI included. New passwords have at most 128 characters; older, longer ones still work.
+- **Access recovery:** an administrator gives someone a temporary password, and optionally a new TOTP
+  enrolment, from the users page. The server invents it, shows it once and accepts it for 24 hours;
+  the reset ends every open access. The administrator no longer types the password of a new account.
+- `audidash-server reset-admin --username NAME` lets a locked-out local administrator back in.
 - New passwords are also checked against 10,000 leaked ones (from SecLists, MIT), inside the server.
 - Password fields can be shown and rate their strength in the page; nothing typed is sent for that.
 - **Fixed:** the findings list stayed in the browser's `localStorage` after sign-out (htmx history

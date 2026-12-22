@@ -19,7 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import audit, clock, secrets_files
-from audidash_server.auth import first_admin
+from audidash_server.auth import first_admin, recovery
 from audidash_server.auth.passwords import (
     USERNAME_RE,
     WeakPasswordError,
@@ -172,6 +172,39 @@ def create_admin(
         print(f"Chave TOTP gravada em {totp_key_file} (não exibida).")
         return 0
     _show_totp_enrolment(provisioning_uri(secret, username))
+    return 0
+
+
+def reset_admin(username: str, *, password_stdin: bool = False) -> int:
+    """Last resort: whoever runs the server lets a local administrator back in."""
+    try:
+        settings = _load_settings()
+    except ValueError as exc:
+        return _err(str(exc))
+    password = _read_passwords(username, from_stdin=password_stdin)
+    if not isinstance(password, str):
+        return password
+    engine = make_engine(settings.database_url)
+    try:
+        with DbSession(engine) as db:
+            user = db.scalars(select(User).where(User.username == username)).first()
+            if user is None or user.role is not Role.admin or user.auth_source != "local":
+                return _err(f"'{username}' não é um administrador local; nada foi alterado.")
+            recovery.reset_access(db, user, second_factor=True)
+            recovery.set_own_password(user, password)  # typed here, so not a temporary one
+            user.disabled = False
+            audit.record(
+                db,
+                action="user.access_reset",
+                actor_user_id=None,
+                actor_device_id=None,
+                target=username,
+                details={"second_factor_reset": True, "via": "cli"},
+            )
+            db.commit()
+    finally:
+        engine.dispose()
+    print(f"Acesso de '{username}' reposto. Entre no dashboard e cadastre o autenticador de novo.")
     return 0
 
 
@@ -414,6 +447,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="for automation: write the TOTP secret to FILE (new, mode 0600, never overwritten) "
         "instead of printing it",
     )
+    reset_cmd = sub.add_parser(
+        "reset-admin",
+        help="set a new password for a locked-out local administrator and clear the TOTP",
+    )
+    reset_cmd.add_argument("--username", required=True)
+    reset_cmd.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="for automation: read the password as one line of stdin instead of prompting",
+    )
     audit_cmd = sub.add_parser("audit", help="audit log tools")
     audit_sub = audit_cmd.add_subparsers(dest="audit_command", required=True)
     audit_sub.add_parser("verify", help="verify the audit hash chain")
@@ -500,6 +543,8 @@ def main(argv: list[str] | None = None) -> int:
             password_stdin=args.password_stdin,
             totp_key_file=args.totp_key_file,
         )
+    if args.command == "reset-admin":
+        return reset_admin(args.username, password_stdin=args.password_stdin)
     if args.command == "audit" and args.audit_command == "verify":
         return audit_verify()
     if args.command == "purge":

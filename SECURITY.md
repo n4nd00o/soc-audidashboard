@@ -116,6 +116,12 @@ Sessions show the address and a short browser label; the User-Agent itself is ne
 Trocar a senha pede a atual e um código novo e encerra os outros acessos; a senha escolhida por um
 administrador só abre a tela que a substitui.
 
+**Recovery.** Temporary passwords are random (about 99 bits), shown once, valid for 24 hours and only
+good for choosing another one. A lost TOTP is never reset alone, because whoever knew the password
+could then enrol their own device. Nobody resets their own access this way. The last resort,
+`audidash-server reset-admin`, needs access to the server itself and is audited. / Senhas
+temporárias são aleatórias, aparecem uma vez e valem 24 horas; o TOTP nunca é reposto sozinho.
+
 ### Device enrolment and first contact / Inscrição e primeiro contato
 
 An enrolment token is single-use and expires in 24 h. Next to the command, the devices page shows

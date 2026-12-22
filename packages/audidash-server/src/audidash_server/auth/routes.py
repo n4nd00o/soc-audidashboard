@@ -53,6 +53,9 @@ router = APIRouter()
 SETUP_TOKEN_TTL_SECONDS = 600
 GENERIC_LOGIN_ERROR = "Usuário, senha ou código inválidos."
 RATE_LIMITED_ERROR = "Muitas tentativas de login. Aguarde alguns minutos e tente novamente."
+TEMPORARY_EXPIRED_ERROR = (
+    "A senha temporária venceu. Peça a um administrador para repor o seu acesso."
+)
 FORM_EXPIRED_ERROR = "O formulário expirou. Recarregue a página e tente novamente."
 
 Db = Annotated[DbSession, Depends(get_session)]
@@ -135,6 +138,8 @@ def login_submit(  # nosec B107
         secret_key=_secret_key(request),
         ip=ip,
     )
+    if result.outcome is service.LoginOutcome.password_expired:
+        return _login_page(request, db, error=TEMPORARY_EXPIRED_ERROR, status_code=401)
     if result.outcome is not service.LoginOutcome.ok or result.user is None:
         return _login_page(
             request,
