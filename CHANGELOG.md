@@ -12,6 +12,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
   OSV-Scanner, Trivy on the images, dependency review on pull requests, and this repository's
   own Scorecard. Every action is pinned by commit SHA and every image by digest. Releases carry
   a CycloneDX SBOM and Sigstore provenance for every file.
+- Security evidence: OWASP ASVS 4.0.3 level 2 self-assessment (`docs/security/asvs.md`, all 259
+  requirements, evidence checked by CI) and a STRIDE threat model (`docs/security/threat-model.md`).
+- Every release carries a signed `security-report.md`; no image or file is published unless CI, Code
+  scanning, CodeQL, Gitleaks and Supply chain are green on its commit.
 - **Minha conta:** everyone can change their own password (current password plus a TOTP code) and
   see and end their own sessions. A change ends every other session, API token and login code.
 - An account created by an administrator must choose its own password before anything else opens,

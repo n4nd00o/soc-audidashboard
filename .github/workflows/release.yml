@@ -149,9 +149,40 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # Nothing is published, images included, unless every security check is green on this commit.
+  gate:
+    name: security checks are green
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for the checks of this commit on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 60); do
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&per_page=100" \
+              --jq '.workflow_runs[] | {path, conclusion, event, head_sha, created_at, html_url}' \
+              | jq -s . > "$RUNNER_TEMP/runs.json"
+            code=0
+            python3 tools/security_report.py --commit "$GITHUB_SHA" \
+              --runs "$RUNNER_TEMP/runs.json" || code=$?
+            if [ "$code" -ne 2 ]; then exit "$code"; fi
+            sleep 60
+          done
+          echo "the checks did not finish in time"; exit 1
+
   image:
     name: server, database and proxy images (GHCR)
     if: github.ref_type == 'tag'
+    needs: gate
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -306,12 +337,13 @@ jobs:
   publish:
     name: attach to release
     if: github.ref_type == 'tag'
-    needs: [build, image]
+    needs: [build, gate, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
+      actions: read # results of the security checks on this commit
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
@@ -351,10 +383,20 @@ jobs:
             -o artifacts/sbom-python.cdx.json
           python3 -c "import json; d = json.load(open('artifacts/sbom-python.cdx.json')); assert d['bomFormat'] == 'CycloneDX' and d['components']"
 
+      - name: Security report (checks the results again)
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&per_page=100" \
+            --jq '.workflow_runs[] | {path, conclusion, event, head_sha, created_at, html_url}' \
+            | jq -s . > "$RUNNER_TEMP/runs.json"
+          python3 tools/security_report.py --tag "$TAG" --commit "$GITHUB_SHA" \
+            --runs "$RUNNER_TEMP/runs.json" --sbom artifacts/sbom-python.cdx.json \
+            --out artifacts/security-report.md
+
       - name: Checksums
         run: |
           cd artifacts
-          sha256sum audidash-desktop-* docker-compose.yml sbom-python.cdx.json > SHA256SUMS.txt
+          sha256sum audidash-desktop-* docker-compose.yml sbom-python.cdx.json \
+            security-report.md > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Signed provenance for every release file (Sigstore)
@@ -364,6 +406,7 @@ jobs:
             artifacts/audidash-desktop-*
             artifacts/docker-compose.yml
             artifacts/sbom-python.cdx.json
+            artifacts/security-report.md
             artifacts/SHA256SUMS.txt
 
       - name: Create the release if missing (prerelease) and upload
