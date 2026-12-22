@@ -273,7 +273,7 @@ def test_an_account_created_by_an_admin_must_choose_its_password(
     admin = make_user("root-admin", Role.admin)
     login(admin.username, admin.password, admin.code(frozen_clock.current))
     form = {"csrf_token": _csrf(app_client, "/users"), "username": "dani", "role": "viewer",
-            "password": "temporaria-bem-longa-7"}  # fmt: skip
+            "password": admin.password}  # fmt: skip
     created = app_client.post("/users", data=form, headers=HTML, follow_redirects=False)
     assert created.status_code == 303
     with _db(app_client) as db:
