@@ -1,0 +1,159 @@
+"""Critical actions ask for the second factor again; it stays valid for five minutes."""
+
+import uuid
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from audidash_server.models import AuditEntry, EnrollmentToken, Role, Session, User
+from conftest import AuthUser, FrozenClock, LoginFn, MakeUser, csrf_from
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+HTML = {"Accept": "text/html"}
+LATER = timedelta(minutes=6)
+
+
+@pytest.fixture
+def admin(
+    app_client: TestClient, make_user: MakeUser, login: LoginFn, frozen_clock: FrozenClock
+) -> AuthUser:
+    user = make_user("root-admin")
+    assert login(user.username, user.password, user.code(frozen_clock.current)).status_code == 303
+    return user
+
+
+def _post(client: TestClient, url: str, **data: Any) -> Any:
+    token = csrf_from(client.get("/account", headers=HTML).text)
+    return client.post(
+        url, data={"csrf_token": token, **data}, headers=HTML, follow_redirects=False
+    )
+
+
+def _count(client: TestClient, model: Any) -> int:
+    with client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        return db.scalar(select(func.count()).select_from(model)) or 0
+
+
+def _actions(client: TestClient) -> list[str]:
+    with client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        return list(db.scalars(select(AuditEntry.action)))
+
+
+CRITICAL = [
+    ("/users", {"username": "novo-admin", "role": "admin"}, "/users"),
+    ("/devices/tokens", {"name": "notebook-1"}, "/devices"),
+    ("/cli-access/code", {}, "/cli-access"),
+    ("/alerts/channels", {"name": "x", "kind": "email", "target": "a@example.com"}, "/alerts"),
+    ("/alerts/settings", {"max_per_hour": "5"}, "/alerts"),
+    (f"/alerts/channels/{uuid.uuid4()}/toggle", {}, "/alerts"),
+    (f"/alerts/channels/{uuid.uuid4()}/delete", {}, "/alerts"),
+]
+
+
+@pytest.mark.parametrize(("url", "data", "page"), CRITICAL)
+def test_a_critical_action_asks_for_the_code_when_the_last_one_is_old(
+    app_client: TestClient,
+    admin: AuthUser,
+    frozen_clock: FrozenClock,
+    url: str,
+    data: dict[str, str],
+    page: str,
+) -> None:
+    frozen_clock.current += LATER
+    response = _post(app_client, url, **data)
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/confirm?next={page}"
+    assert _count(app_client, User) == 1
+    assert _count(app_client, EnrollmentToken) == 0
+
+
+def test_right_after_the_sign_in_no_second_code_is_asked(
+    app_client: TestClient, admin: AuthUser
+) -> None:
+    assert _post(app_client, "/users", username="outro-admin", role="admin").status_code == 200
+
+
+def test_confirming_the_code_opens_a_five_minute_window(
+    app_client: TestClient, admin: AuthUser, frozen_clock: FrozenClock
+) -> None:
+    frozen_clock.current += LATER
+    page = app_client.get("/confirm?next=/users", headers=HTML)
+    assert page.status_code == 200
+    done = _post(app_client, "/confirm", totp=admin.code(frozen_clock.current), next="/users")
+    assert (done.status_code, done.headers["location"]) == (303, "/users")
+    assert "identity.confirm" in _actions(app_client)
+    frozen_clock.current += timedelta(minutes=4)
+    assert _post(app_client, "/users", username="admin-dois", role="admin").status_code == 200
+    frozen_clock.current += timedelta(minutes=2)
+    assert _post(app_client, "/users", username="admin-tres", role="admin").status_code == 303
+
+
+def test_promoting_reenabling_and_resetting_are_critical_but_demoting_is_not(
+    app_client: TestClient, admin: AuthUser, make_user: MakeUser, frozen_clock: FrozenClock
+) -> None:
+    other = make_user("bruno", Role.analyst)
+    boss = make_user("carla", Role.admin)
+    with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        db.get(User, boss.id).disabled = True
+        db.commit()
+    frozen_clock.current += LATER
+    confirm = "/confirm?next=/users"
+    for url, data in [
+        (f"/users/{other.id}/role", {"role": "admin"}),
+        (f"/users/{other.id}/reset", {}),
+        (f"/users/{boss.id}/enable", {}),
+    ]:
+        assert _post(app_client, url, **data).headers["location"] == confirm
+    lower = _post(app_client, f"/users/{other.id}/role", role="viewer")
+    assert lower.headers["location"] == "/users"
+    created = _post(app_client, "/users", username="leitor", role="viewer")
+    assert created.status_code == 200
+
+
+def test_a_used_code_does_not_confirm_and_three_misses_end_the_session(
+    app_client: TestClient, admin: AuthUser, frozen_clock: FrozenClock
+) -> None:
+    used = admin.code(frozen_clock.current)
+    assert _post(app_client, "/confirm", totp=used, next="/users").status_code == 401
+    frozen_clock.current += LATER
+    assert _post(app_client, "/confirm", totp="000000", next="/users").status_code == 401
+    assert _post(app_client, "/confirm", totp="abc", next="/users").headers["location"] == "/login"
+    assert _count(app_client, Session) == 0
+    assert _actions(app_client).count("identity.confirm_failure") == 3
+
+
+@pytest.mark.parametrize(
+    "target", ["https://evil.example", "//evil.example", "/users/../x", "/logout", "", "/\\evil"]
+)
+def test_the_return_page_is_never_an_open_redirect(
+    app_client: TestClient, admin: AuthUser, frozen_clock: FrozenClock, target: str
+) -> None:
+    frozen_clock.current += LATER
+    page = app_client.get("/confirm", params={"next": target}, headers=HTML)
+    assert "evil" not in page.text
+    done = _post(app_client, "/confirm", totp=admin.code(frozen_clock.current), next=target)
+    assert done.headers["location"] == "/"
+
+
+def test_confirming_needs_a_session_and_the_csrf_token(
+    app_client: TestClient, admin: AuthUser, frozen_clock: FrozenClock
+) -> None:
+    frozen_clock.current += LATER
+    code = admin.code(frozen_clock.current)
+    assert app_client.post("/confirm", data={"totp": code}).status_code == 403
+    app_client.cookies.clear()
+    gone = app_client.get("/confirm", headers=HTML, follow_redirects=False)
+    assert gone.headers["location"] == "/login"
+
+
+def test_htmx_and_json_callers_get_an_answer_they_understand(
+    app_client: TestClient, admin: AuthUser, frozen_clock: FrozenClock
+) -> None:
+    frozen_clock.current += LATER
+    token = csrf_from(app_client.get("/account", headers=HTML).text)
+    data = {"csrf_token": token}
+    htmx = app_client.post("/cli-access/code", data=data, headers={"HX-Request": "true"})
+    assert htmx.status_code == 403
+    assert htmx.headers["HX-Redirect"] == "/confirm?next=/cli-access"
+    assert app_client.post("/cli-access/code", data=data).status_code == 403

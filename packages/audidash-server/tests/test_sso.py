@@ -1,5 +1,6 @@
 """Dashboard sign-in with OpenID Connect: state, provisioning by sub, roles from groups."""
 
+import re
 import time
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -7,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from audidash_server.app import create_app
-from audidash_server.models import AuditEntry, Role, User
+from audidash_server.models import AuditEntry, Role, Session, User
 from audidash_server.settings import Settings
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -54,6 +55,7 @@ def _claims(nonce: str, **over: Any) -> dict[str, Any]:
         "email": "ana@example.com",
         "name": "Ana",
         "groups": ["audidash-admins"],
+        "amr": ["pwd", "mfa"],
     }
     claims.update(over)
     return claims
@@ -271,3 +273,109 @@ def test_sso_without_any_group_mapping_does_not_start(settings: Settings) -> Non
         "oidc_client_secret": SecretStr("s")})  # fmt: skip
     with pytest.raises(ValueError, match="group"):
         create_app(bad)
+
+
+# --- second factor at the provider and confirmation of critical actions ------------------
+
+
+@pytest.mark.parametrize("amr", [["mfa"], ["pwd", "otp"], ["pin", "hwk"], ["fpt", "swk"]])
+def test_two_factors_at_the_provider_are_accepted(
+    sso_client: TestClient, provider: FakeProvider, amr: list[str]
+) -> None:
+    assert _sign_in(sso_client, provider, amr=amr).status_code == 303
+    assert _audit(sso_client, "login.sso.success")[0].details["second_factor"] == "confirmed"
+
+
+@pytest.mark.parametrize("amr", [None, [], ["pwd"], ["otp", "sms"], ["pwd", "pin"], "mfa", [1]])
+def test_one_factor_at_the_provider_is_refused(
+    sso_client: TestClient, provider: FakeProvider, amr: Any
+) -> None:
+    response = _sign_in(sso_client, provider, amr=amr)
+    assert response.status_code == 403
+    assert "segundo fator" in response.text
+    assert _users(sso_client) == []
+    assert _audit(sso_client, "login.sso.failure")[0].details["reason"] == "no_second_factor"
+
+
+def test_a_configured_acr_proves_the_second_factor(
+    sso_client: TestClient, provider: FakeProvider
+) -> None:
+    sso_client.app.state.settings.oidc_mfa_acr_values = "gold, urn:mfa"  # type: ignore[attr-defined]
+    assert _sign_in(sso_client, provider, amr=None, acr="silver").status_code == 403
+    assert _sign_in(sso_client, provider, amr=None, acr="urn:mfa").status_code == 303
+
+
+def test_the_second_factor_can_be_left_to_the_provider_on_the_record(
+    sso_client: TestClient, provider: FakeProvider
+) -> None:
+    sso_client.app.state.settings.oidc_require_mfa = False  # type: ignore[attr-defined]
+    assert _sign_in(sso_client, provider, amr=None).status_code == 303
+    assert _audit(sso_client, "login.sso.success")[0].details["second_factor"] == "not_confirmed"
+
+
+def _cli_code(client: TestClient) -> Any:
+    page = client.get("/cli-access", headers=HTML)
+    match = re.search(r'name="csrf_token" value="([^"]+)"', page.text)
+    assert match
+    data = {"csrf_token": match.group(1)}
+    return client.post("/cli-access/code", data=data, headers=HTML, follow_redirects=False)
+
+
+def _confirm(client: TestClient, provider: FakeProvider, **claims: Any) -> Any:
+    start = client.get("/confirm/sso?next=/cli-access", follow_redirects=False)
+    query = parse_qs(urlsplit(start.headers["location"]).query)
+    assert query["prompt"] == ["login"]
+    assert query["max_age"] == ["0"]
+    provider.id_token = provider.sign(_claims(query["nonce"][0], **claims))
+    url = f"/login/sso/callback?code=c-2&state={query['state'][0]}"
+    return client.get(url, follow_redirects=False)
+
+
+def test_an_sso_user_confirms_by_signing_in_again_at_the_provider(
+    sso_client: TestClient, provider: FakeProvider
+) -> None:
+    _sign_in(sso_client, provider)  # no auth_time: nothing proves the sign-in is recent
+    assert _cli_code(sso_client).headers["location"] == "/confirm?next=/cli-access"
+    assert (
+        "/confirm/sso?next=/cli-access"
+        in sso_client.get("/confirm?next=/cli-access", headers=HTML).text
+    )
+    done = _confirm(sso_client, provider, auth_time=int(time.time()))
+    assert (done.status_code, done.headers["location"]) == (303, "/cli-access")
+    assert _cli_code(sso_client).status_code == 200
+    with sso_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        assert len(list(db.scalars(select(Session)))) == 1  # the old session was replaced
+
+
+@pytest.mark.parametrize("auth_time", [None, "now", True, -3600, 3600])
+def test_an_old_or_missing_auth_time_does_not_confirm(
+    sso_client: TestClient, provider: FakeProvider, auth_time: Any
+) -> None:
+    _sign_in(sso_client, provider)
+    if type(auth_time) is int:
+        auth_time += int(time.time())
+    done = _confirm(sso_client, provider, auth_time=auth_time)
+    assert done.status_code == 403
+    assert _audit(sso_client, "login.sso.failure")[-1].details["reason"] == "not_recent"
+    assert _cli_code(sso_client).status_code == 303
+
+
+def test_another_corporate_account_cannot_confirm(
+    sso_client: TestClient, provider: FakeProvider
+) -> None:
+    _sign_in(sso_client, provider)
+    done = _confirm(sso_client, provider, sub="sub-bob", auth_time=int(time.time()))
+    assert done.status_code == 403
+    assert _audit(sso_client, "login.sso.failure")[-1].details["reason"] == "another_account"
+    assert len(_users(sso_client)) == 1
+
+
+def test_a_code_does_not_confirm_an_sso_session(
+    sso_client: TestClient, provider: FakeProvider
+) -> None:
+    _sign_in(sso_client, provider)
+    page = sso_client.get("/cli-access", headers=HTML).text
+    match = re.search(r'name="csrf_token" value="([^"]+)"', page)
+    assert match
+    data = {"csrf_token": match.group(1), "totp": "123456"}
+    assert sso_client.post("/confirm", data=data).status_code == 409
