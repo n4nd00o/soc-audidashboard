@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import re
 from datetime import timedelta
 from typing import Any
@@ -16,6 +17,7 @@ from sqlalchemy import event, func, select
 from sqlalchemy.dialects import postgresql
 
 HTML = {"Accept": "text/html"}
+CHOSEN = "outra-frase-bem-longa-42"
 TEMPORARY = re.compile(r"\b[A-Z2-9]{5}(?:-[A-Z2-9]{5}){3}\b")
 
 
@@ -171,31 +173,53 @@ def server_env(app_client: TestClient, settings: Any, monkeypatch: pytest.Monkey
 
 
 def test_the_server_command_lets_the_last_administrator_back_in(
-    app_client: TestClient, root: Any, server_env: None, login: Any, capsys: Any
+    app_client: TestClient,
+    root: Any,
+    server_env: None,
+    login: Any,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with _db(app_client) as db:
         db.get(User, root.id).disabled = True
         db.commit()
-    assert cli.main(["reset-admin", "--username", "root-admin"]) == 0
-    match = TEMPORARY.search(capsys.readouterr().out)
-    assert match
+    monkeypatch.setattr("sys.stdin", io.StringIO(CHOSEN + "\n"))
+    assert cli.main(["reset-admin", "--username", "root-admin", "--password-stdin"]) == 0
+    shown = capsys.readouterr()
+    assert CHOSEN not in shown.out + shown.err and not TEMPORARY.search(shown.out)
     user = _user(app_client, "root-admin")
-    assert user.totp_secret_enc is None and not user.disabled and user.must_change_password
+    assert user.totp_secret_enc is None and not user.disabled
+    assert not user.must_change_password and user.password_expires_at is None
     app_client.cookies.clear()
-    signed_in = login("root-admin", match.group(0))
+    signed_in = login("root-admin", CHOSEN)
     assert signed_in.status_code == 303 and signed_in.headers["location"] == "/totp/setup"
     (entry,) = _audit(app_client, "user.access_reset")
     assert entry.details["via"] == "cli"
 
 
 def test_the_server_command_only_resets_local_administrators(
-    app_client: TestClient, make_user: Any, server_env: None, capsys: Any
+    app_client: TestClient,
+    make_user: Any,
+    server_env: None,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     make_user("ana", Role.viewer)
+    before = _user(app_client, "ana").password_hash
     for name in ("ana", "ninguem"):
-        assert cli.main(["reset-admin", "--username", name]) == 1
-    captured = capsys.readouterr()
-    assert not TEMPORARY.search(captured.out + captured.err)
+        monkeypatch.setattr("sys.stdin", io.StringIO(CHOSEN + "\n"))
+        assert cli.main(["reset-admin", "--username", name, "--password-stdin"]) == 1
+    assert "administrador local" in capsys.readouterr().err
+    assert _user(app_client, "ana").password_hash == before
+
+
+def test_the_server_command_applies_the_password_policy(
+    app_client: TestClient, root: Any, server_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = _user(app_client, "root-admin").password_hash
+    monkeypatch.setattr("sys.stdin", io.StringIO("curta\n"))
+    assert cli.main(["reset-admin", "--username", "root-admin", "--password-stdin"]) == 1
+    assert _user(app_client, "root-admin").password_hash == before
 
 
 # --- races and deadlines found in review ------------------------------------------------
@@ -246,7 +270,8 @@ def test_redeeming_a_login_code_locks_the_account_first(
     seen: list[str] = []
 
     def record(_c: Any, clause: Any, *_rest: Any) -> None:
-        seen.append(str(clause.compile(dialect=postgresql.dialect())).upper())
+        dialect = postgresql.dialect()  # type: ignore[no-untyped-call]
+        seen.append(str(clause.compile(dialect=dialect)).upper())
 
     with _db(app_client) as db:
         code = login_codes.issue(db, ana.id)
