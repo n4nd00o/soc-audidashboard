@@ -67,7 +67,7 @@ def _other_session(client: TestClient, user_id: uuid.UUID, clock: Any, token: st
     with _db(client) as db:
         now = clock.current
         db.add(Session(id=sid, user_id=user_id, token_sha256=token * 64, created_at=now,
-                       last_seen_at=now, csrf_token="x", ip="10.9.8.7",
+                       last_seen_at=now, csrf_token=token, ip="10.9.8.7",
                        browser="Safari no macOS"))  # fmt: skip
         db.commit()
     return sid
@@ -144,7 +144,7 @@ def test_a_totp_code_is_not_accepted_twice(
 def test_changing_needs_a_session_and_csrf(
     app_client: TestClient, ana: Any, frozen_clock: Any
 ) -> None:
-    assert _change(app_client, ana, frozen_clock, csrf_token="nope").status_code == 403
+    assert _change(app_client, ana, frozen_clock, **{"csrf_token": "nope"}).status_code == 403
     app_client.cookies.clear()
     response = app_client.get("/account", headers=HTML, follow_redirects=False)
     assert response.headers["location"] == "/login"
@@ -274,3 +274,12 @@ def test_the_api_refuses_an_account_with_a_temporary_password(
 )  # fmt: skip
 def test_the_browser_is_kept_as_a_short_label(agent: str | None, expected: str) -> None:
     assert describe(agent) == expected
+
+
+def test_password_fields_offer_show_and_strength_without_third_parties(
+    app_client: TestClient, ana: Any
+) -> None:
+    script = app_client.get("/static/js/app.js").text
+    assert 'input[type="password"]' in script and "data-strength" in script
+    assert "fetch(" not in script and "XMLHttpRequest" not in script  # nothing typed is sent
+    assert "data-strength" in app_client.get("/account", headers=HTML).text
