@@ -14,7 +14,7 @@ HOUR = timedelta(hours=1)
 
 
 def _home(client: TestClient) -> str:
-    return client.get("/", headers=HTML).text
+    return str(client.get("/", headers=HTML).text)
 
 
 @pytest.fixture

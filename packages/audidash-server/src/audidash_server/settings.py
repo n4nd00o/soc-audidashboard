@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     oidc_admin_groups: str = ""
     oidc_analyst_groups: str = ""
     oidc_viewer_groups: str = ""
+    # The provider must state that a second factor was used: `amr`, or one of these `acr` values.
+    oidc_require_mfa: bool = True
+    oidc_mfa_acr_values: str = ""
 
     @field_validator("oidc_issuer")
     @classmethod

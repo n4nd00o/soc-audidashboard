@@ -15,6 +15,7 @@ from audidash_server.auth.csrf import csrf_protect
 from audidash_server.auth.rbac import require_role
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
+from audidash_server.auth.stepup import recent_confirmation
 from audidash_server.db import get_session
 from audidash_server.models import Device, Role, Session, User
 from audidash_server.services.enrollment import ENROLLMENT_TOKEN_TTL, create_enrollment_token
@@ -83,7 +84,7 @@ def list_page(request: Request, db: Db, user: CurrentUser, sess: CurrentSession)
     return _render_page(request, db, user, sess)
 
 
-@router.post("/tokens", dependencies=ADMIN)
+@router.post("/tokens", dependencies=[*ADMIN, Depends(recent_confirmation("/devices"))])
 def create_token(
     request: Request, db: Db, user: CurrentUser, sess: CurrentSession, form: Form
 ) -> Response:

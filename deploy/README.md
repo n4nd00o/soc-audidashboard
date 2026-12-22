@@ -88,8 +88,17 @@ O link das mensagens usa `AUDIDASH_PUBLIC_DASHBOARD_URL`.
      então use um provedor intermediário (Keycloak) ou mapeie por outra claim.
    - **Okta:** o emissor é `https://<org>.okta.com/oauth2/default`, com a claim `groups`.
    - **Keycloak:** o emissor é `https://<host>/realms/<realm>`, com o mapper "Group Membership".
-2. Preencha `AUDIDASH_OIDC_*` no `.env`, incluindo os grupos de cada perfil.
-3. Quem entra por SSO usa a CLI e o app desktop com um código de login gerado no dashboard
+2. Faça o provedor informar o segundo fator e a hora do login, no ID token:
+   - **Entra ID:** em "Token configuration", adicione as claims opcionais `amr` e `auth_time`.
+   - **Okta:** já envia `amr` e `auth_time`.
+   - **Keycloak e outros:** o ID token precisa trazer `auth_time` e um `amr` com `mfa`, ou um
+     `acr` que só exista com dois fatores, informado em `AUDIDASH_OIDC_MFA_ACR_VALUES`.
+
+   Sem a prova do segundo fator, o login é recusado. Se o provedor já o exige mas não informa,
+   `AUDIDASH_OIDC_REQUIRE_MFA=0` dispensa a prova (fica registrado em cada login). Sem `auth_time`,
+   contas SSO não conseguem fazer ações críticas nem gerar códigos da CLI.
+3. Preencha `AUDIDASH_OIDC_*` no `.env`, incluindo os grupos de cada perfil.
+4. Quem entra por SSO usa a CLI e o app desktop com um código de login gerado no dashboard
    (**Acesso pela CLI**). As contas locais continuam funcionando.
 
 ## English
@@ -136,7 +145,11 @@ Register an app at the provider with the redirect URI
 `<AUDIDASH_PUBLIC_DASHBOARD_URL>/login/sso/callback` and a groups claim (Entra ID: issuer
 `https://login.microsoftonline.com/<tenant>/v2.0`, group IDs; Okta:
 `https://<org>.okta.com/oauth2/default`; Keycloak: `https://<host>/realms/<realm>` with a Group
-Membership mapper; Google sends no groups). Fill `AUDIDASH_OIDC_*` in `.env`. SSO users sign the
+Membership mapper; Google sends no groups). The ID token must also carry `auth_time` and prove a
+second factor: `amr` with `mfa`, or an `acr` listed in `AUDIDASH_OIDC_MFA_ACR_VALUES` (Entra ID: add
+the optional claims `amr` and `auth_time`; Okta sends both). Without that proof the sign-in is
+refused, unless `AUDIDASH_OIDC_REQUIRE_MFA=0`, which is audited at every sign-in; without
+`auth_time` an SSO account cannot do critical actions. Fill `AUDIDASH_OIDC_*` in `.env`. SSO users sign the
 CLI and the desktop app in with a one-time code from the dashboard (**Acesso pela CLI**). Local
 accounts keep working.
 

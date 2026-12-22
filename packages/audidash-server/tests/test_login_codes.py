@@ -4,9 +4,9 @@ import re
 from typing import Any
 
 import pytest
-from audidash_server.models import AuditEntry, LoginCode, Role, User
+from audidash_server.models import AuditEntry, LoginCode, Role, Session, User
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 HTML = {"Accept": "text/html"}
 CODE = re.compile(r'data-login-code="([A-Z0-9]{4}-[A-Z0-9]{4})"')
@@ -135,6 +135,9 @@ def test_issuing_records_the_ip_and_drops_expired_codes(
         login_codes.issue(db, other.id)
         db.commit()
     frozen_clock.advance(minutes=6)
+    with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+        db.execute(update(Session).values(confirmed_at=frozen_clock.current))
+        db.commit()
     _issue(app_client)
     with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
         assert len(db.scalars(select(LoginCode)).all()) == 1  # cid's expired code is gone

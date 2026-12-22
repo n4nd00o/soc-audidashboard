@@ -11,17 +11,13 @@ existe.
 
 | Atende | Parcial | Falta | Não se aplica | Total |
 |---|---|---|---|---|
-| 168 | 43 | 17 | 31 | 259 |
+| 173 | 43 | 13 | 30 | 259 |
 
 ## O que falta
 
 - **V1.6.3** Troca de chaves com recifragem dos dados: Trocar a chave do servidor invalida os TOTP e os canais de alerta: não há comando que recifre os dados.
 - **V1.7.2** Logs enviados a um sistema remoto: A auditoria fica só no banco; não há exportação para um SIEM ou syslog.
-- **V2.2.3** Aviso à pessoa quando a autenticação muda: As contas não guardam e-mail, então ninguém é avisado de login novo ou mudança.
 - **V2.4.5** Segredo adicional do servidor no hash (pepper): O hash usa só o salt; falta combinar uma chave guardada fora do banco.
-- **V2.5.5** Aviso quando um fator é trocado: Não há troca de fator nem aviso.
-- **V2.5.6** Recuperação segura de acesso: Quem perde a senha ou o celular precisa de uma conta nova.
-- **V2.5.7** Prova de identidade ao repor o segundo fator: Não há reposição do TOTP.
 - **V6.4.2** Chaves isoladas da aplicação: As chaves são usadas na memória do processo; não há HSM nem serviço de assinatura separado.
 - **V8.3.2** Remover ou exportar os próprios dados: Só o administrador remove contas; não há exportação.
 - **V8.3.3** Aviso claro sobre o uso de dados pessoais: O painel não mostra um aviso de privacidade.
@@ -47,7 +43,7 @@ existe.
 | V1.2.1 | Contas de sistema próprias e com poucos privilégios | Parcial | [Dockerfile.server](../../deploy/Dockerfile.server) `USER 10001`<br>[Dockerfile.postgres](../../deploy/Dockerfile.postgres) `USER 10001`<br>[Dockerfile.proxy](../../deploy/Dockerfile.proxy) `USER 10001` | Nenhum contêiner roda como root, mas os três usam o mesmo número de usuário (10001). |
 | V1.2.2 | Comunicação autenticada e com privilégio mínimo entre componentes | Parcial | [docker-compose.yml](../../deploy/install/docker-compose.yml) `POSTGRES_PASSWORD_FILE`<br>[test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_forged_proxy_headers_rejected` | Tudo é autenticado, mas a conta do servidor é dona do banco inteiro: falta uma conta só com as permissões de uso. |
 | V1.2.3 | Um único mecanismo de autenticação | Atende | [service.py](../../packages/audidash-server/src/audidash_server/auth/service.py) `def authenticate`<br>[test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_login_failure_audited_without_password` |  |
-| V1.2.4 | Mesma força em todos os caminhos de login | Atende | [test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_api_login_requires_enrolled_totp`<br>[test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_api_login_wrong_password_counts_and_locks` | No SSO, o segundo fator é responsabilidade do provedor de identidade. |
+| V1.2.4 | Mesma força em todos os caminhos de login | Atende | [test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_api_login_requires_enrolled_totp`<br>[test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_api_login_wrong_password_counts_and_locks`<br>[test_sso.py](../../packages/audidash-server/tests/test_sso.py) `test_one_factor_at_the_provider_is_refused` | No SSO, o provedor precisa confirmar o segundo fator; só uma opção explícita, registrada em cada login, dispensa isso. |
 | V1.4.1 | Acesso decidido no servidor, nunca no cliente | Atende | [rbac.py](../../packages/audidash-server/src/audidash_server/auth/rbac.py)<br>[deps.py](../../packages/audidash-server/src/audidash_server/api/deps.py) `def require_api_role` |  |
 | V1.4.4 | Um único mecanismo de controle de acesso | Atende | [rbac.py](../../packages/audidash-server/src/audidash_server/auth/rbac.py) `def require_role`<br>[deps.py](../../packages/audidash-server/src/audidash_server/api/deps.py) `def require_api_role` | Um para o painel e um equivalente para a API. |
 | V1.4.5 | Acesso por funcionalidade ou item, não só por perfil | Parcial | [models.py](../../packages/audidash-server/src/audidash_server/models.py) `class Role` | O acesso é só por perfil: toda pessoa com conta vê todos os ativos e achados. |
@@ -94,8 +90,8 @@ existe.
 | V2.1.12 | Opção de mostrar a senha digitada | Atende | [test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_password_fields_offer_show_and_strength_without_third_parties`<br>[app.js](../../packages/audidash-server/src/audidash_server/static/js/app.js) |  |
 | V2.2.1 | Proteção contra força bruta | Atende | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_lockout_after_five_failures`<br>[test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_per_ip_rate_limit` |  |
 | V2.2.2 | Sem SMS ou e-mail como fator | Atende | [totp.py](../../packages/audidash-server/src/audidash_server/auth/totp.py) |  |
-| V2.2.3 | Aviso à pessoa quando a autenticação muda | Falta | — | As contas não guardam e-mail, então ninguém é avisado de login novo ou mudança. |
-| V2.3.1 | Senhas iniciais aleatórias e de vida curta | Parcial | [test_admin_web.py](../../packages/audidash-server/tests/test_admin_web.py) `test_token_ttl_is_24_hours`<br>[test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_an_account_created_by_an_admin_must_choose_its_password` | Códigos e convites sim; a senha inicial só serve para escolher outra, mas é o administrador que a inventa e ela não vence. |
+| V2.2.3 | Aviso à pessoa quando a autenticação muda | Parcial | [test_sign_in_notice.py](../../packages/audidash-server/tests/test_sign_in_notice.py) `test_the_next_sign_in_shows_the_last_access_and_the_failed_attempts`<br>[test_sign_in_notice.py](../../packages/audidash-server/tests/test_sign_in_notice.py) `test_a_reset_by_an_administrator_is_shown` | O aviso aparece no painel na próxima entrada; as contas não guardam e-mail, então nada é enviado na hora. |
+| V2.3.1 | Senhas iniciais aleatórias e de vida curta | Atende | [test_account_recovery.py](../../packages/audidash-server/tests/test_account_recovery.py) `test_the_server_invents_the_first_password_and_shows_it_once`<br>[test_account_recovery.py](../../packages/audidash-server/tests/test_account_recovery.py) `test_a_temporary_password_stops_working_after_a_day` |  |
 | V2.3.2 | Chaves físicas (FIDO/U2F) | Parcial | [sso_routes.py](../../packages/audidash-server/src/audidash_server/auth/sso_routes.py) | Só pelo provedor de SSO; as contas locais usam TOTP. |
 | V2.3.3 | Aviso antes de vencer um autenticador | Parcial | [routes_devices.py](../../packages/audidash-server/src/audidash_server/web/routes_devices.py) `Certificado expirado` | O painel mostra o certificado vencido, mas não avisa antes dos 90 dias. |
 | V2.4.1 | Senha com hash resistente a ataque offline | Atende | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_hash_is_argon2id_and_verifies` |  |
@@ -105,11 +101,11 @@ existe.
 | V2.4.5 | Segredo adicional do servidor no hash (pepper) | Falta | — | O hash usa só o salt; falta combinar uma chave guardada fora do banco. |
 | V2.5.1 | Segredo de ativação nunca enviado em claro | Atende | [first_admin.py](../../packages/audidash-server/src/audidash_server/auth/first_admin.py)<br>[test_first_admin.py](../../packages/audidash-server/tests/test_first_admin.py) `test_the_setup_page_asks_for_the_code_without_showing_it` |  |
 | V2.5.2 | Sem dica de senha ou pergunta secreta | Atende | [login.html](../../packages/audidash-server/src/audidash_server/templates/login.html) |  |
-| V2.5.3 | Recuperação não revela a senha | Não se aplica | — | Não existe recuperação de senha; ver 2.5.6. |
+| V2.5.3 | Recuperação não revela a senha | Atende | [test_account_recovery.py](../../packages/audidash-server/tests/test_account_recovery.py) `test_an_administrator_resets_someone_elses_access` | A senha antiga nunca é mostrada: o servidor inventa outra, temporária. |
 | V2.5.4 | Sem contas padrão ou compartilhadas | Atende | [test_first_admin.py](../../packages/audidash-server/tests/test_first_admin.py) |  |
-| V2.5.5 | Aviso quando um fator é trocado | Falta | — | Não há troca de fator nem aviso. |
-| V2.5.6 | Recuperação segura de acesso | Falta | — | Quem perde a senha ou o celular precisa de uma conta nova. |
-| V2.5.7 | Prova de identidade ao repor o segundo fator | Falta | — | Não há reposição do TOTP. |
+| V2.5.5 | Aviso quando um fator é trocado | Parcial | [test_sign_in_notice.py](../../packages/audidash-server/tests/test_sign_in_notice.py) `test_a_reset_by_an_administrator_is_shown`<br>[test_sign_in_notice.py](../../packages/audidash-server/tests/test_sign_in_notice.py) `test_enrolling_an_authenticator_is_audited` | Aviso no painel na próxima entrada e registro na auditoria; sem envio na hora. |
+| V2.5.6 | Recuperação segura de acesso | Atende | [test_account_recovery.py](../../packages/audidash-server/tests/test_account_recovery.py) `test_an_administrator_resets_someone_elses_access`<br>[test_account_recovery.py](../../packages/audidash-server/tests/test_account_recovery.py) `test_the_server_command_lets_the_last_administrator_back_in` | Só um administrador, com código recente, ou quem opera o servidor. |
+| V2.5.7 | Prova de identidade ao repor o segundo fator | Parcial | [test_critical_actions.py](../../packages/audidash-server/tests/test_critical_actions.py) `test_promoting_reenabling_and_resetting_are_critical_but_demoting_is_not` | O sistema confirma quem é o administrador; conferir quem pediu a reposição é um passo humano. |
 | V2.6.1 | Códigos de recuperação de uso único | Não se aplica | — | Não há códigos de recuperação. |
 | V2.6.2 | Aleatoriedade dos códigos de recuperação | Não se aplica | — | Não há códigos de recuperação. |
 | V2.6.3 | Códigos de recuperação contra ataque offline | Não se aplica | — | Não há códigos de recuperação. |
@@ -123,8 +119,8 @@ existe.
 | V2.8.2 | Chave do TOTP muito protegida | Parcial | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_totp_secret_encrypted_at_rest` | Cifrada no banco com chave guardada fora dele; sem módulo de hardware. |
 | V2.8.3 | Algoritmos aprovados no TOTP | Atende | [totp.py](../../packages/audidash-server/src/audidash_server/auth/totp.py) | HMAC-SHA1 do RFC 6238, o que os aplicativos autenticadores suportam. |
 | V2.8.4 | Cada TOTP vale uma vez | Atende | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_totp_code_cannot_be_replayed` |  |
-| V2.8.5 | Reuso de TOTP registrado e avisado | Parcial | [test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_totp_claim_race_is_audited` | Recusado e registrado; a pessoa não é avisada. |
-| V2.8.6 | Revogação imediata do segundo fator | Parcial | [test_hardening.py](../../packages/audidash-server/tests/test_hardening.py) `test_logged_in_session_of_disabled_user_is_rejected` | Desativar a conta corta tudo na hora, mas não dá para revogar só o TOTP. |
+| V2.8.5 | Reuso de TOTP registrado e avisado | Parcial | [test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_totp_claim_race_is_audited`<br>[test_sign_in_notice.py](../../packages/audidash-server/tests/test_sign_in_notice.py) `test_the_next_sign_in_shows_the_last_access_and_the_failed_attempts` | Recusado, registrado e contado no aviso da próxima entrada, sem dizer que foi reuso. |
+| V2.8.6 | Revogação imediata do segundo fator | Atende | [test_account_recovery.py](../../packages/audidash-server/tests/test_account_recovery.py) `test_an_administrator_resets_someone_elses_access` | Repor o acesso apaga o TOTP e encerra tudo na hora. |
 | V2.8.7 | Biometria só como segundo fator | Não se aplica | — | Não usa biometria. |
 | V2.9.1 | Chave do dispositivo guardada com segurança | Parcial | [_fsutil.py](../../packages/audidash-core/src/audidash_core/client/_fsutil.py) `0o700` | Arquivo restrito ao dono, sem TPM. |
 | V2.9.2 | Desafio criptográfico único | Atende | [Caddyfile](../../deploy/Caddyfile) `require_and_verify` | Feito pelo TLS. |
@@ -155,7 +151,7 @@ existe.
 | V3.5.1 | Revogar tokens OAuth de terceiros | Não se aplica | — | O login SSO não guarda tokens do provedor. |
 | V3.5.2 | Tokens de sessão em vez de chaves fixas | Atende | [auth_token.py](../../packages/audidash-server/src/audidash_server/api/auth_token.py) |  |
 | V3.5.3 | Proteção de tokens sem estado | Não se aplica | — | Os tokens são aleatórios e conferidos no banco. |
-| V3.7.1 | Confirmação extra em operações sensíveis | Parcial | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_pending_session_cannot_logout` | Exige sessão completa com TOTP, mas não pede o código de novo para criar administradores ou convites. |
+| V3.7.1 | Confirmação extra em operações sensíveis | Atende | [test_critical_actions.py](../../packages/audidash-server/tests/test_critical_actions.py) `test_a_critical_action_asks_for_the_code_when_the_last_one_is_old`<br>[test_sso.py](../../packages/audidash-server/tests/test_sso.py) `test_an_sso_user_confirms_by_signing_in_again_at_the_provider` | Vale por 5 minutos. |
 
 ## V4. Controle de acesso
 

@@ -22,6 +22,7 @@ from audidash_server.auth.rbac import require_role
 from audidash_server.auth.recovery import TEMPORARY_TTL, reset_access, set_temporary_password
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
+from audidash_server.auth.stepup import require_recent
 from audidash_server.db import get_session
 from audidash_server.models import Role, Session, User
 from audidash_server.textguard import without_nul
@@ -144,6 +145,8 @@ def create(
         role = Role(role_raw)
     except ValueError:
         return fail(ROLE_MESSAGE)
+    if role is Role.admin:
+        require_recent(sess, "/users")
     if db.scalars(select(User.id).where(User.username == username)).first() is not None:
         return fail(DUPLICATE_MESSAGE, 409)
     new = _new_user(username, role)
@@ -186,6 +189,8 @@ def change_role(
         return _render_page(request, db, user, sess, status_code=409, error=LAST_ADMIN_MESSAGE)
     if role is target.role:
         return _see_other("/users")
+    if role is Role.admin:
+        require_recent(sess, "/users")
     before = target.role
     target.role = role
     audit.record(
@@ -224,9 +229,11 @@ def disable(
 
 
 @router.post("/{user_id}/enable")
-def enable(user_id: uuid.UUID, db: Db, user: CurrentUser) -> Response:
+def enable(user_id: uuid.UUID, db: Db, user: CurrentUser, sess: CurrentSession) -> Response:
     target = _get_user(db, user_id)
     if target.disabled:
+        if target.role is Role.admin:
+            require_recent(sess, "/users")
         target.disabled = False
         audit.record(
             db,
@@ -254,6 +261,7 @@ def reset(
         return _render_page(request, db, user, sess, status_code=409, error=SELF_RESET_MESSAGE)
     if target.auth_source != "local":
         return _render_page(request, db, user, sess, status_code=409, error=SSO_RESET_MESSAGE)
+    require_recent(sess, "/users")
     second_factor = form_text(form, "second_factor") == "1"
     password = reset_access(db, target, second_factor=second_factor)
     audit.record(

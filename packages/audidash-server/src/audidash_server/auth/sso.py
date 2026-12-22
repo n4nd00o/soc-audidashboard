@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -16,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import clock
+from audidash_server.auth.oidc import LEEWAY_S
 from audidash_server.models import Role, User
 from audidash_server.settings import Settings
 
@@ -109,3 +111,40 @@ def create(db: DbSession, claims: dict[str, Any], role: Role, issuer: str) -> Us
             continue  # the name was taken: a longer suffix next time
         return user
     raise RuntimeError("cannot create the SSO user")
+
+
+MAX_AGE_S = 300  # an older sign-in at the provider proves nothing about now
+
+# RFC 8176 `amr` values by kind of factor; two different kinds make a second factor.
+_FACTORS = (
+    frozenset({"pwd", "pin", "kba"}),
+    frozenset({"otp", "hwk", "swk", "sc", "sms", "tel"}),
+    frozenset({"fpt", "face", "iris", "retina", "vbm"}),
+)
+
+
+def accepted_acr(settings: Settings) -> list[str]:
+    return [v.strip() for v in settings.oidc_mfa_acr_values.split(",") if v.strip()]
+
+
+def second_factor(claims: dict[str, Any], settings: Settings) -> bool:
+    """Whether the provider states that this sign-in used more than one factor."""
+    acr = claims.get("acr")
+    if isinstance(acr, str) and acr in accepted_acr(settings):
+        return True
+    amr = claims.get("amr")
+    if not isinstance(amr, list):
+        return False
+    methods = {m for m in amr if isinstance(m, str)}
+    return "mfa" in methods or sum(bool(methods & kind) for kind in _FACTORS) > 1
+
+
+def signed_in_at(claims: dict[str, Any], now: datetime) -> datetime | None:
+    """When the person last proved who they are at the provider, if it says so."""
+    value = claims.get("auth_time")
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    age = now.timestamp() - value
+    if not -LEEWAY_S <= age <= MAX_AGE_S:
+        return None  # in the future, or too old to matter
+    return now - timedelta(seconds=max(age, 0))

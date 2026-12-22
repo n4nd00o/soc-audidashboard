@@ -2,6 +2,7 @@
 {% block title %}Visão geral · SOC AudiDashboard{% endblock %}
 {% block content %}
 <h1>Visão geral</h1>
+{% if notice %}{% include "partials/_sign_in_notice.html" %}{% endif %}
 <div class="grid overview-top">
   <section class="card" aria-labelledby="score-h">
     <h2 id="score-h">Pontuação global</h2>

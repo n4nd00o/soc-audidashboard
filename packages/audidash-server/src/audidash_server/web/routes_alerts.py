@@ -31,6 +31,7 @@ from audidash_server.auth.csrf import csrf_protect
 from audidash_server.auth.rbac import require_role
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
+from audidash_server.auth.stepup import recent_confirmation
 from audidash_server.db import get_session
 from audidash_server.models import (
     AlertChannel,
@@ -45,6 +46,8 @@ from audidash_server.textguard import without_nul
 from audidash_server.web.forms import Form, form_text
 from audidash_server.web.layout import page_context
 
+# Whoever silences or redirects the alerts hides an attack.
+CRITICAL = [Depends(recent_confirmation("/alerts"))]
 router = APIRouter(prefix="/alerts", dependencies=[require_role(Role.admin), Depends(csrf_protect)])
 
 Db = Annotated[DbSession, Depends(get_session)]
@@ -132,7 +135,7 @@ def page(request: Request, db: Db, user: CurrentUser, sess: CurrentSession) -> R
     return _render_page(request, db, user, sess)
 
 
-@router.post("/settings")
+@router.post("/settings", dependencies=CRITICAL)
 def set_limit(
     request: Request, db: Db, user: CurrentUser, sess: CurrentSession, form: Form
 ) -> Response:
@@ -190,7 +193,7 @@ def _create(request: Request, db: DbSession, user: User, name: str, kind: AlertC
     return True
 
 
-@router.post("/channels")
+@router.post("/channels", dependencies=CRITICAL)
 def add_channel(
     request: Request, db: Db, user: CurrentUser, sess: CurrentSession, form: Form
 ) -> Response:
@@ -235,7 +238,7 @@ def _record(db: DbSession, user: User, action: str, channel: AlertChannel, **det
     )
 
 
-@router.post("/channels/{channel_id}/toggle")
+@router.post("/channels/{channel_id}/toggle", dependencies=CRITICAL)
 def toggle_channel(channel_id: uuid.UUID, db: Db, user: CurrentUser) -> Response:
     channel = _channel(db, channel_id)
     channel.enabled = not channel.enabled
@@ -244,7 +247,7 @@ def toggle_channel(channel_id: uuid.UUID, db: Db, user: CurrentUser) -> Response
     return _see_other()
 
 
-@router.post("/channels/{channel_id}/delete")
+@router.post("/channels/{channel_id}/delete", dependencies=CRITICAL)
 def delete_channel(channel_id: uuid.UUID, db: Db, user: CurrentUser) -> Response:
     channel = _channel(db, channel_id)
     _record(db, user, "alert.channel.delete", channel, kind=channel.kind.value)

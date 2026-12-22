@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -70,8 +70,12 @@ def create_session(
     *,
     pending: bool = False,
     user_agent: str | None = None,
+    confirmed_at: datetime | None = None,
 ) -> tuple[str, Session]:
-    """Add a new session row (caller commits) and return (cookie token, row)."""
+    """Add a new session row (caller commits) and return (cookie token, row).
+
+    `confirmed_at` is when the second factor was proven, if it just was.
+    """
     token = secrets.token_urlsafe(32)
     now = clock.now()
     row = Session(
@@ -83,6 +87,7 @@ def create_session(
         csrf_token=secrets.token_urlsafe(32),
         ip=ip,
         browser=describe(user_agent),
+        confirmed_at=confirmed_at,
     )
     db.add(row)
     return token, row

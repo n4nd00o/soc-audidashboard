@@ -3,6 +3,7 @@
 {% block content %}
 <section class="card">
   <div class="page-head"><h1>Acesso pela CLI e pelo app desktop</h1></div>
+  {% include "partials/_confirm_hint.html" %}
   <p class="hint">Quem entra com a conta corporativa não tem senha no AudiDashboard. Gere um código de login, de uso único e válido por {{ ttl_minutes }} minutos, e use-o na CLI (<code>audidash login --code</code>) ou no app desktop. O dispositivo precisa estar inscrito.</p>
   {% if code %}
   <p class="login-code" data-login-code="{{ code }}"><strong>{{ code }}</strong></p>

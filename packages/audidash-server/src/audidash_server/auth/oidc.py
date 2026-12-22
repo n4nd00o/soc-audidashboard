@@ -133,7 +133,15 @@ class OidcClient:
                 raise OidcError("the provider's keys are invalid") from exc
         return self._keys
 
-    def authorization_url(self, *, state: str, nonce: str, code_challenge: str) -> str:
+    def authorization_url(
+        self,
+        *,
+        state: str,
+        nonce: str,
+        code_challenge: str,
+        sign_in_again: bool = False,
+        acr_values: str = "",
+    ) -> str:
         query = {
             "response_type": "code",
             "client_id": self.config.client_id,
@@ -144,6 +152,10 @@ class OidcClient:
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
         }
+        if sign_in_again:  # max_age also makes the provider send `auth_time`
+            query |= {"prompt": "login", "max_age": "0"}
+        if acr_values:
+            query["acr_values"] = acr_values
         return f"{self.metadata()['authorization_endpoint']}?{urlencode(query)}"
 
     def exchange(self, *, code: str, code_verifier: str, nonce: str) -> dict[str, Any]:

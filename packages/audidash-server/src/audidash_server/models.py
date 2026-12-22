@@ -109,6 +109,9 @@ class User(Base):
     must_change_password: Mapped[bool] = mapped_column(default=False, server_default=false())
     # Deadline to use that temporary password; None once the person chose their own.
     password_expires_at: Mapped[datetime | None] = mapped_column(default=None)
+    # Last dashboard sign-in, shown at the next one (auth/notices.py).
+    last_login_at: Mapped[datetime | None] = mapped_column(default=None)
+    last_login_ip: Mapped[str | None] = mapped_column(String(64), default=None)
 
 
 class Session(Base):
@@ -128,6 +131,10 @@ class Session(Base):
     browser: Mapped[str | None] = mapped_column(String(64), default=None)
     # Wrong password or TOTP confirmations made from inside this session.
     failed_checks: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # When the second factor was last proven (auth/stepup.py).
+    confirmed_at: Mapped[datetime | None] = mapped_column(default=None)
+    # What changed since the previous sign-in, until dismissed (auth/notices.py).
+    notice: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), default=None)
 
 
 class Device(Base):
@@ -278,6 +285,7 @@ class VerifiedPlugin(Base):
 
 class AuditEntry(Base):
     __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_log_action_at", "action", "at"),)
 
     seq: Mapped[int] = mapped_column(
         BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True

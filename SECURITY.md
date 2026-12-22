@@ -193,7 +193,23 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   severity rises does not alert again. / Trocar a `AUDIDASH_SECRET_KEY` exige recadastrar os
   canais.
 
+### Critical actions / Ações críticas
+- **Fresh second factor.** Creating, promoting or re-enabling an administrator, resetting someone's
+  access, issuing a device invite or a CLI code and changing the alert settings or channels need a
+  second factor proven in the last 5 minutes (`auth/stepup.py`). A local account types a new TOTP
+  code; an SSO account signs in again at the provider, which must state when (`auth_time`). Three
+  wrong codes end the session.
+- **Sign-in notice.** The first page after a sign-in shows the last access, failed attempts and
+  password or authenticator changes since then.
+- **PT-BR:** ações críticas pedem o código de novo (vale 5 minutos); no SSO, um novo login no
+  provedor. A cada entrada, o painel mostra o último acesso e o que mudou na conta.
+
 ### SSO (OpenID Connect) / Login corporativo
+- **Second factor.** A sign-in is refused unless the ID token proves two factors: `amr` with `mfa`
+  or two kinds of factor, or an `acr` listed in `AUDIDASH_OIDC_MFA_ACR_VALUES`.
+  `AUDIDASH_OIDC_REQUIRE_MFA=0` leaves it to the provider; the server warns at start and every
+  sign-in is audited as `not_confirmed`. / O login é recusado se o provedor não confirmar o segundo
+  fator, a menos que essa opção seja desligada.
 
 - **Flow.** Authorization code with PKCE. `state`, `nonce` and the verifier travel in a
   10-minute cookie encrypted with a key of their own (HKDF of `AUDIDASH_SECRET_KEY`) and are

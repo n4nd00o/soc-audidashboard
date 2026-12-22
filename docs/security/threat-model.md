@@ -69,8 +69,8 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 | Ameaça | Controle | O que sobra |
 |---|---|---|
 | Adivinhar senhas (F1) | Argon2id, TOTP, limite por IP, bloqueio após 5 erros | O limite por IP é em memória e zera ao reiniciar |
-| Entrar pelo SSO sem segundo fator (F1, F7) | O provedor decide; sessão de no máximo 8 h | O servidor não confere se o provedor pediu o segundo fator |
-| Roubar a sessão (F1) | Cookie `__Host-`, HttpOnly, SameSite=Strict; 30 min parada, 12 h no total | Quem tem a sessão a usa até ela ser encerrada; a pessoa vê e encerra as próprias sessões |
+| Entrar pelo SSO sem segundo fator (F1, F7) | O provedor precisa confirmar o segundo fator (`amr` ou `acr`); sessão de no máximo 8 h | Se o administrador desligar a exigência, fica registrado em cada login |
+| Roubar a sessão (F1) | Cookie `__Host-`, HttpOnly, SameSite=Strict; 30 min parada, 12 h no total | Quem tem a sessão a usa até ela ser encerrada, mas ações críticas pedem o código de novo; a pessoa vê e encerra as próprias sessões |
 | Fingir ser um dispositivo (F2, F3) | TLS mútuo; cabeçalhos do proxy só valem com o segredo | Quem estiver na rede interna **e** souber o segredo consegue |
 | Criar o primeiro administrador antes do dono | Código que só quem opera o servidor lê | Nada relevante |
 | Servidor falso na inscrição (F2) | Impressão digital da CA conferida antes do token | Sem o convite, depende de comparar a impressão à mão |

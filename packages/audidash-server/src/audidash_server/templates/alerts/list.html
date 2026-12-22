@@ -3,6 +3,7 @@
 {% block content %}
 <section class="card">
   <div class="page-head"><h1>Alertas</h1></div>
+  {% include "partials/_confirm_hint.html" %}
   <p class="hint">Quando uma execução abre achados no limite escolhido ou acima dele, cada canal ativo recebe uma mensagem com os títulos, a severidade, o ativo e um link. Evidência e recomendação nunca saem do servidor.</p>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   <form class="asset-form" method="post" action="/alerts/settings">

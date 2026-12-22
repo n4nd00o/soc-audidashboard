@@ -3,6 +3,7 @@
 {% block content %}
 <section class="card">
   <div class="page-head"><h1>Usuários</h1></div>
+  {% include "partials/_confirm_hint.html" %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   {% if issued %}
   <div role="status">
