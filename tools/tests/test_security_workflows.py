@@ -134,3 +134,21 @@ def test_the_zap_scan_never_signs_itself_out_and_testssl_can_read_the_ca() -> No
     text = _runs(_load("code-scanning.yml")["jobs"]["dast"])
     assert "globalexcludeurl.url_list.url(0).regex=.*/logout.*" in text
     assert 'chmod 644 "$RUNNER_TEMP/tls/ca.crt"' in text
+
+
+def test_dependabot_never_proposes_image_jumps_that_break_an_install() -> None:
+    """A PostgreSQL major needs a data migration; Python stays on the 3.12 the project supports."""
+    config = yaml.safe_load((WORKFLOWS.parent / "dependabot.yml").read_text(encoding="utf-8"))
+    images = [u for u in config["updates"] if u["package-ecosystem"].startswith("docker")]
+    assert images
+    for update in images:
+        ignored = {i["dependency-name"]: set(i["update-types"]) for i in update["ignore"]}
+        major, minor = "version-update:semver-major", "version-update:semver-minor"
+        assert major in ignored["postgres"] and major in ignored["redis"]
+        assert {major, minor} <= ignored["python"]
+
+
+def test_dependabot_groups_its_updates() -> None:
+    config = yaml.safe_load((WORKFLOWS.parent / "dependabot.yml").read_text(encoding="utf-8"))
+    for update in config["updates"]:
+        assert update["groups"], update["package-ecosystem"]
