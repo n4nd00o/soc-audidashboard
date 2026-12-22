@@ -8,12 +8,13 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from audidash_server.auth import service
 from audidash_server.auth.browser import describe
-from audidash_server.auth.passwords import verify_password
+from audidash_server.auth.passwords import hash_password, verify_password
 from audidash_server.auth.sessions import SESSION_COOKIE
 from audidash_server.models import ApiToken, AuditEntry, Role, Session, User
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 HTML = {"Accept": "text/html"}
 NEW = "outra-frase-bem-longa-42"
@@ -124,13 +125,61 @@ def test_the_new_password_must_differ(app_client: TestClient, ana: Any, frozen_c
     assert same.status_code == 422
 
 
-def test_guessing_the_current_password_locks_like_a_login(
+def test_guessing_ends_the_session_and_never_locks_the_owner_out(
+    app_client: TestClient, ana: Any, login: Any, frozen_clock: Any
+) -> None:
+    for expected in (401, 401, 303):
+        response = _change(app_client, ana, frozen_clock, current="errada-errada")
+        assert response.status_code == expected
+    assert response.headers["location"] == "/login"
+    gone = app_client.get("/account", headers=HTML, follow_redirects=False)
+    assert gone.headers["location"] == "/login"
+    assert len(_audit(app_client, "user.password_change_failure")) == 3
+    code = ana.code(frozen_clock.current)
+    assert login(ana.username, ana.password, code).status_code == 303  # the owner still gets in
+
+
+def test_a_locked_account_can_still_change_its_password_from_an_open_session(
     app_client: TestClient, ana: Any, frozen_clock: Any
 ) -> None:
-    for _ in range(5):
-        assert _change(app_client, ana, frozen_clock, current="errada-errada").status_code == 401
-    assert _change(app_client, ana, frozen_clock).status_code == 401  # right, but locked
-    assert len(_audit(app_client, "user.password_change_failure")) == 6
+    with _db(app_client) as db:
+        db.get(User, ana.id).locked_until = frozen_clock.current + timedelta(minutes=10)
+        db.commit()
+    assert _change(app_client, ana, frozen_clock).status_code == 303
+
+
+def test_a_login_checked_against_the_old_password_does_not_survive_the_change(
+    app_client: TestClient, ana: Any, login: Any, frozen_clock: Any, monkeypatch: Any
+) -> None:
+    """The password changes between the check of the old hash and the new session."""
+    real = service.passwords.verify_password
+
+    def slow(stored: str, typed: str) -> bool:
+        ok = real(stored, typed)
+        with _db(app_client) as db:
+            db.get(User, ana.id).password_hash = hash_password(NEW)
+            db.commit()
+        return ok
+
+    monkeypatch.setattr(service.passwords, "verify_password", slow)
+    assert login(ana.username, ana.password, ana.code(frozen_clock.current)).status_code == 401
+    monkeypatch.undo()
+    assert real(_hash(app_client, ana.id), NEW)
+
+
+def test_a_submit_whose_session_is_already_gone_goes_to_the_login(
+    app_client: TestClient, ana: Any, frozen_clock: Any, monkeypatch: Any
+) -> None:
+    def lost(db: Any, *_: Any, **__: Any) -> bool:
+        db.rollback()
+        with _db(app_client) as other:  # the first click of a double click won
+            other.execute(delete(Session))
+            other.commit()
+        return False
+
+    monkeypatch.setattr(service, "confirm_identity", lost)
+    response = _change(app_client, ana, frozen_clock)
+    assert response.status_code == 303 and response.headers["location"] == "/login"
 
 
 def test_a_totp_code_is_not_accepted_twice(
@@ -169,7 +218,7 @@ def test_sessions_are_listed_and_can_be_ended(
     page = app_client.get("/account", headers=HTML).text
     assert "Safari no macOS" in page and "10.9.8.7" in page and "esta sessão" in page
     assert str(mine) in page and str(theirs) not in page
-    csrf = {"csrf_token": _csrf(app_client)}
+    csrf = {"csrf_token": _csrf(app_client), "current": ana.password}
     stolen = app_client.post(f"/account/sessions/{theirs}/end", data=csrf, headers=HTML)
     assert stolen.status_code == 404
     ended = app_client.post(
@@ -186,9 +235,12 @@ def test_ending_all_others_keeps_only_this_one(
 ) -> None:
     for token in "ef":
         _other_session(app_client, ana.id, frozen_clock, token)
-    app_client.post(
-        "/account/sessions/end-others", data={"csrf_token": _csrf(app_client)}, headers=HTML
-    )
+    form = {"csrf_token": _csrf(app_client), "current": "errada-errada"}
+    assert app_client.post("/account/sessions/end-others", data=form).status_code == 401
+    with _db(app_client) as db:
+        assert db.scalar(select(func.count()).select_from(Session)) == 3
+    form["current"] = ana.password
+    app_client.post("/account/sessions/end-others", data=form, headers=HTML)
     assert app_client.get("/account", headers=HTML).status_code == 200
     with _db(app_client) as db:
         assert db.scalar(select(func.count()).select_from(Session)) == 1
@@ -253,6 +305,15 @@ def test_the_api_refuses_an_account_with_a_temporary_password(
             "totp": carla.code(frozen_clock.current)}  # fmt: skip
     response = app_client.post("/api/v1/auth/token", json=body, headers=enroll_device().headers)
     assert response.status_code == 403 and "password" in response.json()["detail"]
+
+
+def test_a_bearer_token_stops_when_the_password_becomes_temporary(make_api_user: Any) -> None:
+    api = make_api_user("reader", Role.viewer)
+    assert api.get("/api/v1/assets").status_code == 200
+    with _db(api.client) as db:
+        db.get(User, api.user.id).must_change_password = True
+        db.commit()
+    assert api.get("/api/v1/assets").status_code == 401
 
 
 # --- small helpers ----------------------------------------------------------------------
