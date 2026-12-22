@@ -65,7 +65,7 @@ def test_a_refused_page_is_audited(
     assert app_client.get("/users?q=private", headers=HTML).status_code == 403
     (entry,) = _audit(app_client, "access.denied")
     assert entry.actor_user_id is not None and entry.target == "GET /users"
-    assert entry.details == {"role": "viewer"}  # never the query string
+    assert entry.details == {"role": "viewer", "ip": "testclient"}  # never the query string
 
 
 def test_a_refused_api_call_is_audited(make_api_user: Any) -> None:

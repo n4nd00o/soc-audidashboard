@@ -22,6 +22,7 @@ from audidash_server.api.enroll import router as enroll_router
 from audidash_server.api.errors import validation_error_handler
 from audidash_server.api.ingest import router as ingest_router
 from audidash_server.api.verified import router as verified_router
+from audidash_server.auth.denied import denied_limiter
 from audidash_server.auth.oidc import OidcClient, OidcConfig, OidcError
 from audidash_server.auth.passwords import dummy_hash
 from audidash_server.auth.ratelimit import LoginRateLimiter
@@ -124,6 +125,7 @@ def create_app(settings: Settings) -> FastAPI:
     )
     app.state.templates = Jinja2Templates(env=env)
     app.state.login_limiter = LoginRateLimiter()
+    app.state.denied_limiter = denied_limiter()
     app.state.oidc = _oidc_client(settings)
     dummy_hash()  # precompute so the first unknown-user login is not measurably slower
     app.add_exception_handler(NotAuthenticated, not_authenticated_handler)

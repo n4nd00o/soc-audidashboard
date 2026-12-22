@@ -246,8 +246,8 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
 - **Nothing stays in the browser.** Pages and API answers are `no-store`, htmx keeps no page
   history in `localStorage`, sign-out sends `Clear-Site-Data`; only the theme choice is stored. /
   Nada de sensível fica no navegador.
-- **Refused access is audited** (`access.denied`: user, device, method and path, never the query
-  string) and sign-in entries carry the client address. / Acessos negados ficam na auditoria.
+- **Refused access is audited** (`access.denied`: user, device, address, method and route, never
+  the text of the URL; one entry per user and route every 15 minutes) and sign-in entries carry the client address. / Acessos negados ficam na auditoria.
 - **Leak test.** An end-to-end test plants fake secrets and personal data (server key, SMTP and
   SSO secrets, webhook token, admin password and TOTP secret, enrolment token, AWS key, CPF) and
   checks that none appears in any dashboard page or header, database row or log line. /
