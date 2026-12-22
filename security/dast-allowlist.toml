@@ -8,3 +8,7 @@ reason = "Proxy Disclosure: ZAP sees that a reverse proxy (Caddy) fronts the ser
 [[testssl]]
 id = "cert_revocation"
 reason = "The listener certificate comes from the installation's private CA, which publishes no CRL or OCSP responder. Clients trust that CA only by its pinned fingerprint, device certificates are revoked by the server itself (revoked fingerprints are refused), and the listener certificate is reissued automatically within 30 days of expiry."
+
+[[zap]]
+pluginid = "20012"
+reason = "Anti-CSRF Tokens Check reports that the form token does not change between requests. The token is a per-session synchronizer token (random, compared in constant time, replaced at every sign-in), which the OWASP CSRF Prevention Cheat Sheet accepts, and the session cookie is SameSite=Strict, so another site cannot make the browser send it at all. Every state-changing route checks it (auth/csrf.py, csrf_protect)."
