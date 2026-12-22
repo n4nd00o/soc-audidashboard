@@ -3,7 +3,7 @@
 # published after it was built, running as an unprivileged user (uid 10001) from the start, so
 # the entrypoint never needs root nor gosu (a Go binary built with an old toolchain that scanners
 # flag), which is removed. Trivy gates it in CI.
-FROM postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93 AS patched
+FROM postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS patched
 
 RUN apk upgrade --no-cache \
     && rm -f /usr/local/bin/gosu \
