@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
+from audidash_core.findings import MAX_ITEM_KEY_CHARS, MAX_REFERENCE_CHARS, Finding
 from audidash_core.runner import RunResult
+from audidash_core.sanitizer import MAX_EVIDENCE_CHARS, redact, redact_capped, sanitize_finding
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -18,6 +21,25 @@ from audidash_server.textguard import nul_path
 router = APIRouter(prefix="/api/v1")
 
 MAX_BODY_BYTES = 5 * 1024 * 1024
+
+
+def _redacted_finding(finding: Finding) -> Finding:
+    clean = sanitize_finding(finding)  # title, evidence, recommendation
+    item_key = None if clean.item_key is None else redact(clean.item_key)[:MAX_ITEM_KEY_CHARS]
+    references = [redact(r)[:MAX_REFERENCE_CHARS] for r in clean.references]
+    return clean.model_copy(update={"item_key": item_key, "references": references})
+
+
+def redacted(result: RunResult) -> RunResult:
+    """``result`` with every free-text field redacted again, whatever the client did."""
+    return result.model_copy(
+        update={
+            "findings": [_redacted_finding(f) for f in result.findings],
+            "reason": None if result.reason is None else redact_capped(result.reason, 2000),
+            "warnings": [redact_capped(w, 2000) for w in result.warnings],
+            "stderr_tail": redact_capped(result.stderr_tail, MAX_EVIDENCE_CHARS),
+        }
+    )
 
 
 class IngestRequest(BaseModel):
@@ -48,6 +70,11 @@ async def read_limited_body(request: Request, limit: int = MAX_BODY_BYTES) -> by
     return b"".join(chunks)
 
 
+def _redact_and_ingest(db: Any, *, result: RunResult, **kwargs: Any) -> Any:
+    """Redaction is CPU work on up to 5 MB: done in the worker thread, never on the event loop."""
+    return ingest_run(db, result=redacted(result), **kwargs)  # defence in depth
+
+
 @router.post("/runs", status_code=201)
 async def upload_run(
     request: Request,
@@ -65,7 +92,7 @@ async def upload_run(
         return JSONResponse({"detail": detail}, status_code=422)
     try:
         outcome = await run_in_threadpool(
-            ingest_run,
+            _redact_and_ingest,
             db,
             run_id=body.run_id,
             asset_name=body.asset,

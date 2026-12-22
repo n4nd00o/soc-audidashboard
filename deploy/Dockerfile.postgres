@@ -16,6 +16,8 @@ RUN apk upgrade --no-cache \
 # One flattened layer, so the removed gosu does not survive in a lower layer; the settings
 # below are the official image's (docker-library/postgres 16/alpine).
 FROM scratch
+# Copying the whole filesystem is the point here: it is how the image becomes one layer.
+# hadolint ignore=DL3067
 COPY --from=patched / /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ENV LANG=en_US.utf8

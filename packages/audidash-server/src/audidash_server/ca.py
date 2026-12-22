@@ -1,7 +1,8 @@
 """Internal certificate authority that signs device client certificates (mTLS).
 
-Root: EC P-256, 10-year validity, key stored encrypted (``BestAvailableEncryption``) under
-``data_dir/ca/``. Device certificates: P-256 only, subject CN = device UUID, 90-day validity,
+Root: EC P-384 (CAs created before 0.8 keep their P-256 key), 10-year validity, key stored
+encrypted (``BestAvailableEncryption``) under ``data_dir/ca/``. Device certificates: P-384 keys
+(P-256 still accepted from devices enrolled before 0.8), subject CN = device UUID, 90-day validity,
 clientAuth EKU. The CSR only contributes its public key: its subject is ignored and any
 requested extension is refused.
 """
@@ -79,9 +80,10 @@ class CA:
         if not signature_ok:
             raise CAError("CSR signature is invalid")
         if not isinstance(public_key, ec.EllipticCurvePublicKey) or not isinstance(
-            public_key.curve, ec.SECP256R1
+            public_key.curve,
+            ec.SECP384R1 | ec.SECP256R1,  # P-256: devices enrolled before 0.8
         ):
-            raise CAError("CSR key must be EC P-256")
+            raise CAError("CSR key must be EC P-384 (or P-256)")
         if requested:
             raise CAError("CSR must not request extensions or attributes")
         now = clock.now()
@@ -108,14 +110,14 @@ class CA:
     def issue_server_cert(
         self, hosts: list[str], days: int = SERVER_CERT_DEFAULT_DAYS
     ) -> tuple[bytes, bytes]:
-        """New P-256 TLS server certificate for `hosts` (DNS names or IPs); (cert_pem, key_pem).
+        """New P-384 TLS server certificate for `hosts` (DNS names or IPs); (cert_pem, key_pem).
 
         The unencrypted key is for the reverse proxy; the caller must store it 0600.
         """
         names, sans = _parse_hosts(hosts)
         if not 1 <= days <= SERVER_CERT_MAX_DAYS:
             raise CAError(f"days must be between 1 and {SERVER_CERT_MAX_DAYS}")
-        key = ec.generate_private_key(ec.SECP256R1())
+        key = ec.generate_private_key(ec.SECP384R1())
         now = clock.now()
         cert = (
             x509.CertificateBuilder()
@@ -216,7 +218,7 @@ def _key_usage(*, digital_signature: bool = False, cert_sign: bool = False) -> x
 
 
 def _new_root() -> CA:
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     now = clock.now()
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, CA_COMMON_NAME)])
     cert = (

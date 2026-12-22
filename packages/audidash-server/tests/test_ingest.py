@@ -312,3 +312,33 @@ def test_run_times_within_bounds_accepted(api: Any, frozen_clock: Any) -> None:
     result = _result([_finding("A-1")])
     result |= {"started_at": "2000-01-01T00:00:00Z", "finished_at": "2026-11-26T12:00:00Z"}
     assert _upload(api, result).status_code == 201
+
+
+# The server redacts again on ingest: an old or faulty client must not be able to store secrets
+# or personal data. Canary values below are fake but shaped like the real thing.
+CANARY_AWS = "AKIA" + "Q" * 16
+CANARY_CPF = "123.456.789-09"
+CANARY_EMAIL = "maria.silva@empresa.com.br"
+CANARY_BEARER = "Bearer " + "t0ken" * 8
+
+
+def test_the_server_redacts_findings_and_run_text_again(api: Any) -> None:
+    leak = f"key {CANARY_AWS} cpf {CANARY_CPF} mail {CANARY_EMAIL} {CANARY_BEARER}"
+    finding = {**_finding("F1"), "title": f"title {CANARY_CPF}", "evidence": leak,
+               "recommendation": leak}  # fmt: skip
+    result = {**_result([finding], status="error"), "reason": leak, "warnings": [leak],
+              "stderr_tail": leak}  # fmt: skip
+    assert _upload(api, result).status_code == 201
+    stored = [*_rows(api.client, FindingRecord), *_rows(api.client, Run)]
+    dump = repr([vars(row) for row in stored])
+    for canary in (CANARY_AWS, CANARY_CPF, CANARY_EMAIL, CANARY_BEARER):
+        assert canary not in dump, canary
+    assert "[REDACTED:" in dump
+
+
+def test_the_server_redacts_references_and_item_keys_too(api: Any) -> None:
+    finding = {**_finding("F2", item_key=f"user {CANARY_EMAIL}"),
+               "references": [f"https://x.example/r?cpf={CANARY_CPF}"]}  # fmt: skip
+    assert _upload(api, _result([finding])).status_code == 201
+    dump = repr([vars(row) for row in _rows(api.client, FindingRecord)])
+    assert CANARY_EMAIL not in dump and CANARY_CPF not in dump

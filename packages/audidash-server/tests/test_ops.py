@@ -347,7 +347,7 @@ def test_issue_server_cert_properties(tmp_path: Path, frozen_clock: Any) -> None
     assert cert.not_valid_after_utc - cert.not_valid_before_utc == timedelta(days=30, minutes=5)
     key = serialization.load_pem_private_key(key_pem, password=None)
     assert isinstance(key, ec.EllipticCurvePrivateKey)
-    assert isinstance(key.curve, ec.SECP256R1)
+    assert isinstance(key.curve, ec.SECP384R1)
     cert.verify_directly_issued_by(ca.cert)  # signed by the internal CA
 
 

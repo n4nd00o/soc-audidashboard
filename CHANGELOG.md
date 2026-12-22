@@ -12,6 +12,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
   OSV-Scanner, Trivy on the images, dependency review on pull requests, and this repository's
   own Scorecard. Every action is pinned by commit SHA and every image by digest. Releases carry
   a CycloneDX SBOM and Sigstore provenance for every file.
+- The server redacts secrets and personal data in uploaded runs again, whatever the client did.
+- Attack tests on every change: an end-to-end leak test with planted canary secrets, Hypothesis
+  fuzzing of every untrusted input, Semgrep and hadolint, and an authenticated OWASP ZAP scan
+  plus testssl.sh against the running install.
 - The single-file install now runs patched images for the database (`audidash-postgres`) and the
   proxy (`audidash-proxy`): current Alpine fixes, Caddy rebuilt with current Go, both as a
   non-root user with no capabilities and only their own secret. Upgrading a 0.7.0 install:

@@ -19,7 +19,7 @@ _LOCK = threading.RLock()
 def ensure_private_dir(directory: Path) -> None:
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     if sys.platform != "win32":
-        os.chmod(directory, 0o700)
+        os.chmod(directory, 0o700)  # nosemgrep: insecure-file-permissions - owner-only
 
 
 def write_private(path: Path, data: bytes) -> None:

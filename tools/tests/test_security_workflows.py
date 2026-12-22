@@ -101,3 +101,36 @@ def test_the_release_publishes_the_patched_postgres_image() -> None:
     assert {"db_ref", "proxy_ref"} <= set(jobs["image"]["outputs"])
     assert "@AUDIDASH_DB_IMAGE@" in _runs(jobs["publish"])
     assert "@AUDIDASH_PROXY_IMAGE@" in _runs(jobs["publish"])
+
+
+def test_semgrep_and_hadolint_gate_every_change() -> None:
+    wf = _load("code-scanning.yml")
+    assert {"pull_request", "push", "schedule"} <= set(wf["on"])
+    assert wf["permissions"] == {"contents": "read"}
+    semgrep = wf["jobs"]["semgrep"]
+    assert "semgrep/semgrep:1." in semgrep["container"]["image"]
+    assert "@sha256:" in semgrep["container"]["image"]
+    text = _runs(semgrep)
+    for ruleset in ("p/python", "p/fastapi", "p/secrets", "p/owasp-top-ten"):
+        assert ruleset in text, ruleset
+    assert "--error" in text and "--metrics off" in text
+    hadolint = _runs(wf["jobs"]["hadolint"])
+    for dockerfile in ("Dockerfile.server", "Dockerfile.postgres", "Dockerfile.proxy"):
+        assert dockerfile in hadolint, dockerfile
+
+
+def test_dast_attacks_the_running_install_and_gates_the_reports() -> None:
+    job = _load("code-scanning.yml")["jobs"]["dast"]
+    text = _runs(job)
+    assert "docker compose up -d" in text and "tools/ci/dast_login.py" in text
+    assert "ghcr.io/zaproxy/zaproxy@sha256:" in text and "zap-full-scan.py" in text
+    assert "drwetter/testssl.sh:3.2@sha256:" in text
+    assert "tools/ci/check_scan_reports.py" in text
+    # The authenticated scan must really have stayed authenticated.
+    assert "Still signed in after the scan" in str(job["steps"])
+
+
+def test_the_zap_scan_never_signs_itself_out_and_testssl_can_read_the_ca() -> None:
+    text = _runs(_load("code-scanning.yml")["jobs"]["dast"])
+    assert "globalexcludeurl.url_list.url(0).regex=.*/logout.*" in text
+    assert 'chmod 644 "$RUNNER_TEMP/tls/ca.crt"' in text

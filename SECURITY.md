@@ -237,6 +237,23 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   vulnerability in the public databases, a checked licence and a measured project health, and
   they block regressions. / Nenhum scanner prova ausência total de falhas.
 
+### Automated attack tests / Testes de ataque automatizados
+
+- **Server-side redaction.** Uploaded runs go through the same redaction as the client before
+  anything is stored (findings, reason, warnings, stderr), so an old or faulty client cannot put
+  credentials, CPFs, e-mail addresses, phone numbers or tokens in the database. / O servidor
+  redige de novo o que recebe.
+- **Leak test.** An end-to-end test plants fake secrets and personal data (server key, SMTP and
+  SSO secrets, webhook token, admin password and TOTP secret, enrolment token, AWS key, CPF) and
+  checks that none appears in any dashboard page or header, database row or log line. /
+  Teste de vazamento com valores canário.
+- **Fuzzing.** Hypothesis fuzzes redaction, invite decoding, plugin manifests, installation and
+  login codes and the run upload endpoint (never a 500). / Fuzzing das entradas externas.
+- **Static analysis and DAST** (`.github/workflows/code-scanning.yml`): Semgrep (python, fastapi,
+  secrets, OWASP Top 10) and hadolint on every change; an authenticated OWASP ZAP full scan and
+  testssl.sh against the running single-file install fail on any medium-risk finding not
+  justified in `security/dast-allowlist.toml`. / Análise estática e DAST a cada mudança.
+
 ### Known server limitations / Limitações conhecidas do servidor
 
 - **Per-process, in-memory rate limiter.** The per-IP login limiter lives in process memory: it

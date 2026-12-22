@@ -1,0 +1,146 @@
+name: Code scanning
+
+# Static analysis beyond CodeQL and Bandit: Semgrep's open rulesets for Python, FastAPI, secrets
+# and the OWASP Top 10 over our code, and hadolint over the three Dockerfiles we ship. Semgrep
+# WARNING/ERROR and hadolint warning findings fail the run.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 7 * * 3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-scanning-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  semgrep:
+    name: Semgrep (python, fastapi, secrets, OWASP Top 10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan
+        run: >-
+          semgrep scan --error --metrics off --severity ERROR --severity WARNING
+          --config p/python --config p/fastapi --config p/secrets --config p/owasp-top-ten
+          packages plugins tools packaging deploy
+
+  hadolint:
+    name: hadolint (Dockerfiles)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dockerfile.server
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: deploy/Dockerfile.server
+          failure-threshold: warning
+      - name: Dockerfile.postgres
+        if: ${{ !cancelled() }}
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: deploy/Dockerfile.postgres
+          failure-threshold: warning
+      - name: Dockerfile.proxy
+        if: ${{ !cancelled() }}
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: deploy/Dockerfile.proxy
+          failure-threshold: warning
+
+  dast:
+    name: DAST (OWASP ZAP, testssl) against the single-file install
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      AUDIDASH_IMAGE: audidash-server:local
+      AUDIDASH_DB_IMAGE: audidash-postgres:local
+      AUDIDASH_PROXY_IMAGE: audidash-proxy:local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start the install stack
+        working-directory: deploy/install
+        run: |
+          docker build -f ../Dockerfile.server -t audidash-server:local ../..
+          docker build -f ../Dockerfile.postgres -t audidash-postgres:local ../..
+          docker build -f ../Dockerfile.proxy -t audidash-proxy:local ../..
+          docker compose up -d --wait --wait-timeout 300
+          docker compose cp server:/data/proxy/ca.crt "$RUNNER_TEMP/ca.crt"
+
+      - name: First administrator and a session for the authenticated scan
+        run: |
+          code=$(cd deploy/install && docker compose exec -T server audidash-server setup-code \
+            | sed -n 's/^Código de instalação: //p')
+          header=$(python3 tools/ci/dast_login.py --url https://localhost:8443 \
+            --ca "$RUNNER_TEMP/ca.crt" --code "$code")
+          echo "::add-mask::${header#*=}"
+          echo "DAST_COOKIE=${header#Cookie: }" >> "$GITHUB_ENV"
+
+      - name: OWASP ZAP full scan (active, authenticated)
+        run: |
+          mkdir -p "$RUNNER_TEMP/zap" && chmod 777 "$RUNNER_TEMP/zap"
+          docker run --rm --network host -v "$RUNNER_TEMP/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
+            zap-full-scan.py -t https://localhost:8443/ -m 5 -T 30 -I -J zap.json \
+            -z "-config replacer.full_list(0).description=session \
+                -config replacer.full_list(0).enabled=true \
+                -config replacer.full_list(0).matchtype=REQ_HEADER \
+                -config replacer.full_list(0).matchstr=Cookie \
+                -config replacer.full_list(0).regex=false \
+                -config replacer.full_list(0).replacement=${DAST_COOKIE} \
+                -config globalexcludeurl.url_list.url(0).regex=.*/logout.* \
+                -config globalexcludeurl.url_list.url(0).description=logout \
+                -config globalexcludeurl.url_list.url(0).enabled=true"
+
+      - name: Still signed in after the scan (the authenticated pages were really tested)
+        if: ${{ !cancelled() }}
+        run: |
+          status=$(curl -s --cacert "$RUNNER_TEMP/ca.crt" -o /dev/null -w '%{http_code}' \
+            -H "Cookie: ${DAST_COOKIE}" https://localhost:8443/users)
+          test "$status" = "200" || { echo "session lost during the scan (HTTP $status)"; exit 1; }
+
+      # The device API listener (9443) accepts only enrolled client certificates; it runs the
+      # same Caddy TLS configuration as the dashboard listener checked here.
+      - name: testssl.sh (dashboard listener)
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tls" && cp "$RUNNER_TEMP/ca.crt" "$RUNNER_TEMP/tls/ca.crt"
+          chmod 777 "$RUNNER_TEMP/tls" && chmod 644 "$RUNNER_TEMP/tls/ca.crt"
+          docker run --rm --network host -v "$RUNNER_TEMP/tls:/data" \
+            drwetter/testssl.sh:3.2@sha256:4d416222ad11e88e16c715e99ebb159a8f535e2f052dd722099e0a3955202e82 \
+            --quiet --color 0 --add-ca /data/ca.crt --jsonfile /data/testssl.json \
+            https://localhost:8443
+
+      - name: Gate the reports (medium risk or above fails)
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tools/ci/check_scan_reports.py --zap "$RUNNER_TEMP/zap/zap.json" \
+            --testssl "$RUNNER_TEMP/tls/testssl.json"
+
+      - name: Logs on failure
+        if: failure()
+        working-directory: deploy/install
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        working-directory: deploy/install
+        run: docker compose down -v

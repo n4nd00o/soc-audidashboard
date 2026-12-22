@@ -81,3 +81,8 @@ waives = ["scorecard"]
 reason = "No OpenSSF Scorecard in the public dataset yet (ASGI server (encode)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
 until = "2027-03-31"
 waives = ["scorecard"]
+
+[exceptions.hypothesis]
+reason = "Test-only (property-based fuzzing of parsers); never shipped. No OpenSSF Scorecard in the public dataset yet; gated on advisories and licence, pinned by hash."
+until = "2027-03-31"
+waives = ["scorecard"]
