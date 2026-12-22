@@ -101,8 +101,8 @@ def test_login_failure_audited_without_password(
         rows = s.scalars(select(AuditEntry).order_by(AuditEntry.seq)).all()
         failures = [r for r in rows if r.action == "login.failure"]
         assert [r.details for r in failures] == [
-            {"username": u.username, "reason": "invalid"},
-            {"username": "ghost", "reason": "invalid"},
+            {"username": u.username, "reason": "invalid", "ip": "testclient"},
+            {"username": "ghost", "reason": "invalid", "ip": "testclient"},
         ]
         blob = repr([(r.details, r.target) for r in rows])
         assert "Wrong-password-123" not in blob
@@ -177,7 +177,7 @@ def test_totp_claim_race_is_audited(
     u = make_user()
     assert login(u.username, u.password, u.code(frozen_clock.current)).status_code == 401
     assert [r.details for r in _failures(app_client)] == [
-        {"username": u.username, "reason": "invalid"}
+        {"username": u.username, "reason": "invalid", "ip": "testclient"}
     ]
 
 

@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import clock
+from audidash_server.auth.denied import forbidden
 from audidash_server.ca import CA, load_or_create_ca
 from audidash_server.db import get_session
 from audidash_server.models import ApiToken, Device, Role, User
@@ -112,9 +113,9 @@ def require_api_role(*roles: Role) -> Any:
         raise ValueError("require_api_role needs at least one role")
     allowed = frozenset(roles)
 
-    def _check(principal: Principal) -> ApiPrincipal:
+    def _check(request: Request, db: Db, principal: Principal) -> ApiPrincipal:
         if principal.user.role not in allowed:
-            raise HTTPException(status_code=403, detail="Forbidden")
+            raise forbidden(request, db, principal.user, principal.device.id)
         return principal
 
     return Depends(_check)

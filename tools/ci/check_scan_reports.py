@@ -3,7 +3,8 @@
     python tools/ci/check_scan_reports.py --zap zap.json --testssl testssl.json
 
 An entry of ``security/dast-allowlist.toml`` (ZAP plugin id or testssl id) silences one kind of
-finding; each needs a reason anyone can check.
+finding; each needs a reason anyone can check. A ZAP entry with ``path`` and ``params`` covers only
+those parameters of that exact path: the same rule still fails CI anywhere else.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 ZAP_FAIL_RISK = 2  # 0 info, 1 low, 2 medium, 3 high
@@ -24,6 +27,7 @@ TESTSSL_FAIL = frozenset({"MEDIUM", "HIGH", "CRITICAL", "FATAL"})  # FATAL: the 
 class Allowlist:
     zap: frozenset[str]
     testssl: frozenset[str]
+    zap_scoped: frozenset[tuple[str, str, str]] = frozenset()  # plugin id, path, parameter
 
 
 def load_allowlist(path: Path) -> Allowlist:
@@ -32,10 +36,29 @@ def load_allowlist(path: Path) -> Allowlist:
         for entry in data.get(kind, []):
             if not str(entry.get("reason", "")).strip():
                 raise ValueError(f"{kind} {entry.get(key)}: a reason is required")
+    zap = data.get("zap", [])
     return Allowlist(
-        zap=frozenset(str(e["pluginid"]) for e in data.get("zap", [])),
+        zap=frozenset(str(e["pluginid"]) for e in zap if "path" not in e),
+        zap_scoped=frozenset(
+            (str(e["pluginid"]), str(e["path"]), str(param))
+            for e in zap
+            if "path" in e
+            for param in e["params"]
+        ),
         testssl=frozenset(str(e["id"]) for e in data.get("testssl", [])),
     )
+
+
+def _uncovered(alert: dict[str, Any], pid: str, allow: Allowlist) -> list[dict[str, Any]]:
+    """Instances no scoped entry covers; everything when the report left some instances out."""
+    instances: list[dict[str, Any]] = alert.get("instances", [])
+    if int(alert.get("count") or 0) > len(instances):
+        return instances
+    return [
+        i
+        for i in instances
+        if (pid, urlsplit(i.get("uri", "")).path, i.get("param", "")) not in allow.zap_scoped
+    ]
 
 
 def _zap(report: Path, allow: Allowlist) -> list[str]:
@@ -48,9 +71,12 @@ def _zap(report: Path, allow: Allowlist) -> list[str]:
             pid, risk = str(alert.get("pluginid")), int(alert.get("riskcode", 0))
             if risk < ZAP_FAIL_RISK or pid in allow.zap:
                 continue
-            uri = next((i.get("uri", "") for i in alert.get("instances", [])), "")
+            instances = _uncovered(alert, pid, allow)
+            if not instances and alert.get("instances"):
+                continue
+            uri = next((i.get("uri", "") for i in instances), "")
             problems.append(f"ZAP {pid} {alert.get('alert')} (risk {risk}): {uri}")
-            for instance in alert.get("instances", [])[:5]:  # enough detail to fix or justify
+            for instance in instances[:5]:  # enough detail to fix or justify
                 detail = " | ".join(
                     f"{key}={str(instance.get(key, ''))[:120]}"
                     for key in ("method", "uri", "param", "evidence", "otherinfo")

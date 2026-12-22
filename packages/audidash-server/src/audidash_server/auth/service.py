@@ -94,6 +94,7 @@ def authenticate(
     secret_key: str,
     actor_device_id: uuid.UUID | None = None,
     require_totp: bool = False,
+    ip: str | None = None,
 ) -> LoginResult:
     """Check credentials with lockout, timing equalization, TOTP replay guard and auditing."""
 
@@ -104,7 +105,7 @@ def authenticate(
             actor_user_id=None,
             actor_device_id=actor_device_id,
             target="login",
-            details={"username": audit_username(username), "reason": reason},
+            details={"username": audit_username(username), "reason": reason, "ip": ip or "unknown"},
         )
 
     def fail_rolled_back() -> LoginResult:
@@ -157,6 +158,6 @@ def authenticate(
         actor_user_id=user.id,
         actor_device_id=actor_device_id,
         target=user.username,
-        details={"second_factor_enrolled": enrolled},
+        details={"second_factor_enrolled": enrolled, "ip": ip or "unknown"},
     )
     return LoginResult(LoginOutcome.ok, user, enrolled)

@@ -73,6 +73,7 @@ def issue_token(
         secret_key=settings.secret_key.get_secret_value(),
         actor_device_id=device.id,
         require_totp=True,
+        ip=client_ip(request),
     )
     if result.outcome is service.LoginOutcome.totp_not_enrolled:
         raise HTTPException(
