@@ -98,6 +98,8 @@ def _unauthorized() -> HTTPException:
 
 def _from_code(db: DbSession, code: str, device_id: uuid.UUID) -> TokenResponse:
     user = login_codes.redeem(db, code)
+    if user is not None and user.must_change_password:
+        user = None
     action = "login.code.success" if user is not None else "login.code.failure"
     audit.record(
         db,

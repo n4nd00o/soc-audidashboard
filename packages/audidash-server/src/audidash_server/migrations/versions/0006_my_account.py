@@ -1,4 +1,4 @@
-"""users: forced password change; sessions: browser label
+"""users: forced password change; sessions: browser label, failed checks
 
 Revision ID: 0006
 Revises: 0005
@@ -25,10 +25,14 @@ def upgrade() -> None:
         )
     with op.batch_alter_table("sessions", schema=None) as batch_op:
         batch_op.add_column(sa.Column("browser", sa.String(length=64), nullable=True))
+        batch_op.add_column(
+            sa.Column("failed_checks", sa.Integer(), nullable=False, server_default="0")
+        )
 
 
 def downgrade() -> None:
     with op.batch_alter_table("sessions", schema=None) as batch_op:
+        batch_op.drop_column("failed_checks")
         batch_op.drop_column("browser")
     with op.batch_alter_table("users", schema=None) as batch_op:
         batch_op.drop_column("must_change_password")

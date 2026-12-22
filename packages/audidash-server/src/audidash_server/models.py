@@ -124,6 +124,8 @@ class Session(Base):
     csrf_token: Mapped[str] = mapped_column(String(128))
     ip: Mapped[str | None] = mapped_column(String(64), default=None)
     browser: Mapped[str | None] = mapped_column(String(64), default=None)
+    # Wrong password or TOTP confirmations made from inside this session.
+    failed_checks: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class Device(Base):

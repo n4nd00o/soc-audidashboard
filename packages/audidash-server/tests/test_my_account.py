@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from audidash_server.auth import service
+from audidash_server.auth import passwords, service
 from audidash_server.auth.browser import describe
 from audidash_server.auth.passwords import hash_password, verify_password
 from audidash_server.auth.sessions import SESSION_COOKIE
@@ -152,16 +152,16 @@ def test_a_login_checked_against_the_old_password_does_not_survive_the_change(
     app_client: TestClient, ana: Any, login: Any, frozen_clock: Any, monkeypatch: Any
 ) -> None:
     """The password changes between the check of the old hash and the new session."""
-    real = service.passwords.verify_password
+    real = passwords.verify_password
 
     def slow(stored: str, typed: str) -> bool:
-        ok = real(stored, typed)
+        ok: bool = real(stored, typed)
         with _db(app_client) as db:
             db.get(User, ana.id).password_hash = hash_password(NEW)
             db.commit()
         return ok
 
-    monkeypatch.setattr(service.passwords, "verify_password", slow)
+    monkeypatch.setattr(passwords, "verify_password", slow)
     assert login(ana.username, ana.password, ana.code(frozen_clock.current)).status_code == 401
     monkeypatch.undo()
     assert real(_hash(app_client, ana.id), NEW)
