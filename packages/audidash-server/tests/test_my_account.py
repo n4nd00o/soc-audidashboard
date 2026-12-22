@@ -358,3 +358,30 @@ def test_thousands_of_leaked_passwords_that_fit_the_policy_are_refused() -> None
 def test_the_leaked_list_carries_nothing_that_identifies_a_person() -> None:
     for entry in passwords.leaked_passwords():
         assert "@" not in entry and not re.search(r"\d{7}", entry)  # e-mails, phones, documents
+
+
+HOSTILE = [
+    "",
+    "\x00",
+    "canary' OR '1'='1' -- ",
+    '"><script>canary()</script>',
+    "{{ 7*7 }}canary",
+    "canary\r\nSet-Cookie: a=b",
+    "canary" + "é😀" * 5000,
+]
+
+
+@pytest.mark.parametrize("value", HOSTILE)
+@pytest.mark.parametrize("field", ["current", "totp", "new", "confirm"])
+def test_hostile_account_forms_are_refused_without_an_echo(
+    app_client: TestClient, ana: Any, frozen_clock: Any, field: str, value: str
+) -> None:
+    """These two forms are left out of the ZAP scan, which would end its own session on them."""
+    before = _hash(app_client, ana.id)
+    changed = _change(app_client, ana, frozen_clock, **{field: value})
+    form = {"csrf_token": _csrf(app_client), "current": value}
+    ended = app_client.post("/account/sessions/end-others", data=form, headers=HTML)
+    for response in (changed, ended):
+        assert response.status_code in (401, 422)
+        assert "canary" not in response.text and "a=b" not in str(response.headers)
+    assert _hash(app_client, ana.id) == before
