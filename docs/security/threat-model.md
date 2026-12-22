@@ -20,9 +20,12 @@ contra quem e o que **continua em aberto**. Ele é revisto a cada marco que muda
    alvos e APIs de nuvem
 ```
 
+A inscrição de um computador novo é a exceção: ele ainda não tem certificado, então usa a porta 8443
+com TLS, a impressão digital da CA e um convite de uso único.
+
 | # | Fronteira | O que protege | Quem está do outro lado |
 |---|---|---|---|
-| F1 | Navegador e proxy (8443) | TLS, sessão com senha e TOTP, CSRF | Usuários do painel |
+| F1 | Navegador e proxy (8443) | TLS, sessão com senha e TOTP (ou SSO), CSRF | Usuários do painel; computador ainda não inscrito |
 | F2 | CLI ou desktop e proxy (9443) | TLS mútuo, token preso ao dispositivo | Dispositivos inscritos |
 | F3 | Proxy e servidor | Rede interna e segredo compartilhado, sem TLS | Só o proxy |
 | F4 | Servidor e banco | Rede interna e senha, sem TLS | Só o servidor |
@@ -66,6 +69,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 | Ameaça | Controle | O que sobra |
 |---|---|---|
 | Adivinhar senhas (F1) | Argon2id, TOTP, limite por IP, bloqueio após 5 erros | O limite por IP é em memória e zera ao reiniciar |
+| Entrar pelo SSO sem segundo fator (F1, F7) | O provedor decide; sessão de no máximo 8 h | O servidor não confere se o provedor pediu o segundo fator |
 | Roubar a sessão (F1) | Cookie `__Host-`, HttpOnly, SameSite=Strict; 30 min parada, 12 h no total | Não dá para ver nem encerrar as próprias sessões |
 | Fingir ser um dispositivo (F2, F3) | TLS mútuo; cabeçalhos do proxy só valem com o segredo | Quem estiver na rede interna **e** souber o segredo consegue |
 | Criar o primeiro administrador antes do dono | Código que só quem opera o servidor lê | Nada relevante |
@@ -87,7 +91,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 | Ameaça | Controle | O que sobra |
 |---|---|---|
 | Negar uma ação | Auditoria com usuário, dispositivo e horário, inclusive acessos negados | Leituras comuns não são registradas |
-| Apagar rastros no banco | Entradas encadeadas por hash | Apagar o final da cadeia só se nota com uma cópia externa; não há envio a um SIEM |
+| Apagar rastros no banco | Entradas encadeadas por hash | A cadeia não usa chave: quem escreve no banco pode refazê-la inteira; não há cópia externa nem envio a um SIEM |
 
 ### Expor informação
 
@@ -104,6 +108,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 | Ameaça | Controle | O que sobra |
 |---|---|---|
 | Envio enorme | Limite de 5 MB e páginas de 50 itens | Não há limite de envios por dispositivo |
+| Bloquear um administrador conhecido errando a senha dele | O bloqueio é temporário (15 min); limite por IP | Quem insistir a cada 15 minutos mantém a conta bloqueada |
 | Encher a auditoria com acessos negados | Um registro por usuário e rota a cada 15 minutos | Nada relevante |
 | Plugin travado ou guloso (F5) | Tempo limite e encerramento do processo | CPU, memória e rede não têm limite |
 

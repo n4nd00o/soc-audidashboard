@@ -14,7 +14,7 @@ versioning follows [Semantic Versioning](https://semver.org/).
   a CycloneDX SBOM and Sigstore provenance for every file.
 - Security evidence: OWASP ASVS 4.0.3 level 2 self-assessment (`docs/security/asvs.md`, all 259
   requirements, evidence checked by CI) and a STRIDE threat model (`docs/security/threat-model.md`).
-- Every release carries a signed `security-report.md`, and is not published unless CI, Code
+- Every release carries a signed `security-report.md`; no image or file is published unless CI, Code
   scanning, CodeQL, Gitleaks and Supply chain are green on its commit.
 - **Fixed:** the findings list stayed in the browser's `localStorage` after sign-out (htmx history
   cache). It is off now and older copies are removed on the next visit; every page and API answer

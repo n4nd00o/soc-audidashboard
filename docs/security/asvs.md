@@ -11,7 +11,7 @@ existe.
 
 | Atende | Parcial | Falta | Não se aplica | Total |
 |---|---|---|---|---|
-| 167 | 39 | 23 | 30 | 259 |
+| 160 | 45 | 23 | 31 | 259 |
 
 ## O que falta
 
@@ -111,7 +111,7 @@ existe.
 | V2.4.5 | Segredo adicional do servidor no hash (pepper) | Falta | — | O hash usa só o salt; falta combinar uma chave guardada fora do banco. |
 | V2.5.1 | Segredo de ativação nunca enviado em claro | Atende | [first_admin.py](../../packages/audidash-server/src/audidash_server/auth/first_admin.py)<br>[test_first_admin.py](../../packages/audidash-server/tests/test_first_admin.py) `test_the_setup_page_asks_for_the_code_without_showing_it` |  |
 | V2.5.2 | Sem dica de senha ou pergunta secreta | Atende | [login.html](../../packages/audidash-server/src/audidash_server/templates/login.html) |  |
-| V2.5.3 | Recuperação não revela a senha | Atende | [test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_api_login_validation_error_does_not_echo_password` |  |
+| V2.5.3 | Recuperação não revela a senha | Não se aplica | — | Não existe recuperação de senha; ver 2.5.6. |
 | V2.5.4 | Sem contas padrão ou compartilhadas | Atende | [test_first_admin.py](../../packages/audidash-server/tests/test_first_admin.py) |  |
 | V2.5.5 | Aviso quando um fator é trocado | Falta | — | Não há troca de fator nem aviso. |
 | V2.5.6 | Recuperação segura de acesso | Falta | — | Quem perde a senha ou o celular precisa de uma conta nova. |
@@ -137,7 +137,7 @@ existe.
 | V2.9.3 | Algoritmos aprovados nos certificados | Atende | [identity.py](../../packages/audidash-core/src/audidash_core/client/identity.py) `SECP384R1`<br>[ca.py](../../packages/audidash-server/src/audidash_server/ca.py) `SECP384R1` |  |
 | V2.10.1 | Serviços sem credenciais imutáveis | Parcial | [secrets_files.py](../../packages/audidash-server/src/audidash_server/secrets_files.py) | Geradas por instalação, mas fixas até alguém trocar. |
 | V2.10.2 | Sem credencial padrão de serviço | Atende | [test_secrets_dir.py](../../packages/audidash-server/tests/test_secrets_dir.py) `test_init_secrets_creates_each_secret_once` |  |
-| V2.10.3 | Senhas de serviço protegidas em disco | Atende | [secrets_files.py](../../packages/audidash-server/src/audidash_server/secrets_files.py) `0o400` |  |
+| V2.10.3 | Senhas de serviço protegidas em disco | Parcial | [secrets_files.py](../../packages/audidash-server/src/audidash_server/secrets_files.py) `0o400` | Arquivos só do dono, mas em texto puro: quem copiar o disco consegue ler. |
 | V2.10.4 | Nenhum segredo no código | Atende | [gitleaks.yml](../../.github/workflows/gitleaks.yml)<br>[.gitleaks.toml](../../.gitleaks.toml) |  |
 
 ## V3. Sessão
@@ -173,7 +173,7 @@ existe.
 | V4.1.5 | Falha de forma segura | Atende | [test_rbac.py](../../packages/audidash-server/tests/test_rbac.py) `test_role_routes_require_authentication`<br>[test_rbac.py](../../packages/audidash-server/tests/test_rbac.py) `test_disabled_user_session_rejected` |  |
 | V4.2.1 | Referência direta a objetos (IDOR) | Atende | [test_admin_web.py](../../packages/audidash-server/tests/test_admin_web.py) `test_user_unknown_id_404`<br>[test_rbac.py](../../packages/audidash-server/tests/test_rbac.py) `test_role_matrix` | Não há dados por dono: a leitura é comum a todos e a escrita é por perfil. |
 | V4.2.2 | Proteção contra CSRF | Atende | [test_rbac.py](../../packages/audidash-server/tests/test_rbac.py) `test_admin_route_requires_csrf`<br>[test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_login_requires_login_csrf` |  |
-| V4.3.1 | Segundo fator na administração | Atende | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_first_login_requires_totp_setup` |  |
+| V4.3.1 | Segundo fator na administração | Parcial | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_first_login_requires_totp_setup` | Obrigatório nas contas locais. No SSO depende do provedor, e o servidor não confere se ele foi usado. |
 | V4.3.2 | Sem listagem de diretórios | Atende | [app.py](../../packages/audidash-server/src/audidash_server/app.py) `StaticFiles(directory=STATIC_DIR)` |  |
 | V4.3.3 | Autorização adicional ou separação de funções | Parcial | [models.py](../../packages/audidash-server/src/audidash_server/models.py) `class Role` | Há três perfis; falta pedir o segundo fator de novo em ações críticas. |
 
@@ -236,12 +236,12 @@ existe.
 |---|---|---|---|---|
 | V7.1.1 | Credenciais fora dos logs | Atende | [test_no_leaks.py](../../packages/audidash-server/tests/test_no_leaks.py)<br>[test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_secretish_detail_keys_rejected` |  |
 | V7.1.2 | Dados pessoais fora dos logs | Atende | [test_no_leaks.py](../../packages/audidash-server/tests/test_no_leaks.py) | A auditoria guarda usuário e endereço IP, por segurança. |
-| V7.1.3 | Eventos de segurança registrados | Parcial | [test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_a_refused_page_is_audited`<br>[test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_login_success_audited` | Logins e acessos negados sim; erros de validação de entrada não. |
+| V7.1.3 | Eventos de segurança registrados | Parcial | [test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_a_refused_page_is_audited`<br>[test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_login_success_audited` | Logins e recusas por perfil sim; falhas de CSRF, de certificado ou token da API e de validação não. |
 | V7.1.4 | Registro com dados para investigar | Atende | [test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_sign_in_attempts_record_where_they_came_from`<br>[audit.py](../../packages/audidash-server/src/audidash_server/audit.py) |  |
-| V7.2.1 | Decisões de autenticação registradas | Atende | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_every_failure_path_does_the_same_db_write` |  |
-| V7.2.2 | Acessos negados registrados | Atende | [denied.py](../../packages/audidash-server/src/audidash_server/auth/denied.py)<br>[test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_a_refused_api_call_is_audited` | Um registro por usuário e rota a cada 15 minutos. |
+| V7.2.1 | Decisões de autenticação registradas | Parcial | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_every_failure_path_does_the_same_db_write` | Logins sim; certificado ou token da API recusado, limite de tentativas e cadastro do TOTP não. |
+| V7.2.2 | Acessos negados registrados | Parcial | [denied.py](../../packages/audidash-server/src/audidash_server/auth/denied.py)<br>[test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_a_refused_api_call_is_audited` | Recusas por perfil, uma por usuário e rota a cada 15 minutos; falhas de CSRF e de token não. |
 | V7.3.1 | Injeção em logs | Atende | [test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_audit_username_sanitized_and_bounded` |  |
-| V7.3.3 | Logs protegidos contra alteração | Atende | [test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_modified_row_detected`<br>[test_admin_web.py](../../packages/audidash-server/tests/test_admin_web.py) `test_audit_forbidden_for_non_admin` | Encadeados por hash; apagar o final da cadeia só se detecta com uma cópia externa. |
+| V7.3.3 | Logs protegidos contra alteração | Parcial | [test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_modified_row_detected`<br>[test_admin_web.py](../../packages/audidash-server/tests/test_admin_web.py) `test_audit_forbidden_for_non_admin` | O encadeamento por hash não usa chave: detecta edições simples, mas quem escreve no banco pode refazer a cadeia inteira. |
 | V7.3.4 | Horário em UTC | Atende | [clock.py](../../packages/audidash-server/src/audidash_server/clock.py) |  |
 | V7.4.1 | Erros genéricos para o usuário | Atende | [test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_security_headers_on_unhandled_500`<br>[errors.py](../../packages/audidash-server/src/audidash_server/api/errors.py) `def sanitized_errors` |  |
 | V7.4.2 | Tratamento de exceções | Atende | [errors.py](../../packages/audidash-server/src/audidash_server/api/errors.py)<br>[test_fuzz_server.py](../../packages/audidash-server/tests/test_fuzz_server.py) |  |
@@ -257,7 +257,7 @@ existe.
 | V8.1.4 | Detecção de volume anormal | Parcial | [ratelimit.py](../../packages/audidash-server/src/audidash_server/auth/ratelimit.py) | Só nos logins e códigos; sem alerta. |
 | V8.2.1 | Páginas sem cache no navegador | Atende | [test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_pages_are_never_cached_but_static_files_are` |  |
 | V8.2.2 | Nada sensível no armazenamento do navegador | Atende | [test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_htmx_never_keeps_pages_in_local_storage` | Só a escolha do tema. |
-| V8.2.3 | Dados apagados ao sair | Atende | [test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_logout_asks_the_browser_to_drop_cached_pages` |  |
+| V8.2.3 | Dados apagados ao sair | Parcial | [test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_logout_asks_the_browser_to_drop_cached_pages` | Ao sair, sim. Quando a sessão vence sozinha, a página aberta continua na tela. |
 | V8.3.1 | Nada sensível na URL | Atende | [security_headers.py](../../packages/audidash-server/src/audidash_server/security_headers.py) `no-referrer`<br>[denied.py](../../packages/audidash-server/src/audidash_server/auth/denied.py) |  |
 | V8.3.2 | Remover ou exportar os próprios dados | Falta | — | Só o administrador remove contas; não há exportação. |
 | V8.3.3 | Aviso claro sobre o uso de dados pessoais | Falta | — | O painel não mostra um aviso de privacidade. |
@@ -352,7 +352,7 @@ existe.
 | V14.2.2 | Sem recursos desnecessários | Atende | [test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_docs_disabled_in_production` |  |
 | V14.2.3 | Integridade de recursos de CDN | Não se aplica | — | Nada vem de CDN. |
 | V14.2.4 | Componentes de repositórios confiáveis | Atende | [dep_audit.py](../../tools/dep_audit.py) `packages not from PyPI`<br>[dependency-policy.toml](../../security/dependency-policy.toml) |  |
-| V14.2.5 | Inventário de componentes (SBOM) | Atende | [release.yml](../../.github/workflows/release.yml) `cyclonedx` | Anexado a partir da próxima release. |
+| V14.2.5 | Inventário de componentes (SBOM) | Atende | [release.yml](../../.github/workflows/release.yml) `sbom-python.cdx.json` | Anexado a partir da próxima release. |
 | V14.2.6 | Bibliotecas de terceiros isoladas | Atende | [linux.py](../../packages/audidash-core/src/audidash_core/sandbox/linux.py)<br>[windows.py](../../packages/audidash-core/src/audidash_core/sandbox/windows.py) | Os plugins rodam em sandbox. |
 | V14.3.2 | Modo de depuração desligado | Atende | [test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_docs_disabled_in_production`<br>[test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_create_app_fails_fast_in_production_without_secrets` |  |
 | V14.3.3 | Versões não expostas | Atende | [security_headers.py](../../packages/audidash-server/src/audidash_server/security_headers.py) `del headers["server"]`<br>[Caddyfile](../../deploy/Caddyfile) `header -Server` |  |

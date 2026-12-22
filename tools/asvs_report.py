@@ -9,6 +9,7 @@ control breaks CI instead of leaving a stale claim. Everything but ``ok`` needs 
 
 from __future__ import annotations
 
+import re
 import sys
 import tomllib
 from collections import Counter
@@ -46,15 +47,23 @@ def load() -> dict[str, Item]:
     short = data.pop("aliases")
     items = {}
     for key, (status, topic, evidence, note) in data["items"].items():
+        parts = [part.strip() for part in evidence.split(";")]
         for name, path in short.items():
-            evidence = evidence.replace(f"{name}/", f"{path}/")
-        items[key] = Item(status, topic, evidence, note)
+            parts = [re.sub(f"^{re.escape(name)}/", f"{path}/", part) for part in parts]
+        items[key] = Item(status, topic, "; ".join(parts), note)
     return items
 
 
 def sources(item: Item) -> list[tuple[str, str]]:
     parts = [part.strip() for part in item.evidence.split(";") if part.strip()]
     return [(path, text) for path, _, text in (part.partition("::") for part in parts)]
+
+
+def _cites(file: Path, text: str) -> bool:
+    """`text` as a whole word, so a test renamed with a suffix no longer counts."""
+    pattern = rf"(?<!\w){re.escape(text)}" if text[0].isalnum() else re.escape(text)
+    pattern += r"(?!\w)" if text[-1].isalnum() else ""
+    return re.search(pattern, file.read_text(encoding="utf-8")) is not None
 
 
 def _item_problems(key: str, item: Item, root: Path) -> list[str]:
@@ -64,12 +73,14 @@ def _item_problems(key: str, item: Item, root: Path) -> list[str]:
         return [f"{key}: needs evidence"]
     if item.status != "ok" and not item.note.strip():
         return [f"{key}: needs a note"]
+    if "\n" in "".join(item):
+        return [f"{key}: every field must be one line"]
     found = []
     for path, text in sources(item):
-        file = root / path
-        if not file.exists():
+        file = (root / path).resolve()
+        if not file.is_relative_to(root.resolve()) or not file.is_file():
             found.append(f"{key}: missing file {path}")
-        elif text and text not in file.read_text(encoding="utf-8"):
+        elif text and not _cites(file, text):
             found.append(f"{key}: {text!r} not found in {path}")
     return found
 
