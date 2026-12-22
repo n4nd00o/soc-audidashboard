@@ -133,4 +133,7 @@ def test_dast_attacks_the_running_install_and_gates_the_reports() -> None:
 def test_the_zap_scan_never_signs_itself_out_and_testssl_can_read_the_ca() -> None:
     text = _runs(_load("code-scanning.yml")["jobs"]["dast"])
     assert "globalexcludeurl.url_list.url(0).regex=.*/logout.*" in text
+    assert "url(1).regex=.*/account/password.*" in text
+    assert "url(2).regex=.*/account/sessions.*" in text
+    assert text.count("globalexcludeurl.url_list.url(") == 9  # nothing else is left out
     assert 'chmod 644 "$RUNNER_TEMP/tls/ca.crt"' in text

@@ -79,6 +79,10 @@ def issue_token(
         raise HTTPException(
             status_code=403, detail="complete TOTP enrolment in the dashboard first"
         )
+    if result.outcome is service.LoginOutcome.password_change_required:
+        raise HTTPException(
+            status_code=403, detail="change the temporary password in the dashboard first"
+        )
     if result.outcome is not service.LoginOutcome.ok or result.user is None:
         raise HTTPException(
             status_code=401, detail="invalid credentials", headers={"WWW-Authenticate": "Bearer"}
@@ -94,6 +98,8 @@ def _unauthorized() -> HTTPException:
 
 def _from_code(db: DbSession, code: str, device_id: uuid.UUID) -> TokenResponse:
     user = login_codes.redeem(db, code)
+    if user is not None and user.must_change_password:
+        user = None
     action = "login.code.success" if user is not None else "login.code.failure"
     audit.record(
         db,

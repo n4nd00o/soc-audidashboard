@@ -99,7 +99,7 @@ def api_principal(request: Request, db: Db, device: ClientDevice) -> ApiPrincipa
     if row is None or row.device_id != device.id or row.expires_at <= clock.now():
         raise _unauthorized("invalid or expired token", bearer=True)
     user = db.get(User, row.user_id)
-    if user is None or user.disabled:
+    if user is None or user.disabled or user.must_change_password:
         raise _unauthorized("invalid or expired token", bearer=True)
     return ApiPrincipal(user=user, device=device)
 

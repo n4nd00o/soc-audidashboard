@@ -91,3 +91,71 @@
     }, 8000);
   });
 })();
+
+/* Password fields: a button to show what was typed and a rough strength hint. Everything stays in
+   the page; the server applies the real rules. */
+(function () {
+  "use strict";
+  var LEVELS = ["Muito fraca", "Fraca", "Razoável", "Boa", "Forte"];
+
+  function score(text) {
+    var distinct = new Set(text.toLowerCase()).size;
+    if (text.length < 12 || distinct < 5) {
+      return text.length >= 8 && distinct >= 5 ? 1 : 0;
+    }
+    if (text.length >= 20 && distinct >= 10) {
+      return 4;
+    }
+    return text.length >= 16 && distinct >= 8 ? 3 : 2;
+  }
+
+  function addReveal(input) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "ghost reveal";
+    button.textContent = "Mostrar senha";
+    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-controls", input.id);
+    button.addEventListener("click", function () {
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.textContent = show ? "Ocultar senha" : "Mostrar senha";
+      button.setAttribute("aria-pressed", show ? "true" : "false");
+    });
+    input.insertAdjacentElement("afterend", button);
+    if (input.form) {
+      input.form.addEventListener("submit", function () {
+        input.type = "password"; /* never offered back by the browser as plain text */
+      });
+    }
+  }
+
+  function addStrength(input) {
+    var hint = document.createElement("p");
+    var meter = document.createElement("meter");
+    var label = document.createElement("span");
+    hint.className = "hint strength";
+    meter.max = LEVELS.length - 1;
+    meter.setAttribute("aria-hidden", "true");
+    label.setAttribute("role", "status");
+    hint.append(meter, " ", label);
+    input.insertAdjacentElement("afterend", hint);
+    function update() {
+      var level = score(input.value);
+      hint.hidden = input.value === "";
+      meter.value = level;
+      label.textContent = "Força estimada: " + LEVELS[level];
+    }
+    input.addEventListener("input", update);
+    update();
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll('input[type="password"]').forEach(function (input) {
+      if (input.hasAttribute("data-strength")) {
+        addStrength(input);
+      }
+      addReveal(input);
+    });
+  });
+})();

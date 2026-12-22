@@ -14,8 +14,8 @@
       {% for r in roles %}<option value="{{ r.value }}"{% if form_role == r.value %} selected{% endif %}>{{ role_labels[r] }}</option>{% endfor %}
     </select>
     <label for="new-password">Senha temporária</label>
-    <input id="new-password" name="password" type="password" autocomplete="new-password" required>
-    <p class="hint">A pessoa configura o autenticador (TOTP) no primeiro acesso. Repasse a senha por um canal seguro.</p>
+    <input id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" data-strength required>
+    <p class="hint">A pessoa configura o autenticador (TOTP) e escolhe a própria senha no primeiro acesso. Repasse a senha por um canal seguro.</p>
     <div class="form-actions"><button type="submit">Criar usuário</button></div>
   </form>
 </section>

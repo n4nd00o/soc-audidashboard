@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, update
+from sqlalchemy import or_, true, update
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server.models import User
@@ -43,14 +43,20 @@ def record_failure(db: DbSession, user_id: uuid.UUID | None, now: datetime) -> b
     return int(getattr(locked, "rowcount", 0)) == 1
 
 
-def clear_failures_if_unlocked(db: DbSession, user_id: uuid.UUID, now: datetime) -> bool:
+def clear_failures_if_unlocked(
+    db: DbSession, user_id: uuid.UUID, now: datetime, verified_hash: str | None = None
+) -> bool:
     """Reset the counter on success, but only if no lock is in force at this instant.
 
     Closes the race where a guess read `locked_until IS NULL` before a concurrent attempt
-    set the lock: that guess cannot complete a login.
+    set the lock: that guess cannot complete a login. With `verified_hash` it also requires the
+    password that was checked to be the current one, so a login that raced with a password change
+    does not outlive it (the row stays locked until the caller commits).
     """
+    current = User.password_hash == verified_hash if verified_hash is not None else true()
     result = db.execute(
         update(User)
+        .where(current)
         .where(User.id == user_id)
         .where(or_(User.locked_until.is_(None), User.locked_until <= now))
         .values(failed_logins=0, locked_until=None)

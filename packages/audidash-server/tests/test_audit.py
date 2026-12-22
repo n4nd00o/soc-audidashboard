@@ -190,7 +190,7 @@ def test_concurrent_lock_path_is_audited(
 ) -> None:
     from audidash_server.auth import service
 
-    monkeypatch.setattr(service, "clear_failures_if_unlocked", lambda db, uid, now: False)
+    monkeypatch.setattr(service, "clear_failures_if_unlocked", lambda *_: False)
     u = make_user()
     assert login(u.username, u.password, u.code(frozen_clock.current)).status_code == 401
     assert len(_failures(app_client)) == 1
