@@ -4,6 +4,13 @@
 <section class="card">
   <div class="page-head"><h1>Usuários</h1></div>
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if issued %}
+  <div role="status">
+    <h2>Senha temporária de {{ issued.username }}</h2>
+    <pre class="command"><code>{{ issued.password }}</code></pre>
+    <p class="hint">Ela aparece <strong>uma única vez</strong>, vale por {{ issued.hours }} horas e só serve para a pessoa escolher a própria senha. Repasse por um canal seguro.</p>
+  </div>
+  {% endif %}
   <form class="asset-form" method="post" action="/users" autocomplete="off">
     <h2>Novo usuário</h2>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -13,9 +20,7 @@
     <select id="new-role" name="role" required>
       {% for r in roles %}<option value="{{ r.value }}"{% if form_role == r.value %} selected{% endif %}>{{ role_labels[r] }}</option>{% endfor %}
     </select>
-    <label for="new-password">Senha temporária</label>
-    <input id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" data-strength required>
-    <p class="hint">A pessoa configura o autenticador (TOTP) e escolhe a própria senha no primeiro acesso. Repasse a senha por um canal seguro.</p>
+    <p class="hint">O servidor cria uma senha temporária. No primeiro acesso, a pessoa configura o autenticador (TOTP) e escolhe a própria senha.</p>
     <div class="form-actions"><button type="submit">Criar usuário</button></div>
   </form>
 </section>
@@ -53,6 +58,13 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit">{{ "Ativar" if u.disabled else "Desativar" }}</button>
           </form>
+          {% if u.auth_source == "local" %}
+          <form class="inline-form" method="post" action="/users/{{ u.id }}/reset">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label><input type="checkbox" name="second_factor" value="1"> também o autenticador</label>
+            <button type="submit">Repor acesso</button>
+          </form>
+          {% endif %}
           {% endif %}
         </td>
       </tr>

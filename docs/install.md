@@ -99,3 +99,8 @@ release, confira o hash e abra. Para ligar o computador ao servidor:
   `ports:` no `docker-compose.yml`.
 - **"o servidor já tem contas"** ao pedir o código: alguém já criou o administrador; entre por
   <https://localhost:8443/login>.
+- **Alguém esqueceu a senha ou perdeu o celular**: um administrador clica em **Usuários › Repor
+  acesso** e marca "também o autenticador" se o celular foi perdido. Aparece uma senha temporária,
+  que vale 24 horas.
+- **O único administrador ficou trancado fora**: na pasta do servidor, rode
+  `docker compose exec server audidash-server reset-admin --username NOME`.

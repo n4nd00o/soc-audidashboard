@@ -107,6 +107,8 @@ class User(Base):
     sso_subject: Mapped[str | None] = mapped_column(String(255), default=None)
     # The password was chosen by someone else: nothing opens until the person replaces it.
     must_change_password: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Deadline to use that temporary password; None once the person chose their own.
+    password_expires_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class Session(Base):

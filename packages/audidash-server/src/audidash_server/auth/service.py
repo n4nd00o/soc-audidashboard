@@ -14,6 +14,7 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import delete, or_, select, update
@@ -42,6 +43,8 @@ class LoginOutcome(StrEnum):
     invalid = "invalid"
     # Correct password, but the account has no TOTP yet (only reported when TOTP is required).
     totp_not_enrolled = "totp_not_enrolled"
+    # Right credentials, but the temporary password is past its deadline.
+    password_expired = "password_expired"  # noqa: S105  # nosec B105
     # Right credentials, but the password is a temporary one (only reported to the API).
     password_change_required = "password_change_required"  # noqa: S105  # nosec B105
 
@@ -88,8 +91,15 @@ def _claim_totp_step(db: DbSession, user: User, step: int) -> bool:
     return claimed == 1
 
 
-def _api_refusal(user: User) -> LoginOutcome | None:
-    """Steps that only the dashboard offers and that the API therefore waits for."""
+def _policy_refusal(user: User, now: datetime, *, api: bool) -> LoginOutcome | None:
+    """Why right credentials are still not enough, if so.
+
+    Enrolling TOTP and choosing a password only happen in the dashboard, so the API waits.
+    """
+    if user.password_expires_at is not None and user.password_expires_at <= now:
+        return LoginOutcome.password_expired
+    if not api:
+        return None
     if user.totp_secret_enc is None:
         return LoginOutcome.totp_not_enrolled
     return LoginOutcome.password_change_required if user.must_change_password else None
@@ -152,7 +162,7 @@ def authenticate(
         return fail_counted(None)  # attempts while locked are not counted
     if not password_ok or (enrolled and step is None):
         return fail_counted(user.id)
-    refusal = _api_refusal(user) if require_totp else None
+    refusal = _policy_refusal(user, now, api=require_totp)
     if refusal is not None:
         audit_failure(refusal.value)
         db.commit()

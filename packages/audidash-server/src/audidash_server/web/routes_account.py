@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 from starlette.responses import RedirectResponse, Response
 
@@ -22,6 +22,7 @@ from audidash_server.auth.passwords import (
     validate_password,
 )
 from audidash_server.auth.ratelimit import LoginRateLimiter
+from audidash_server.auth.recovery import end_access
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import (
     ACCOUNT_URL,
@@ -32,7 +33,7 @@ from audidash_server.auth.sessions import (
     set_cookie,
 )
 from audidash_server.db import get_session
-from audidash_server.models import ApiToken, LoginCode, Session, User
+from audidash_server.models import ApiToken, Session, User
 from audidash_server.proxy import client_ip
 from audidash_server.settings import Settings
 from audidash_server.web.forms import Form, form_text
@@ -86,16 +87,6 @@ def _page(
         **extra,
     )
     return render(request, "account.html", context, status_code=status)
-
-
-def _end_access(db: DbSession, user_id: uuid.UUID, keep: uuid.UUID | None = None) -> None:
-    """Drop every session (except `keep`), API token and login code of the user."""
-    sessions = delete(Session).where(Session.user_id == user_id)
-    if keep is not None:
-        sessions = sessions.where(Session.id != keep)
-    db.execute(sessions)
-    db.execute(delete(ApiToken).where(ApiToken.user_id == user_id))
-    db.execute(delete(LoginCode).where(LoginCode.user_id == user_id))
 
 
 def _record(db: DbSession, user: User, action: str, request: Request, **details: str) -> None:
@@ -182,8 +173,9 @@ def change_password(
         return _refused(request, db, user_id, session_id, WRONG_MESSAGE)
     user.password_hash = hash_password(new)
     user.must_change_password = False
+    user.password_expires_at = None
     _record(db, user, action, request)
-    _end_access(db, user_id)
+    end_access(db, user_id)
     token, _ = create_session(db, user, ip, user_agent=request.headers.get("user-agent"))
     db.commit()
     response = RedirectResponse(f"{ACCOUNT_URL}?changed=1", status_code=303)
@@ -210,7 +202,7 @@ def _end(
         ):
             return _refused(request, db, user_id, session_id, NOT_ENDED_MESSAGE)
     if target is None:
-        _end_access(db, user_id, keep=session_id)
+        end_access(db, user_id, keep=session_id)
     else:
         db.delete(target)
     sess.failed_checks = 0

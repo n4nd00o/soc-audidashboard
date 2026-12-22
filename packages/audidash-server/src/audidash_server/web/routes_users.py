@@ -1,4 +1,7 @@
-"""Users page (admin only): create with a temporary password, change role, disable/enable."""
+"""Users page (admin only): create, change role, disable/enable and reset access.
+
+Temporary passwords are invented by the server and shown once, on the answer that made them.
+"""
 
 from __future__ import annotations
 
@@ -14,8 +17,9 @@ from starlette.responses import RedirectResponse, Response
 
 from audidash_server import audit, clock
 from audidash_server.auth.csrf import csrf_protect
-from audidash_server.auth.passwords import WeakPasswordError, hash_password, validate_password
+from audidash_server.auth.passwords import dummy_hash
 from audidash_server.auth.rbac import require_role
+from audidash_server.auth.recovery import TEMPORARY_TTL, reset_access, set_temporary_password
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
 from audidash_server.db import get_session
@@ -37,6 +41,8 @@ USERNAME_MESSAGE = (
 )
 ROLE_MESSAGE = "Perfil inválido."
 DUPLICATE_MESSAGE = "Já existe um usuário com esse nome."
+SELF_RESET_MESSAGE = "Para a sua conta, use a página Minha conta."
+SSO_RESET_MESSAGE = "O acesso desta conta é gerido pelo provedor corporativo."
 SELF_MESSAGE = "Você não pode alterar o próprio perfil nem desativar a própria conta."
 LAST_ADMIN_MESSAGE = "Deve restar pelo menos um administrador ativo."
 
@@ -71,6 +77,14 @@ def _render_page(
     return render(request, "users/list.html", context, status_code=status_code)
 
 
+def _show_once(
+    request: Request, db: DbSession, user: User, sess: Session, username: str, password: str
+) -> Response:
+    hours = int(TEMPORARY_TTL.total_seconds() // 3600)
+    issued = {"username": username, "password": password, "hours": hours}
+    return _render_page(request, db, user, sess, issued=issued)
+
+
 def _active_admins(db: DbSession) -> int:
     """Count active admins, row-locking them so concurrent demotions serialise (PostgreSQL)."""
     query = select(User.id).where(User.role == Role.admin, User.disabled.is_(False))
@@ -99,7 +113,6 @@ def create(
 ) -> Response:
     username = form_text(form, "username").strip()
     role_raw = form_text(form, "role")
-    password = form_text(form, "password")
 
     def fail(message: str, code: int = 422) -> Response:
         return _render_page(
@@ -119,22 +132,18 @@ def create(
         role = Role(role_raw)
     except ValueError:
         return fail(ROLE_MESSAGE)
-    try:
-        validate_password(password, username)
-    except WeakPasswordError as exc:
-        return fail(str(exc))
     if db.scalars(select(User.id).where(User.username == username)).first() is not None:
         return fail(DUPLICATE_MESSAGE, 409)
     new = User(
         id=uuid.uuid4(),
         username=username,
-        password_hash=hash_password(password),
+        password_hash=dummy_hash(),  # replaced just below; matches nothing meanwhile
         totp_secret_enc=None,  # enrols TOTP on first login (existing flow)
         role=role,
         failed_logins=0,
         created_at=clock.now(),
-        must_change_password=True,  # the administrator knows this one
     )
+    password = set_temporary_password(new)
     db.add(new)
     try:
         db.flush()
@@ -150,7 +159,7 @@ def create(
         details={"role": role.value, "user_id": str(new.id), "via": "dashboard"},
     )
     db.commit()
-    return _see_other("/users")
+    return _show_once(request, db, user, sess, username, password)
 
 
 @router.post("/{user_id}/role")
@@ -225,3 +234,35 @@ def enable(user_id: uuid.UUID, db: Db, user: CurrentUser) -> Response:
         )
         db.commit()
     return _see_other("/users")
+
+
+@router.post("/{user_id}/reset")
+def reset(
+    user_id: uuid.UUID,
+    request: Request,
+    db: Db,
+    user: CurrentUser,
+    sess: CurrentSession,
+    form: Form,
+) -> Response:
+    target = _get_user(db, user_id)
+    if target.id == user.id:
+        return _render_page(request, db, user, sess, status_code=409, error=SELF_RESET_MESSAGE)
+    if target.auth_source != "local":
+        return _render_page(request, db, user, sess, status_code=409, error=SSO_RESET_MESSAGE)
+    second_factor = form_text(form, "second_factor") == "1"
+    password = reset_access(db, target, second_factor=second_factor)
+    audit.record(
+        db,
+        action="user.access_reset",
+        actor_user_id=user.id,
+        actor_device_id=None,
+        target=target.username,
+        details={
+            "user_id": str(target.id),
+            "second_factor_reset": second_factor,
+            "via": "dashboard",
+        },
+    )
+    db.commit()
+    return _show_once(request, db, user, sess, target.username, password)
