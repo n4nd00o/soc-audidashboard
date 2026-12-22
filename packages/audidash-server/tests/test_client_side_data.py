@@ -82,3 +82,16 @@ def test_uploads_must_be_json(make_api_user: Any, kind: str | None) -> None:
     headers = {**api.headers, **({"content-type": kind} if kind else {})}
     response = api.client.post("/api/v1/runs", content=b"{}", headers=headers)
     assert response.status_code == 415
+
+
+def test_sign_in_attempts_record_where_they_came_from(
+    app_client: TestClient, make_user: Any, login: Any, frozen_clock: Any
+) -> None:
+    user = make_user("ana", Role.viewer)
+    login(user.username, "wrong-password-entirely", user.code(frozen_clock.current))
+    login(user.username, user.password, user.code(frozen_clock.current))
+    (failure,), (success,) = (
+        _audit(app_client, "login.failure"),
+        _audit(app_client, "login.success"),
+    )
+    assert failure.details["ip"] and success.details["ip"] == failure.details["ip"]
