@@ -40,6 +40,10 @@ def test_the_published_page_matches_the_data() -> None:
         (["maybe", "Topic", "SECURITY.md", ""], "unknown status"),
         (["ok", "Topic", "no/such/file.py", ""], "missing file"),
         (["ok", "Topic", "SECURITY.md::no such heading", ""], "not found in"),
+        (["ok", "Topic", "tools/asvs_report.py::def level2", ""], "not found in"),
+        (["ok", "Topic", "../outside.txt", ""], "missing file"),
+        (["ok", "Topic", "tools", ""], "missing file"),
+        (["ok", "To\npic", "SECURITY.md", ""], "one line"),
     ],
 )
 def test_weak_answers_are_refused(row: list[str], expected: str) -> None:
