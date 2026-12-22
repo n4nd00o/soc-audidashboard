@@ -5,10 +5,10 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from audidash_server.models import AuditEntry, EnrollmentToken, Role, Session, User
+from audidash_server.models import AuditEntry, EnrollmentToken, Session, User
 from conftest import AuthUser, FrozenClock, LoginFn, MakeUser, csrf_from
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 HTML = {"Accept": "text/html"}
 LATER = timedelta(minutes=6)
@@ -42,6 +42,17 @@ def _actions(client: TestClient) -> list[str]:
 
 CRITICAL = [
     ("/users", {"username": "novo-admin", "role": "admin"}, "/users"),
+    ("/users", {"username": "leitor", "role": "viewer"}, "/users"),
+    (f"/users/{uuid.uuid4()}/role", {"role": "viewer"}, "/users"),
+    (f"/users/{uuid.uuid4()}/disable", {}, "/users"),
+    (f"/users/{uuid.uuid4()}/enable", {}, "/users"),
+    (f"/users/{uuid.uuid4()}/reset", {}, "/users"),
+    (f"/devices/{uuid.uuid4()}/revoke", {}, "/devices"),
+    (
+        "/plugins/verify",
+        {"plugin_id": "x", "version": "1", "manifest_sha256": "0" * 64},
+        "/plugins",
+    ),
     ("/devices/tokens", {"name": "notebook-1"}, "/devices"),
     ("/cli-access/code", {}, "/cli-access"),
     ("/alerts/channels", {"name": "x", "kind": "email", "target": "a@example.com"}, "/alerts"),
@@ -89,26 +100,26 @@ def test_confirming_the_code_opens_a_five_minute_window(
     assert _post(app_client, "/users", username="admin-tres", role="admin").status_code == 303
 
 
-def test_promoting_reenabling_and_resetting_are_critical_but_demoting_is_not(
-    app_client: TestClient, admin: AuthUser, make_user: MakeUser, frozen_clock: FrozenClock
+def test_a_confirmation_does_not_revive_a_session_ended_meanwhile(
+    app_client: TestClient,
+    admin: AuthUser,
+    frozen_clock: FrozenClock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    other = make_user("bruno", Role.analyst)
-    boss = make_user("carla", Role.admin)
-    with app_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
-        db.get(User, boss.id).disabled = True
-        db.commit()
+    from audidash_server.auth import service
+
     frozen_clock.current += LATER
-    confirm = "/confirm?next=/users"
-    for url, data in [
-        (f"/users/{other.id}/role", {"role": "admin"}),
-        (f"/users/{other.id}/reset", {}),
-        (f"/users/{boss.id}/enable", {}),
-    ]:
-        assert _post(app_client, url, **data).headers["location"] == confirm
-    lower = _post(app_client, f"/users/{other.id}/role", role="viewer")
-    assert lower.headers["location"] == "/users"
-    created = _post(app_client, "/users", username="leitor", role="viewer")
-    assert created.status_code == 200
+    real = service.confirm_identity
+
+    def raced(db: Any, *args: Any, **kwargs: Any) -> bool:
+        done = real(db, *args, **kwargs)
+        db.execute(delete(Session).execution_options(synchronize_session=False))
+        return done
+
+    monkeypatch.setattr(service, "confirm_identity", raced)
+    done = _post(app_client, "/confirm", totp=admin.code(frozen_clock.current), next="/users")
+    assert (done.status_code, done.headers["location"]) == (303, "/login")
+    assert "identity.confirm" not in _actions(app_client)
 
 
 def test_a_used_code_does_not_confirm_and_three_misses_end_the_session(

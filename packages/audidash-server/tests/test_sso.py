@@ -12,7 +12,7 @@ from audidash_server.models import AuditEntry, Role, Session, User
 from audidash_server.settings import Settings
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from test_oidc import CLIENT, ISSUER, FakeProvider
 
 HTML = {"Accept": "text/html"}
@@ -328,6 +328,8 @@ def _confirm(client: TestClient, provider: FakeProvider, **claims: Any) -> Any:
     assert query["max_age"] == ["0"]
     provider.id_token = provider.sign(_claims(query["nonce"][0], **claims))
     url = f"/login/sso/callback?code=c-2&state={query['state'][0]}"
+    # The provider's redirect is cross-site: a browser holds the strict session cookie back.
+    client.cookies.delete("__Host-audidash_session")
     return client.get(url, follow_redirects=False)
 
 
@@ -345,6 +347,7 @@ def test_an_sso_user_confirms_by_signing_in_again_at_the_provider(
     assert _cli_code(sso_client).status_code == 200
     with sso_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
         assert len(list(db.scalars(select(Session)))) == 1  # the old session was replaced
+    assert [a.target for a in _audit(sso_client, "identity.confirm")] == ["ana@example.com"]
 
 
 @pytest.mark.parametrize("auth_time", [None, "now", True, -3600, 3600])
@@ -357,7 +360,30 @@ def test_an_old_or_missing_auth_time_does_not_confirm(
     done = _confirm(sso_client, provider, auth_time=auth_time)
     assert done.status_code == 403
     assert _audit(sso_client, "login.sso.failure")[-1].details["reason"] == "not_recent"
-    assert _cli_code(sso_client).status_code == 303
+    assert _audit(sso_client, "identity.confirm") == []
+
+
+def test_a_first_sign_in_with_a_fresh_auth_time_needs_no_confirmation(
+    sso_client: TestClient, provider: FakeProvider
+) -> None:
+    _sign_in(sso_client, provider, auth_time=int(time.time()))
+    assert _cli_code(sso_client).status_code == 200
+
+
+def test_a_session_ended_meanwhile_is_not_confirmed(
+    sso_client: TestClient, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _sign_in(sso_client, provider)
+    real = provider.sign
+
+    def ended(claims: dict[str, Any], **kwargs: Any) -> str:
+        with sso_client.app.state.sessionmaker() as db:  # type: ignore[attr-defined]
+            db.execute(delete(Session))
+            db.commit()
+        return real(claims, **kwargs)
+
+    monkeypatch.setattr(provider, "sign", ended)
+    assert _confirm(sso_client, provider, auth_time=int(time.time())).status_code == 403
 
 
 def test_another_corporate_account_cannot_confirm(
