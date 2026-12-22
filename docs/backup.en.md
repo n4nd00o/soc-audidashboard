@@ -67,8 +67,26 @@ docker compose exec server audidash-server audit accept-restore
 The command refuses an altered log and records the acceptance in it. If you did **not** restore
 anything, do not accept it: treat it as a possible attack.
 
-The server key (`AUDIDASH_SECRET_KEY`) also seals the audit log. If it is replaced by hand, the check
-fails from the first sealed entry on.
+## Replace the server key
+
+The key encrypts authenticators and alert channels and seals the audit log. Replace it if you think
+somebody saw the server's files. **Back up first.** Passwords, sessions and devices do not change.
+
+```bash
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --dir /secrets --new-secret-key
+```
+
+```bash
+docker compose up -d --force-recreate server
+```
+
+When it starts, the server moves everything to the new key at once: all of it or none of it. To
+check, run `docker compose exec server audidash-server audit verify`. The old keys stay in the private
+volume, to open old backups.
+
+For the install from source, with `deploy/.env`: copy the current value to
+`AUDIDASH_SECRET_KEY_PREVIOUS`, put a new value in `AUDIDASH_SECRET_KEY`, run `docker compose up -d`
+and, after the check, delete the `AUDIDASH_SECRET_KEY_PREVIOUS` line.
 
 ## Take the audit log out
 

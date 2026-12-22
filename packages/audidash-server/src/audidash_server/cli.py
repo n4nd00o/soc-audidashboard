@@ -38,7 +38,7 @@ from audidash_server.ca import (
 )
 from audidash_server.db import init_db, open_engine
 from audidash_server.models import Role, User
-from audidash_server.services import audit_export, retention
+from audidash_server.services import audit_export, key_rotation, retention
 from audidash_server.services.enrollment import create_enrollment_token
 from audidash_server.settings import Settings
 from audidash_server.web import device_queries as dq
@@ -536,6 +536,10 @@ def build_parser() -> argparse.ArgumentParser:
     secrets_cmd.add_argument(
         "--db-dir", type=Path, help="also copy database_password alone here (the database's volume)"
     )
+    secrets_cmd.add_argument(
+        "--new-secret-key", action="store_true", help="only create the next server key"
+    )
+    sub.add_parser("rotate-secret-key", help="move stored data to the current server key")
     token_cmd = sub.add_parser("create-enrollment-token", help="issue a single-use enrolment token")
     token_cmd.add_argument("--hours", type=int, default=24)
     token_cmd.add_argument("--created-by", metavar="USERNAME")
@@ -593,6 +597,42 @@ def init_secrets(directory: Path, proxy_dir: Path | None = None, db_dir: Path | 
     return 0
 
 
+def new_secret_key(directory: Path) -> int:
+    """Create the next server key file; the data moves to it when the server starts."""
+    try:
+        name = secrets_files.add_secret_key(directory)
+    except (OSError, secrets_files.SecretFileError) as exc:
+        print(f"init-secrets: {exc}", file=sys.stderr)
+        return 1
+    print(f"init-secrets: created {name}; restart the server to use it")
+    return 0
+
+
+def rotate_secret_key() -> int:
+    """Move stored data from the previous server keys to the current one."""
+    try:
+        settings = _ops_settings()
+        with _db(settings) as db:
+            result = key_rotation.rotate(db, settings)
+            db.commit()
+    except ValueError as exc:
+        return _fail(str(exc))
+    except SQLAlchemyError as exc:
+        return _fail(f"banco de dados inacessível ({type(exc).__name__})")
+    if not result.changed:
+        print("chave do servidor: nada a fazer")
+        return 0
+    print(
+        f"chave do servidor trocada: {result.authenticators} autenticadores, "
+        f"{result.channels} canais de alerta e {result.entries} registros de auditoria"
+    )
+    if result.unreadable:
+        print(
+            f"aviso: {result.unreadable} itens não abrem com nenhuma chave e ficaram como estavam"
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "create-admin":
@@ -618,7 +658,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "setup-code":
         return setup_code()
     if args.command == "init-secrets":
+        if args.new_secret_key:
+            return new_secret_key(args.dir)
         return init_secrets(args.dir, args.proxy_dir, args.db_dir)
+    if args.command == "rotate-secret-key":
+        return rotate_secret_key()
     if args.command == "create-enrollment-token":
         return create_token(hours=args.hours, created_by=args.created_by)
     if args.command == "issue-server-cert":

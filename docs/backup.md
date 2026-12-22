@@ -67,8 +67,26 @@ docker compose exec server audidash-server audit accept-restore
 O comando recusa uma auditoria alterada e deixa o aceite registrado na auditoria. Se você **não**
 restaurou nada, não aceite: trate como um possível ataque.
 
-A chave do servidor (`AUDIDASH_SECRET_KEY`) também sela a auditoria. Se ela for trocada à mão, a
-conferência passa a falhar desde o primeiro registro selado.
+## Trocar a chave do servidor
+
+A chave cifra os autenticadores e os canais de alerta e sela a auditoria. Troque se achar que alguém
+viu os arquivos do servidor. **Faça um backup antes.** Senhas, sessões e dispositivos não mudam.
+
+```bash
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --dir /secrets --new-secret-key
+```
+
+```bash
+docker compose up -d --force-recreate server
+```
+
+Ao iniciar, o servidor passa tudo para a chave nova de uma vez: ou tudo muda, ou nada muda. Para
+conferir, rode `docker compose exec server audidash-server audit verify`. As chaves antigas continuam
+no volume privado, para abrir backups antigos.
+
+Na instalação pelo código, com `deploy/.env`: copie o valor atual para `AUDIDASH_SECRET_KEY_PREVIOUS`,
+ponha um valor novo em `AUDIDASH_SECRET_KEY`, rode `docker compose up -d` e, depois da conferência,
+apague a linha `AUDIDASH_SECRET_KEY_PREVIOUS`.
 
 ## Levar a auditoria para fora
 

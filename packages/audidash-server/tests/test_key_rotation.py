@@ -5,12 +5,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from audidash_server import audit, audit_guard, cli
+from audidash_server import audit, audit_guard, cli, clock
 from audidash_server.alerts.secrets import decrypt_target, encrypt_target
 from audidash_server.auth.totp import decrypt_totp_secret, encrypt_totp_secret
 from audidash_server.db import init_db, open_engine
 from audidash_server.models import AlertChannel, AlertChannelKind, AuditEntry, Role, User
-from audidash_server.secrets_files import SecretFileError, add_secret_key, init_secrets
+from audidash_server.secrets_files import add_secret_key, init_secrets
 from audidash_server.services import key_rotation
 from audidash_server.settings import Settings
 from fastapi.testclient import TestClient
@@ -19,6 +19,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session as DbSession
 
 OLD, NEW, OTHER = "o" * 64, "n" * 64, "x" * 64
+NO_PASSWORD = "x"  # noqa: S105 - not a hash: nobody signs in here
 WEBHOOK = "https://hooks.example.com/T1/abc"
 
 
@@ -49,9 +50,18 @@ def filled(old: Settings) -> Iterator[None]:
     """A server that ran with the old key."""
     with _open(old) as db:
         audit_guard.advance(db, old)
-        db.add(User(username="ana", password_hash="x", role=Role.admin, failed_logins=0,
+        db.add(User(username="ana", password_hash=NO_PASSWORD, role=Role.admin, failed_logins=0,
+                    created_at=clock.now(),
                     totp_secret_enc=encrypt_totp_secret("JBSWY3DPEHPK3PXP", OLD)))  # fmt: skip
-        db.add(User(username="bia", password_hash="x", role=Role.viewer, failed_logins=0))
+        db.add(
+            User(
+                username="bia",
+                password_hash=NO_PASSWORD,
+                role=Role.viewer,
+                failed_logins=0,
+                created_at=clock.now(),
+            )
+        )
         db.add(AlertChannel(name="soc", kind=AlertChannelKind.webhook,
                             target_enc=encrypt_target(WEBHOOK, OLD)))  # fmt: skip
         for i in range(3):
@@ -180,7 +190,7 @@ def test_a_damaged_new_key_is_an_error_not_a_return_to_the_old_one(key_dir: Path
     path = key_dir / "secret_key.2"
     path.chmod(0o600)
     path.write_text("", encoding="utf-8")
-    with pytest.raises(SecretFileError):
+    with pytest.raises(ValueError, match="secret_key.2 is empty"):
         Settings()
 
 

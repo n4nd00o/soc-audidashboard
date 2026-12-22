@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from audidash_server.secrets_files import read_secret, with_password
+from audidash_server.secrets_files import read_secret, secret_key_files, with_password
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,9 @@ class Settings(BaseSettings):
 
     database_url: str = Field(default="", repr=False)
     secret_key: SecretStr = SecretStr("")
+    # Only while replacing the key kept in the environment (docs/backup.md); files need nothing.
+    secret_key_previous: SecretStr = SecretStr("")
+    _older_keys: tuple[SecretStr, ...] = PrivateAttr(default=())
     proxy_secret: SecretStr = SecretStr("")
     ca_passphrase: SecretStr = SecretStr("")
     # Single-file install: the secrets above (and the database password) as files in this
@@ -119,6 +122,9 @@ class Settings(BaseSettings):
         for name in (*_SECRET_FIELDS, "database_password"):
             if getattr(self, name).get_secret_value():
                 continue
+            if name == "secret_key":
+                self._read_key_files(self.secrets_dir)
+                continue
             value = read_secret(self.secrets_dir, name)
             if value is not None:
                 setattr(self, name, SecretStr(value))
@@ -126,6 +132,19 @@ class Settings(BaseSettings):
         if password and self.database_url:
             self.database_url = with_password(self.database_url, password)
         return self
+
+    def _read_key_files(self, directory: Path) -> None:
+        """The newest server key file is the key; the older ones only open older data."""
+        values = [read_secret(directory, name) for name in secret_key_files(directory)]
+        found = [SecretStr(value) for value in values if value is not None]
+        if found:
+            self.secret_key, self._older_keys = found[0], tuple(found[1:])
+
+    @property
+    def previous_keys(self) -> tuple[SecretStr, ...]:
+        """Replaced server keys, newest first (services/key_rotation.py)."""
+        given = self.secret_key_previous
+        return (given, *self._older_keys) if given.get_secret_value() else self._older_keys
 
     @model_validator(mode="after")
     def _fill_dev_secrets(self) -> Settings:

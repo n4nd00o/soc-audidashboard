@@ -7,6 +7,7 @@ so nobody has to generate or paste them. Values never reach argv, logs or the en
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -37,6 +38,32 @@ def read_secret(directory: Path, name: str) -> str | None:
     if not value:
         raise SecretFileError(f"secret file {name} is empty")
     return value
+
+
+def secret_key_files(directory: Path) -> list[str]:
+    """Names of the server key files, newest first: secret_key.N, ..., secret_key.2, secret_key."""
+    numbers = [
+        int(path.name.removeprefix("secret_key."))
+        for path in directory.glob("secret_key.*")
+        if re.fullmatch(r"secret_key\.[1-9][0-9]{0,5}", path.name)
+    ]
+    return [f"secret_key.{n}" for n in sorted(numbers, reverse=True)] + ["secret_key"]
+
+
+def add_secret_key(directory: Path) -> str:
+    """Create the next server key; the older files stay, so no stored data is ever orphaned."""
+    newest = secret_key_files(directory)[0]
+    if read_secret(directory, newest) is None:
+        raise SecretFileError("there is no secret_key to replace")
+    number = int(newest.partition(".")[2] or 1) + 1
+    _create(directory, f"secret_key.{number}")
+    return f"secret_key.{number}"
+
+
+def _create(directory: Path, name: str) -> None:
+    fd = os.open(directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(secrets.token_urlsafe(TOKEN_BYTES))
 
 
 def with_password(url: str, password: str) -> str:
@@ -80,8 +107,6 @@ def init_secrets(directory: Path) -> set[str]:
     for name in SECRET_FILES:
         if read_secret(directory, name) is not None:  # raises on an empty or huge file
             continue
-        fd = os.open(directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(secrets.token_urlsafe(TOKEN_BYTES))
+        _create(directory, name)
         created.add(name)
     return created
