@@ -12,7 +12,7 @@ from audidash_core.scoring import Criticality
 from audidash_server.models import Asset, AuditEntry, FindingEvent, FindingRecord, Role, User
 from audidash_server.services import lifecycle
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session as DbSession
 
 HTML = {"Accept": "text/html"}
@@ -566,3 +566,31 @@ def test_list_page_clamping(app_client: TestClient, analyst: str) -> None:
     assert "página 2 de 2" in app_client.get("/findings?page=999999").text
     assert "página 1 de 2" in app_client.get("/findings?page=abc").text
     assert "página 1 de 2" in app_client.get("/findings?page=0").text
+
+
+@pytest.mark.parametrize("param", ["asset", "severity", "category", "status", "plugin", "stale"])
+def test_filters_are_never_part_of_the_sql(
+    app_client: TestClient, make_user: Any, login: Any, frozen_clock: Any, param: str
+) -> None:
+    """The proof behind the scoped ZAP 40018 entry of security/dast-allowlist.toml."""
+    _login(app_client, make_user, login, frozen_clock, Role.admin)
+    asset = _asset(app_client)
+    _finding(app_client, asset, title="first")
+    _finding(app_client, asset, title="second", plugin_id="q")
+    statements: list[str] = []
+
+    def record(_c: Any, _cur: Any, statement: str, *_rest: Any) -> None:
+        statements.append(statement)
+
+    engine = app_client.app.state.engine  # type: ignore[attr-defined]
+    event.listen(engine, "before_cursor_execute", record)
+    pages = []
+    try:
+        for tail in ("AND 1=1 -- ", "AND 1=2 -- ", "OR 1=1 -- ", "' OR '1'='1", "' OR '1'='2"):
+            response = app_client.get("/findings", params={param: f" {tail}"}, headers=HTML)
+            assert response.status_code == 200
+            pages.append(response.text)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert len(set(pages)) == 1  # a true and a false condition give the same page
+    assert statements and not [s for s in statements if "1=1" in s or "'1'" in s or "1=2" in s]

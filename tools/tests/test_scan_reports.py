@@ -94,3 +94,34 @@ def test_an_empty_or_failed_scan_never_passes(tmp_path: Path) -> None:
     testssl.write_text(json.dumps([{"id": "scanProblem", "severity": "FATAL",
                                     "finding": "no connection"}]), encoding="utf-8")  # fmt: skip
     assert any("scanProblem" in p for p in tool.problems(zap, testssl, allow))
+
+
+def _scoped(tmp_path: Path, instances: list[dict[str, str]], **extra: str) -> list[str]:
+    tool = _load("check_scan_reports")
+    alert = {"pluginid": "40018", "alert": "SQL Injection", "riskcode": "3",
+             "instances": instances, **extra}  # fmt: skip
+    allow = ('[[zap]]\npluginid = "40018"\npath = "/findings"\nparams = ["asset"]\n'
+             'reason = "bound, see the test"\n')  # fmt: skip
+    zap, testssl, allowlist = _files(tmp_path, allow)
+    zap.write_text(json.dumps({"site": [{"alerts": [alert]}]}), encoding="utf-8")
+    testssl.write_text(json.dumps(TESTSSL[:1]), encoding="utf-8")
+    found: list[str] = tool.problems(zap, testssl, tool.load_allowlist(allowlist))
+    return found
+
+
+def test_a_scoped_entry_covers_only_its_path_and_parameters(tmp_path: Path) -> None:
+    known = {"uri": "https://localhost:8443/findings?asset=x", "param": "asset"}
+    assert _scoped(tmp_path, [known], count="1") == []
+    for other in (
+        {"uri": "https://localhost:8443/findings?q=x", "param": "q"},
+        {"uri": "https://localhost:8443/users?asset=x", "param": "asset"},
+        {"uri": "https://localhost:8443/findings/1?asset=x", "param": "asset"},
+    ):
+        (problem,) = _scoped(tmp_path, [known, other])
+        assert other["uri"] in problem
+
+
+def test_a_scoped_entry_never_hides_instances_the_report_left_out(tmp_path: Path) -> None:
+    known = {"uri": "https://localhost:8443/findings?asset=x", "param": "asset"}
+    assert _scoped(tmp_path, [known], count="9")
+    assert _scoped(tmp_path, [])

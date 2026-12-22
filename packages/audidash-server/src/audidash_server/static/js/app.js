@@ -28,6 +28,13 @@
     }
   }
 
+  try {
+    /* Pages (findings included) that versions before 0.8 let htmx keep in this browser. */
+    window.localStorage.removeItem("htmx-history-cache");
+  } catch (e) {
+    /* storage blocked: nothing was kept */
+  }
+
   var current = readStored() === "light" ? "light" : "dark";
   apply(current, null);
 
