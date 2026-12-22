@@ -1,2 +1,10 @@
 # DAST findings accepted on purpose (tools/ci/check_scan_reports.py). Each entry needs a reason
 # anyone can check; keep this list short and review it at every release.
+
+[[zap]]
+pluginid = "40025"
+reason = "Proxy Disclosure: ZAP sees that a reverse proxy (Caddy) fronts the server. The architecture is public (open source, documented in deploy/README.md); the Server header is removed and no product or version is disclosed."
+
+[[testssl]]
+id = "cert_revocation"
+reason = "The listener certificate comes from the installation's private CA, which publishes no CRL or OCSP responder. Clients trust that CA only by its pinned fingerprint, device certificates are revoked by the server itself (revoked fingerprints are refused), and the listener certificate is reissued automatically within 30 days of expiry."

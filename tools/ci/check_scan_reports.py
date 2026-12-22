@@ -50,6 +50,13 @@ def _zap(report: Path, allow: Allowlist) -> list[str]:
                 continue
             uri = next((i.get("uri", "") for i in alert.get("instances", [])), "")
             problems.append(f"ZAP {pid} {alert.get('alert')} (risk {risk}): {uri}")
+            for instance in alert.get("instances", [])[:5]:  # enough detail to fix or justify
+                detail = " | ".join(
+                    f"{key}={str(instance.get(key, ''))[:120]}"
+                    for key in ("method", "uri", "param", "evidence", "otherinfo")
+                    if instance.get(key)
+                )
+                print(f"dast:   {pid} {detail}", file=sys.stderr)
     return problems
 
 
