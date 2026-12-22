@@ -41,6 +41,8 @@ class LoginOutcome(StrEnum):
     invalid = "invalid"
     # Correct password, but the account has no TOTP yet (only reported when TOTP is required).
     totp_not_enrolled = "totp_not_enrolled"
+    # Right credentials, but the password is a temporary one (only reported to the API).
+    password_change_required = "password_change_required"  # noqa: S105
 
 
 @dataclass(frozen=True)
@@ -145,6 +147,10 @@ def authenticate(
         audit_failure("totp_not_enrolled")
         db.commit()
         return LoginResult(LoginOutcome.totp_not_enrolled, user)
+    if require_totp and user.must_change_password:
+        audit_failure("password_change_required")
+        db.commit()
+        return LoginResult(LoginOutcome.password_change_required, user)
 
     if not clear_failures_if_unlocked(db, user.id, now):
         return fail_rolled_back()  # a concurrent attempt locked the account meanwhile
@@ -161,3 +167,46 @@ def authenticate(
         details={"second_factor_enrolled": enrolled, "ip": ip or "unknown"},
     )
     return LoginResult(LoginOutcome.ok, user, enrolled)
+
+
+def confirm_identity(
+    db: DbSession,
+    user: User,
+    *,
+    password: str,
+    totp_code: str | None,
+    secret_key: str,
+    failure_action: str,
+    ip: str | None = None,
+) -> bool:
+    """Check a signed-in user's password (and TOTP unless None) again.
+
+    Same lockout and replay rules as a login, so a stolen session cannot guess them. A failure is
+    counted, audited and committed here; on success nothing is committed yet.
+    """
+    user_id, username, now = user.id, user.username, clock.now()
+
+    def refuse(counted: uuid.UUID | None) -> bool:
+        record_failure(db, counted, now)
+        audit.record(
+            db,
+            action=failure_action,
+            actor_user_id=user_id,
+            actor_device_id=None,
+            target=username,
+            details={"ip": ip or "unknown"},
+        )
+        db.commit()
+        return False
+
+    password_ok = passwords.verify_password(user.password_hash, password)
+    step = None if totp_code is None else _totp_step(user, totp_code, secret_key)
+    if user.locked_until is not None and user.locked_until > now:
+        return refuse(None)
+    if not password_ok or (totp_code is not None and step is None):
+        return refuse(user_id)
+    claimed = step is None or _claim_totp_step(db, user, step)
+    if not claimed or not clear_failures_if_unlocked(db, user_id, now):
+        db.rollback()  # a concurrent request used this code or locked the account first
+        return refuse(None)
+    return True

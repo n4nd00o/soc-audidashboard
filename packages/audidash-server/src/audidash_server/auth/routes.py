@@ -145,7 +145,9 @@ def login_submit(  # nosec B107
         )
     enrolled = result.totp_enrolled
     delete_session_by_token(db, request.cookies.get(SESSION_COOKIE))  # rotate
-    token, _ = create_session(db, result.user, ip, pending=not enrolled)
+    token, _ = create_session(
+        db, result.user, ip, pending=not enrolled, user_agent=request.headers.get("user-agent")
+    )
     db.commit()
     response = _see_other("/" if enrolled else "/totp/setup")
     set_cookie(response, SESSION_COOKIE, token)
@@ -246,7 +248,9 @@ def totp_setup_submit(  # nosec B107
     if getattr(enrolled, "rowcount", 0) != 1 or getattr(removed, "rowcount", 0) != 1:
         db.rollback()
         return _see_other("/")
-    token, _ = create_session(db, user, client_ip(request))
+    token, _ = create_session(
+        db, user, client_ip(request), user_agent=request.headers.get("user-agent")
+    )
     db.commit()
     response = _see_other("/")
     set_cookie(response, SESSION_COOKIE, token)

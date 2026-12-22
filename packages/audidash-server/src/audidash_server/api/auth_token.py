@@ -79,6 +79,10 @@ def issue_token(
         raise HTTPException(
             status_code=403, detail="complete TOTP enrolment in the dashboard first"
         )
+    if result.outcome is service.LoginOutcome.password_change_required:
+        raise HTTPException(
+            status_code=403, detail="change the temporary password in the dashboard first"
+        )
     if result.outcome is not service.LoginOutcome.ok or result.user is None:
         raise HTTPException(
             status_code=401, detail="invalid credentials", headers={"WWW-Authenticate": "Bearer"}

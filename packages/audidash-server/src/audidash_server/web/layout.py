@@ -24,6 +24,7 @@ NAV_ITEMS: tuple[NavItem, ...] = (
     NavItem("plugins", "Plugins", "/plugins"),
     NavItem("devices", "Dispositivos", "/devices"),
     NavItem("cli_access", "Acesso pela CLI", "/cli-access"),
+    NavItem("account", "Minha conta", "/account"),
     NavItem("users", "Usuários", "/users", admin_only=True),
     NavItem("alerts", "Alertas", "/alerts", admin_only=True),
     NavItem("audit", "Auditoria", "/audit", admin_only=True),
@@ -38,7 +39,7 @@ def page_context(user: User, sess: Session, current: str, **extra: Any) -> dict[
     return {
         "user": user,
         "csrf_token": sess.csrf_token,
-        "nav_items": nav_for(user),
+        "nav_items": [] if user.must_change_password else nav_for(user),
         "current_nav": current,
         **extra,
     }

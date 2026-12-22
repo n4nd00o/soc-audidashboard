@@ -16,7 +16,7 @@
     <input id="username" name="username" type="text" value="{{ username }}" maxlength="64"
            autocomplete="username" required>
     <label for="password">Senha</label>
-    <input id="password" name="password" type="password" autocomplete="new-password" required>
+    <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" data-strength required>
     <label for="confirm">Repita a senha</label>
     <input id="confirm" name="confirm" type="password" autocomplete="new-password" required>
     <p class="hint">Em seguida você vai ler um QR code com um aplicativo autenticador no celular

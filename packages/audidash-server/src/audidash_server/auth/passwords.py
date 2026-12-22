@@ -11,7 +11,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 MIN_LENGTH = 12
-MAX_LENGTH = 1024  # bound the Argon2 input; anything longer is not a human-typed password
+MAX_LENGTH = 128  # for new passwords; older, longer ones still sign in
 _COMMON_FILE = Path(__file__).with_name("common_passwords.txt")
 # Characters commonly appended to a dictionary word ("dragon2024!").
 _SUFFIX_CHARS = "0123456789!@#$%&*.,-_+?"

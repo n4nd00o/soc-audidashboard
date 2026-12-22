@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Minha conta · SOC AudiDashboard{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="page-head"><h1>{{ "Escolha a sua senha" if forced else "Minha conta" }}</h1></div>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if changed %}<p class="hint" role="status">Senha trocada. Os outros acessos desta conta foram encerrados.</p>{% endif %}
+  {% if forced %}<p>A senha atual foi definida por um administrador. Para continuar, escolha uma que só você conheça.</p>{% endif %}
+  {% if local %}
+  <form class="asset-form" method="post" action="/account/password">
+    {% if not forced %}<h2>Trocar a senha</h2>{% endif %}
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="text" name="username" value="{{ user.username }}" autocomplete="username" hidden>
+    <label for="current">Senha atual</label>
+    <input id="current" name="current" type="password" autocomplete="current-password" required>
+    {% if not forced %}
+    <label for="totp">Código do autenticador</label>
+    <input id="totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+    {% endif %}
+    <label for="new">Senha nova</label>
+    <input id="new" name="new" type="password" autocomplete="new-password" minlength="{{ min_length }}" maxlength="{{ max_length }}" data-strength required>
+    <label for="confirm">Repita a senha nova</label>
+    <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="{{ min_length }}" maxlength="{{ max_length }}" required>
+    <p class="hint">De {{ min_length }} a {{ max_length }} caracteres. Uma frase longa é melhor que símbolos. Trocar a senha encerra os outros acessos, inclusive da CLI e do app.</p>
+    <div class="form-actions"><button type="submit">Trocar a senha</button></div>
+  </form>
+  {% else %}
+  <p>Conta corporativa (SSO): a senha é gerida pelo provedor.</p>
+  {% endif %}
+</section>
+{% if not forced %}
+<section class="card">
+  <div class="page-head"><h2>Onde a conta está aberta</h2></div>
+  <div class="table-wrap">
+  <table class="data">
+    <thead>
+      <tr><th scope="col">Navegador</th><th scope="col">Endereço IP</th><th scope="col">Início (UTC)</th><th scope="col">Último uso (UTC)</th><th scope="col">Ações</th></tr>
+    </thead>
+    <tbody>
+      {% for s in sessions %}
+      <tr>
+        <td data-label="Navegador">{{ s.browser or "Navegador desconhecido" }}</td>
+        <td data-label="Endereço IP">{{ s.ip or "desconhecido" }}</td>
+        <td data-label="Início (UTC)">{{ s.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td data-label="Último uso (UTC)">{{ s.last_seen_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td data-label="Ações" class="row-actions">
+          {% if s.id == current_id %}<span class="hint">(esta sessão)</span>{% else %}
+          <form method="post" action="/account/sessions/{{ s.id }}/end">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit">Encerrar</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="hint">Acessos da CLI ou do app desktop: {{ api_tokens }}.</p>
+  <form method="post" action="/account/sessions/end-others">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Encerrar todos os outros acessos</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

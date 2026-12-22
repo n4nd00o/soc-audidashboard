@@ -141,7 +141,9 @@ def setup_submit(  # nosec B107
     user = _create(db, username, password)
     if user is None:
         return Response(status_code=404)
-    token, _ = create_session(db, user, ip, pending=True)
+    token, _ = create_session(
+        db, user, ip, pending=True, user_agent=request.headers.get("user-agent")
+    )
     db.commit()
     try:
         first_admin.discard_code(data_dir)

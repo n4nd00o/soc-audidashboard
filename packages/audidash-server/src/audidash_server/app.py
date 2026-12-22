@@ -27,11 +27,17 @@ from audidash_server.auth.oidc import OidcClient, OidcConfig, OidcError
 from audidash_server.auth.passwords import dummy_hash
 from audidash_server.auth.ratelimit import LoginRateLimiter
 from audidash_server.auth.routes import router as auth_router
-from audidash_server.auth.sessions import NotAuthenticated, not_authenticated_handler
+from audidash_server.auth.sessions import (
+    NotAuthenticated,
+    PasswordChangeRequired,
+    not_authenticated_handler,
+    password_change_handler,
+)
 from audidash_server.auth.sso_routes import router as sso_router
 from audidash_server.db import init_db, make_engine, make_sessionmaker
 from audidash_server.security_headers import SecurityHeadersMiddleware
 from audidash_server.settings import Settings
+from audidash_server.web.routes_account import router as web_account_router
 from audidash_server.web.routes_alerts import router as web_alerts_router
 from audidash_server.web.routes_assets import router as web_assets_router
 from audidash_server.web.routes_audit import router as web_audit_router
@@ -129,6 +135,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.oidc = _oidc_client(settings)
     dummy_hash()  # precompute so the first unknown-user login is not measurably slower
     app.add_exception_handler(NotAuthenticated, not_authenticated_handler)
+    app.add_exception_handler(PasswordChangeRequired, password_change_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.include_router(auth_router)
     app.include_router(sso_router)
@@ -142,6 +149,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(web_users_router)
     app.include_router(web_alerts_router)
     app.include_router(web_cli_access_router)
+    app.include_router(web_account_router)
     app.include_router(web_audit_router)
     app.include_router(enroll_router)
     app.include_router(auth_token_router)

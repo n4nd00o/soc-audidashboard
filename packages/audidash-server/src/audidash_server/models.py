@@ -24,6 +24,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     Uuid,
+    false,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -104,6 +105,8 @@ class User(Base):
     auth_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
     sso_issuer: Mapped[str | None] = mapped_column(String(255), default=None)
     sso_subject: Mapped[str | None] = mapped_column(String(255), default=None)
+    # The password was chosen by someone else: nothing opens until the person replaces it.
+    must_change_password: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class Session(Base):
@@ -120,6 +123,7 @@ class Session(Base):
     last_seen_at: Mapped[datetime]
     csrf_token: Mapped[str] = mapped_column(String(128))
     ip: Mapped[str | None] = mapped_column(String(64), default=None)
+    browser: Mapped[str | None] = mapped_column(String(64), default=None)
 
 
 class Device(Base):
