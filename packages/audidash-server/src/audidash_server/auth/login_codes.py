@@ -51,10 +51,11 @@ def redeem(db: DbSession, code: str) -> User | None:
     row = db.scalars(select(LoginCode).where(LoginCode.code_sha256 == _digest(code))).first()
     if row is None:
         return None
+    # The account first, like a reset does: whichever comes second sees what the other did.
+    user = db.get(User, row.user_id, with_for_update=True, populate_existing=True)
     consumed = db.execute(
         delete(LoginCode).where(LoginCode.id == row.id, LoginCode.expires_at > clock.now())
     )
-    user = db.get(User, row.user_id)
     if not cast("CursorResult[Any]", consumed).rowcount or user is None or user.disabled:
         return None
     return user

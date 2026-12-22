@@ -103,4 +103,5 @@ release, confira o hash e abra. Para ligar o computador ao servidor:
   acesso** e marca "também o autenticador" se o celular foi perdido. Aparece uma senha temporária,
   que vale 24 horas.
 - **O único administrador ficou trancado fora**: na pasta do servidor, rode
-  `docker compose exec server audidash-server reset-admin --username NOME`.
+  `docker compose exec server audidash-server reset-admin --username NOME`. Ele pede uma senha
+  nova (que não aparece na tela) e, no próximo login, você cadastra o autenticador de novo.

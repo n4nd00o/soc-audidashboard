@@ -40,6 +40,13 @@ def set_temporary_password(user: User) -> str:
     return password
 
 
+def set_own_password(user: User, password: str) -> None:
+    """A password the person chose (already validated): no deadline and no forced change."""
+    user.password_hash = hash_password(password)
+    user.must_change_password = False
+    user.password_expires_at = None
+
+
 def end_access(db: DbSession, user_id: uuid.UUID, keep: uuid.UUID | None = None) -> None:
     """Drop every session (except `keep`), API token and login code of the user."""
     sessions = delete(Session).where(Session.user_id == user_id)
@@ -55,10 +62,13 @@ def reset_access(db: DbSession, user: User, *, second_factor: bool) -> str:
 
     The TOTP is never reset alone: whoever knew the password could then enrol their own device.
     """
+    # Lock and re-read first: values loaded earlier may be stale, and a column that seems to have
+    # its new value already would be left out of the UPDATE.
+    db.refresh(user, with_for_update=True)
     password = set_temporary_password(user)
     if second_factor:
         user.totp_secret_enc = None
         user.totp_last_step = None
-    db.flush()  # locks the row, so a login in flight cannot add access after this point
+    db.flush()
     end_access(db, user.id)
     return password

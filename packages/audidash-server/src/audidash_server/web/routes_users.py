@@ -102,6 +102,18 @@ def _removes_last_admin(db: DbSession, target: User) -> bool:
     return target.role is Role.admin and not target.disabled and _active_admins(db) <= 1
 
 
+def _new_user(username: str, role: Role) -> User:
+    return User(
+        id=uuid.uuid4(),
+        username=username,
+        password_hash=dummy_hash(),  # matches nothing; the caller sets the temporary one
+        totp_secret_enc=None,  # enrols TOTP on first login (existing flow)
+        role=role,
+        failed_logins=0,
+        created_at=clock.now(),
+    )
+
+
 @router.get("")
 def list_page(request: Request, db: Db, user: CurrentUser, sess: CurrentSession) -> Response:
     return _render_page(request, db, user, sess)
@@ -134,15 +146,7 @@ def create(
         return fail(ROLE_MESSAGE)
     if db.scalars(select(User.id).where(User.username == username)).first() is not None:
         return fail(DUPLICATE_MESSAGE, 409)
-    new = User(
-        id=uuid.uuid4(),
-        username=username,
-        password_hash=dummy_hash(),  # replaced just below; matches nothing meanwhile
-        totp_secret_enc=None,  # enrols TOTP on first login (existing flow)
-        role=role,
-        failed_logins=0,
-        created_at=clock.now(),
-    )
+    new = _new_user(username, role)
     password = set_temporary_password(new)
     db.add(new)
     try:

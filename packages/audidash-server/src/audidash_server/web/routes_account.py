@@ -18,11 +18,10 @@ from audidash_server.auth.passwords import (
     MAX_LENGTH,
     MIN_LENGTH,
     WeakPasswordError,
-    hash_password,
     validate_password,
 )
 from audidash_server.auth.ratelimit import LoginRateLimiter
-from audidash_server.auth.recovery import end_access
+from audidash_server.auth.recovery import end_access, set_own_password
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import (
     ACCOUNT_URL,
@@ -171,9 +170,7 @@ def change_password(
     user_id, session_id = user.id, sess.id
     if not _confirmed(request, db, user, sess, password=current, code=code, action=action):
         return _refused(request, db, user_id, session_id, WRONG_MESSAGE)
-    user.password_hash = hash_password(new)
-    user.must_change_password = False
-    user.password_expires_at = None
+    set_own_password(user, new)
     _record(db, user, action, request)
     end_access(db, user_id)
     token, _ = create_session(db, user, ip, user_agent=request.headers.get("user-agent"))

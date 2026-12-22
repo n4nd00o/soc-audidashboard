@@ -102,4 +102,5 @@ same release page, check its hash and open it. To connect the computer to the se
   acesso** and ticks "também o autenticador" if the phone was lost. A temporary password appears; it
   is valid for 24 hours.
 - **The only administrator is locked out**: in the server folder, run
-  `docker compose exec server audidash-server reset-admin --username NAME`.
+  `docker compose exec server audidash-server reset-admin --username NAME`. It asks for a new
+  password (not shown on screen) and you enrol the authenticator again at the next sign-in.

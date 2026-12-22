@@ -8,7 +8,7 @@
   <div role="status">
     <h2>Senha temporária de {{ issued.username }}</h2>
     <pre class="command"><code>{{ issued.password }}</code></pre>
-    <p class="hint">Ela aparece <strong>uma única vez</strong>, vale por {{ issued.hours }} horas e só serve para a pessoa escolher a própria senha. Repasse por um canal seguro.</p>
+    <p class="hint">Ela aparece <strong>uma única vez</strong>, vale por {{ issued.hours }} horas e só serve para a pessoa escolher a própria senha. Repasse por um canal seguro. Não recarregue esta página: isso repetiria o pedido.</p>
   </div>
   {% endif %}
   <form class="asset-form" method="post" action="/users" autocomplete="off">
