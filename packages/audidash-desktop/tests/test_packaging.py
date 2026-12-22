@@ -64,17 +64,23 @@ def test_release_workflow_triggers_only_on_version_tags() -> None:
     assert isinstance(jobs, dict)
     # A manual dry run only builds: publishing the image or a release needs a version tag.
     assert "if" not in jobs["build"]
-    assert jobs["image"]["if"] == jobs["publish"]["if"] == "github.ref_type == 'tag'"
+    assert (
+        jobs["gate"]["if"]
+        == jobs["image"]["if"]
+        == jobs["publish"]["if"]
+        == "github.ref_type == 'tag'"
+    )
 
 
 def test_release_workflow_has_build_matrix_and_publish_job() -> None:
     jobs = _workflow()["jobs"]
     assert isinstance(jobs, dict)
-    assert set(jobs) == {"build", "image", "publish"}
+    assert set(jobs) == {"build", "gate", "image", "publish"}
     matrix = jobs["build"]["strategy"]["matrix"]
     # Linux builds on the oldest supported glibc (2.35) so the binary runs on Ubuntu 22.04+.
     assert set(matrix["os"]) == {"windows-latest", "ubuntu-22.04", "macos-latest"}
-    assert jobs["publish"]["needs"] == ["build", "image"]
+    assert jobs["image"]["needs"] == "gate"  # no image before the security checks are green
+    assert jobs["publish"]["needs"] == ["build", "gate", "image"]
 
 
 def test_release_workflow_write_permission_only_where_needed() -> None:
@@ -88,7 +94,9 @@ def test_release_workflow_write_permission_only_where_needed() -> None:
         "contents": "write",
         "id-token": "write",
         "attestations": "write",
+        "actions": "read",
     }
+    assert jobs["gate"]["permissions"] == {"contents": "read", "actions": "read"}
     # The server image job alone may push packages and sign its provenance.
     assert jobs["image"]["permissions"] == {
         "contents": "read",
