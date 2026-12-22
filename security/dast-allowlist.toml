@@ -12,3 +12,9 @@ reason = "The listener certificate comes from the installation's private CA, whi
 [[zap]]
 pluginid = "20012"
 reason = "Anti-CSRF Tokens Check reports that the form token does not change between requests. The token is a per-session synchronizer token (random, compared in constant time, replaced at every sign-in), which the OWASP CSRF Prevention Cheat Sheet accepts, and the session cookie is SameSite=Strict, so another site cannot make the browser send it at all. Every state-changing route checks it (auth/csrf.py, csrf_protect)."
+
+[[zap]]
+pluginid = "40018"
+path = "/findings"
+params = ["asset", "severity", "category", "status", "plugin", "stale"]
+reason = "SQL Injection, false positive reported in some runs only: ZAP infers it from pages that differ between requests. asset must parse as a UUID, severity, category, status and stale must match a fixed list, and plugin is a bound parameter. test_filters_are_never_part_of_the_sql (packages/audidash-server/tests/test_findings_web.py) sends ZAP's own true and false conditions to each filter, gets identical pages and checks that the text never reaches the SQL. Rule 40018 still fails CI on any other path or parameter."
