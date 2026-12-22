@@ -95,3 +95,29 @@ def test_sign_in_attempts_record_where_they_came_from(
         _audit(app_client, "login.success"),
     )
     assert failure.details["ip"] and success.details["ip"] == failure.details["ip"]
+
+
+def test_repeated_refusals_cannot_flood_the_audit_chain(
+    app_client: TestClient, make_user: Any, login: Any, frozen_clock: Any
+) -> None:
+    _sign_in(app_client, make_user, login, frozen_clock, Role.viewer)
+    for _ in range(5):
+        assert app_client.get("/users", headers=HTML).status_code == 403
+    assert app_client.get("/audit", headers=HTML).status_code == 403
+    entries = _audit(app_client, "access.denied")
+    assert sorted(entry.target for entry in entries) == ["GET /audit", "GET /users"]
+    assert all(entry.details["ip"] for entry in entries)
+    frozen_clock.advance(minutes=16)
+    assert app_client.get("/users", headers=HTML).status_code == 403
+    assert len(_audit(app_client, "access.denied")) == 3
+
+
+def test_a_refusal_records_the_route_not_the_text_typed_in_the_url(
+    app_client: TestClient, make_user: Any, login: Any, frozen_clock: Any
+) -> None:
+    csrf = _sign_in(app_client, make_user, login, frozen_clock, Role.viewer)
+    path = "/users/canary%0Aforged%00line/role"
+    response = app_client.post(path, data={"csrf_token": csrf}, headers=HTML)
+    assert response.status_code == 403
+    (entry,) = _audit(app_client, "access.denied")
+    assert "canary" not in entry.target and "{" in entry.target
