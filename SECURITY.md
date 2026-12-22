@@ -194,8 +194,8 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   canais.
 
 ### Critical actions / Ações críticas
-- **Fresh second factor.** Creating, promoting or re-enabling an administrator, resetting someone's
-  access, issuing a device invite or a CLI code and changing the alert settings or channels need a
+- **Fresh second factor.** Creating, changing, disabling or resetting an account, issuing a device
+  invite or a CLI code, revoking a device, approving a plugin and changing the alerts need a
   second factor proven in the last 5 minutes (`auth/stepup.py`). A local account types a new TOTP
   code; an SSO account signs in again at the provider, which must state when (`auth_time`). Three
   wrong codes end the session.

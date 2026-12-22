@@ -1,7 +1,7 @@
 """Critical actions need a second factor proven in the last few minutes, not only a session.
 
-A stolen session cookie alone cannot create an administrator, reset an access, enrol a computer,
-issue a CLI code or silence the alerts.
+A stolen session cookie alone cannot create, change or reset an account, enrol or revoke a computer,
+approve a plugin, issue a CLI code or silence the alerts.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from audidash_server.models import Session
 CONFIRM_URL = "/confirm"
 CONFIRM_TTL = timedelta(minutes=5)
 # The only pages /confirm returns to: a fixed list cannot become an open redirect.
-RETURN_PAGES = frozenset({"/users", "/devices", "/cli-access", "/alerts"})
+RETURN_PAGES = frozenset({"/users", "/devices", "/cli-access", "/alerts", "/plugins"})
 
 
 class ConfirmationRequired(Exception):
@@ -47,16 +47,12 @@ def is_recent(sess: Session) -> bool:
     return clock.now() - sess.confirmed_at <= CONFIRM_TTL
 
 
-def require_recent(sess: Session, page: str) -> None:
-    if not is_recent(sess):
-        raise ConfirmationRequired(page)
-
-
 def recent_confirmation(page: str) -> Callable[[Session], None]:
     """Route dependency: refuse the action until the second factor is proven again."""
 
     def check(sess: Annotated[Session, Depends(current_session)]) -> None:
-        require_recent(sess, page)
+        if not is_recent(sess):
+            raise ConfirmationRequired(page)
 
     return check
 

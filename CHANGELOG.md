@@ -7,8 +7,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Security
-- Critical actions (new or promoted administrators, access resets, device invites, CLI codes,
-  alert channels) ask for the second factor again when the last one is older than 5 minutes.
+- Critical actions (any account change, device invites and revocations, plugin approvals, CLI
+  codes, alert channels) ask for the second factor again when the last one is older than 5 minutes.
 - After a sign-in the dashboard shows the last access, failed attempts and credential changes.
 - **Breaking for SSO:** the provider must prove a second factor (`amr` or
   `AUDIDASH_OIDC_MFA_ACR_VALUES`) or the sign-in is refused. See `deploy/README.md` before

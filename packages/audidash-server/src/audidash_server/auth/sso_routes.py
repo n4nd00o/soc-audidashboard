@@ -178,6 +178,14 @@ def _signed_in(
         record_sign_in(db, user, row, ip)
     else:  # the provider's redirect is cross-site: the strict session cookie did not come
         row.notice = old.notice
+        audit.record(
+            db,
+            action="identity.confirm",
+            actor_user_id=user.id,
+            actor_device_id=None,
+            target=user.username,
+            details={"ip": ip or "unknown", "via": "sso"},
+        )
         db.execute(delete(Session).where(Session.id == old.id))
     audit.record(
         db,

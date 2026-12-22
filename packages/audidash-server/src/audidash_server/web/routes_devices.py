@@ -32,6 +32,7 @@ Db = Annotated[DbSession, Depends(get_session)]
 CurrentUser = Annotated[User, Depends(current_user)]
 CurrentSession = Annotated[Session, Depends(current_session)]
 ADMIN = [require_role(Role.admin), Depends(csrf_protect)]
+CRITICAL = [*ADMIN, Depends(recent_confirmation("/devices"))]
 
 URL_WARNING = (
     "Não foi possível derivar a URL do servidor a partir do cabeçalho Host: configure "
@@ -84,7 +85,7 @@ def list_page(request: Request, db: Db, user: CurrentUser, sess: CurrentSession)
     return _render_page(request, db, user, sess)
 
 
-@router.post("/tokens", dependencies=[*ADMIN, Depends(recent_confirmation("/devices"))])
+@router.post("/tokens", dependencies=CRITICAL)
 def create_token(
     request: Request, db: Db, user: CurrentUser, sess: CurrentSession, form: Form
 ) -> Response:
@@ -148,7 +149,7 @@ def create_token(
     )
 
 
-@router.post("/{device_id}/revoke", dependencies=ADMIN)
+@router.post("/{device_id}/revoke", dependencies=CRITICAL)
 def revoke(device_id: uuid.UUID, db: Db, user: CurrentUser) -> Response:
     device = db.get(Device, device_id)
     if device is None:

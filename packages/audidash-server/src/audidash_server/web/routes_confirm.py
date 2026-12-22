@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
+from sqlalchemy import update
 from sqlalchemy.orm import Session as DbSession
 from starlette.responses import Response
 
@@ -76,8 +77,15 @@ def confirm(
         if kept is None or owner is None:
             return RedirectResponse("/login", status_code=303)
         return _page(request, owner, kept, page, status=401, error=WRONG_MESSAGE)
-    sess.confirmed_at = clock.now()
-    sess.failed_checks = 0
+    confirmed = db.execute(
+        update(Session)
+        .where(Session.id == session_id)
+        .values(confirmed_at=clock.now(), failed_checks=0)
+        .execution_options(synchronize_session=False)
+    )
+    if getattr(confirmed, "rowcount", 0) != 1:  # ended by a concurrent request
+        db.rollback()
+        return RedirectResponse("/login", status_code=303)
     audit.record(
         db,
         action="identity.confirm",

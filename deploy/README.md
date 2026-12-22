@@ -89,7 +89,8 @@ O link das mensagens usa `AUDIDASH_PUBLIC_DASHBOARD_URL`.
    - **Okta:** o emissor é `https://<org>.okta.com/oauth2/default`, com a claim `groups`.
    - **Keycloak:** o emissor é `https://<host>/realms/<realm>`, com o mapper "Group Membership".
 2. Faça o provedor informar o segundo fator e a hora do login, no ID token:
-   - **Entra ID:** em "Token configuration", adicione as claims opcionais `amr` e `auth_time`.
+   - **Entra ID:** em "Token configuration", adicione as claims opcionais `amr` e `auth_time`
+     (conforme a documentação da Microsoft; ainda não testado num tenant real).
    - **Okta:** já envia `amr` e `auth_time`.
    - **Keycloak e outros:** o ID token precisa trazer `auth_time` e um `amr` com `mfa`, ou um
      `acr` que só exista com dois fatores, informado em `AUDIDASH_OIDC_MFA_ACR_VALUES`.
