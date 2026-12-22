@@ -70,7 +70,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 |---|---|---|
 | Adivinhar senhas (F1) | Argon2id, TOTP, limite por IP, bloqueio após 5 erros | O limite por IP é em memória e zera ao reiniciar |
 | Entrar pelo SSO sem segundo fator (F1, F7) | O provedor decide; sessão de no máximo 8 h | O servidor não confere se o provedor pediu o segundo fator |
-| Roubar a sessão (F1) | Cookie `__Host-`, HttpOnly, SameSite=Strict; 30 min parada, 12 h no total | Não dá para ver nem encerrar as próprias sessões |
+| Roubar a sessão (F1) | Cookie `__Host-`, HttpOnly, SameSite=Strict; 30 min parada, 12 h no total | Quem tem a sessão a usa até ela ser encerrada; a pessoa vê e encerra as próprias sessões |
 | Fingir ser um dispositivo (F2, F3) | TLS mútuo; cabeçalhos do proxy só valem com o segredo | Quem estiver na rede interna **e** souber o segredo consegue |
 | Criar o primeiro administrador antes do dono | Código que só quem opera o servidor lê | Nada relevante |
 | Servidor falso na inscrição (F2) | Impressão digital da CA conferida antes do token | Sem o convite, depende de comparar a impressão à mão |
@@ -117,7 +117,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 | Ameaça | Controle | O que sobra |
 |---|---|---|
 | Usuário comum virar administrador | Perfil conferido no servidor em toda rota | Ações críticas não pedem o TOTP de novo |
-| Conta esquecida ou senha conhecida por outro | O administrador desativa na hora | **Não há troca de senha nem reposição do TOTP** |
+| Conta esquecida ou senha conhecida por outro | O administrador desativa na hora; cada pessoa troca a própria senha, e a inicial é trocada no primeiro acesso | **Não há reposição de senha nem de TOTP perdidos** |
 | Servidor comprometido atacar o analista | Endereço de cada ativo fixado localmente; texto sempre puro | O nome exibido do ativo ainda vem do servidor |
 | Sair do contêiner | Sem root, sem capacidades, sistema só de leitura | Falhas do Docker ou do sistema |
 | Token de nuvem com poder demais (F6) | Tokens temporários e só chamadas de leitura | O limite real é a permissão dada à identidade |
@@ -126,7 +126,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 
 As lacunas estão numeradas em [asvs.md](asvs.md), na seção "O que falta". As mais importantes:
 
-1. troca de senha, reposição do TOTP e lista de sessões;
+1. reposição de senha e de TOTP perdidos;
 2. confirmação do TOTP em ações críticas;
 3. envio da auditoria para fora do servidor e alerta de atividade incomum;
 4. troca da chave do servidor com recifragem dos dados.

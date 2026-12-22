@@ -101,7 +101,7 @@ def test_the_report_lists_checks_exceptions_and_gaps(tmp_path: Path) -> None:
     assert tool.main([*args, "--out", str(out)]) == 0
     text = out.read_text(encoding="utf-8")
     for expected in ("v9.9.9", SHA, "3 componentes", "pypsrp", "40018", "cert_revocation",
-                     "V2.1.5", "não é uma auditoria"):  # fmt: skip
+                     "V6.4.2", "não é uma auditoria"):  # fmt: skip
         assert expected in text
 
 

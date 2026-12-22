@@ -11,23 +11,17 @@ existe.
 
 | Atende | Parcial | Falta | Não se aplica | Total |
 |---|---|---|---|---|
-| 160 | 45 | 23 | 31 | 259 |
+| 168 | 43 | 17 | 31 | 259 |
 
 ## O que falta
 
 - **V1.6.3** Troca de chaves com recifragem dos dados: Trocar a chave do servidor invalida os TOTP e os canais de alerta: não há comando que recifre os dados.
 - **V1.7.2** Logs enviados a um sistema remoto: A auditoria fica só no banco; não há exportação para um SIEM ou syslog.
-- **V2.1.5** A pessoa pode trocar a própria senha: Não existe troca de senha: a conta fica com a senha que o administrador definiu.
-- **V2.1.6** Troca de senha pede a atual e a nova: Depende da troca de senha.
-- **V2.1.8** Medidor de força da senha: A senha fraca é recusada com o motivo, mas não há medidor.
-- **V2.1.12** Opção de mostrar a senha digitada: Os campos não têm botão para mostrar a senha.
 - **V2.2.3** Aviso à pessoa quando a autenticação muda: As contas não guardam e-mail, então ninguém é avisado de login novo ou mudança.
 - **V2.4.5** Segredo adicional do servidor no hash (pepper): O hash usa só o salt; falta combinar uma chave guardada fora do banco.
 - **V2.5.5** Aviso quando um fator é trocado: Não há troca de fator nem aviso.
 - **V2.5.6** Recuperação segura de acesso: Quem perde a senha ou o celular precisa de uma conta nova.
 - **V2.5.7** Prova de identidade ao repor o segundo fator: Não há reposição do TOTP.
-- **V3.3.3** Encerrar outras sessões ao trocar a senha: Depende da troca de senha.
-- **V3.3.4** Ver e encerrar as próprias sessões: Não há lista de sessões ativas.
 - **V6.4.2** Chaves isoladas da aplicação: As chaves são usadas na memória do processo; não há HSM nem serviço de assinatura separado.
 - **V8.3.2** Remover ou exportar os próprios dados: Só o administrador remove contas; não há exportação.
 - **V8.3.3** Aviso claro sobre o uso de dados pessoais: O painel não mostra um aviso de privacidade.
@@ -87,21 +81,21 @@ existe.
 | Item | Tópico | Situação | Evidência | Nota |
 |---|---|---|---|---|
 | V2.1.1 | Senha com pelo menos 12 caracteres | Atende | [passwords.py](../../packages/audidash-server/src/audidash_server/auth/passwords.py) `MIN_LENGTH = 12` |  |
-| V2.1.2 | Aceita 64 caracteres e recusa mais de 128 | Parcial | [passwords.py](../../packages/audidash-server/src/audidash_server/auth/passwords.py) `MAX_LENGTH = 1024` | O limite é 1024, bem acima do recomendado; ele só evita abuso do Argon2. |
+| V2.1.2 | Aceita 64 caracteres e recusa mais de 128 | Atende | [passwords.py](../../packages/audidash-server/src/audidash_server/auth/passwords.py) `MAX_LENGTH = 128`<br>[test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_a_bad_change_is_refused_and_keeps_the_password` | Vale para senhas novas; as antigas mais longas continuam entrando. |
 | V2.1.3 | Senha nunca é cortada | Atende | [passwords.py](../../packages/audidash-server/src/audidash_server/auth/passwords.py) `def hash_password` |  |
 | V2.1.4 | Qualquer caractere Unicode na senha | Atende | [passwords.py](../../packages/audidash-server/src/audidash_server/auth/passwords.py) `def validate_password` |  |
-| V2.1.5 | A pessoa pode trocar a própria senha | Falta | — | Não existe troca de senha: a conta fica com a senha que o administrador definiu. |
-| V2.1.6 | Troca de senha pede a atual e a nova | Falta | — | Depende da troca de senha. |
-| V2.1.7 | Senhas vazadas ou comuns recusadas | Parcial | [passwords.py](../../packages/audidash-server/src/audidash_server/auth/passwords.py) `common_passwords.txt`<br>[test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_common_password_list_is_bundled` | A lista local tem 251 senhas; o recomendado são pelo menos mil. |
-| V2.1.8 | Medidor de força da senha | Falta | — | A senha fraca é recusada com o motivo, mas não há medidor. |
+| V2.1.5 | A pessoa pode trocar a própria senha | Atende | [test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_changing_the_password_ends_every_other_access` | Contas SSO trocam no provedor. |
+| V2.1.6 | Troca de senha pede a atual e a nova | Atende | [test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_a_bad_change_is_refused_and_keeps_the_password` | Pede também um código novo do autenticador, menos na troca obrigatória do primeiro acesso. |
+| V2.1.7 | Senhas vazadas ou comuns recusadas | Atende | [test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_thousands_of_leaked_passwords_that_fit_the_policy_are_refused`<br>[leaked_passwords.txt](../../packages/audidash-server/src/audidash_server/auth/leaked_passwords.txt) | 10 mil senhas vazadas que passariam nas outras regras, conferidas no próprio servidor. |
+| V2.1.8 | Medidor de força da senha | Atende | [test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_password_fields_offer_show_and_strength_without_third_parties`<br>[app.js](../../packages/audidash-server/src/audidash_server/static/js/app.js) | Estimativa simples, no navegador. |
 | V2.1.9 | Sem regras de composição | Atende | [passwords.py](../../packages/audidash-server/src/audidash_server/auth/passwords.py) `def validate_password` |  |
 | V2.1.10 | Sem troca periódica obrigatória | Atende | [passwords.py](../../packages/audidash-server/src/audidash_server/auth/passwords.py) |  |
 | V2.1.11 | Colar e gerenciadores de senha funcionam | Atende | [login.html](../../packages/audidash-server/src/audidash_server/templates/login.html) `current-password`<br>[setup.html](../../packages/audidash-server/src/audidash_server/templates/setup.html) `new-password` |  |
-| V2.1.12 | Opção de mostrar a senha digitada | Falta | — | Os campos não têm botão para mostrar a senha. |
+| V2.1.12 | Opção de mostrar a senha digitada | Atende | [test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_password_fields_offer_show_and_strength_without_third_parties`<br>[app.js](../../packages/audidash-server/src/audidash_server/static/js/app.js) |  |
 | V2.2.1 | Proteção contra força bruta | Atende | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_lockout_after_five_failures`<br>[test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_per_ip_rate_limit` |  |
 | V2.2.2 | Sem SMS ou e-mail como fator | Atende | [totp.py](../../packages/audidash-server/src/audidash_server/auth/totp.py) |  |
 | V2.2.3 | Aviso à pessoa quando a autenticação muda | Falta | — | As contas não guardam e-mail, então ninguém é avisado de login novo ou mudança. |
-| V2.3.1 | Senhas iniciais aleatórias e de vida curta | Parcial | [test_admin_web.py](../../packages/audidash-server/tests/test_admin_web.py) `test_token_ttl_is_24_hours`<br>[first_admin.py](../../packages/audidash-server/src/audidash_server/auth/first_admin.py) | Códigos e convites sim; a senha inicial é escolhida pelo administrador e não expira. |
+| V2.3.1 | Senhas iniciais aleatórias e de vida curta | Parcial | [test_admin_web.py](../../packages/audidash-server/tests/test_admin_web.py) `test_token_ttl_is_24_hours`<br>[test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_an_account_created_by_an_admin_must_choose_its_password` | Códigos e convites sim; a senha inicial só serve para escolher outra, mas é o administrador que a inventa e ela não vence. |
 | V2.3.2 | Chaves físicas (FIDO/U2F) | Parcial | [sso_routes.py](../../packages/audidash-server/src/audidash_server/auth/sso_routes.py) | Só pelo provedor de SSO; as contas locais usam TOTP. |
 | V2.3.3 | Aviso antes de vencer um autenticador | Parcial | [routes_devices.py](../../packages/audidash-server/src/audidash_server/web/routes_devices.py) `Certificado expirado` | O painel mostra o certificado vencido, mas não avisa antes dos 90 dias. |
 | V2.4.1 | Senha com hash resistente a ataque offline | Atende | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_hash_is_argon2id_and_verifies` |  |
@@ -151,8 +145,8 @@ existe.
 | V3.2.4 | Token gerado com algoritmo aprovado | Atende | [sessions.py](../../packages/audidash-server/src/audidash_server/auth/sessions.py) `secrets.token_urlsafe(32)` |  |
 | V3.3.1 | Sair encerra a sessão em todo lugar | Parcial | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_logout_requires_csrf_and_deletes_session`<br>[test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_pages_are_never_cached_but_static_files_are` | Aqui sim, inclusive no botão voltar; a sessão no provedor de SSO continua aberta. |
 | V3.3.2 | Novo login periódico | Atende | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_idle_timeout_30_minutes`<br>[test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_absolute_timeout_12_hours` |  |
-| V3.3.3 | Encerrar outras sessões ao trocar a senha | Falta | — | Depende da troca de senha. |
-| V3.3.4 | Ver e encerrar as próprias sessões | Falta | — | Não há lista de sessões ativas. |
+| V3.3.3 | Encerrar outras sessões ao trocar a senha | Atende | [test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_changing_the_password_ends_every_other_access` | Encerra sempre, inclusive os tokens da API. |
+| V3.3.4 | Ver e encerrar as próprias sessões | Atende | [test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_sessions_are_listed_and_can_be_ended`<br>[test_my_account.py](../../packages/audidash-server/tests/test_my_account.py) `test_ending_all_others_keeps_only_this_one` | Pede a senha; contas SSO, que não têm senha no servidor, não a informam de novo. |
 | V3.4.1 | Cookie Secure | Atende | [sessions.py](../../packages/audidash-server/src/audidash_server/auth/sessions.py) `Secure` |  |
 | V3.4.2 | Cookie HttpOnly | Atende | [sessions.py](../../packages/audidash-server/src/audidash_server/auth/sessions.py) `COOKIE_ATTRS` |  |
 | V3.4.3 | Cookie SameSite | Atende | [sessions.py](../../packages/audidash-server/src/audidash_server/auth/sessions.py) `SameSite=Strict` |  |

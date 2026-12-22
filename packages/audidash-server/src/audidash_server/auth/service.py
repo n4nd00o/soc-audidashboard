@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass
 from enum import StrEnum
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import audit, clock
@@ -27,12 +27,13 @@ from audidash_server.auth.lockout import (
     record_failure,
 )
 from audidash_server.auth.totp import decrypt_totp_secret, totp_match_step
-from audidash_server.models import User
+from audidash_server.models import Session, User
 from audidash_server.textguard import NUL
 
 logger = logging.getLogger(__name__)
 
 MAX_USERNAME_CHARS = 64
+MAX_FAILED_CHECKS = 3  # wrong confirmations before the session itself is ended
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
@@ -41,6 +42,8 @@ class LoginOutcome(StrEnum):
     invalid = "invalid"
     # Correct password, but the account has no TOTP yet (only reported when TOTP is required).
     totp_not_enrolled = "totp_not_enrolled"
+    # Right credentials, but the password is a temporary one (only reported to the API).
+    password_change_required = "password_change_required"  # noqa: S105  # nosec B105
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,13 @@ def _claim_totp_step(db: DbSession, user: User, step: int) -> bool:
     if claimed == 1:
         user.totp_last_step = step
     return claimed == 1
+
+
+def _api_refusal(user: User) -> LoginOutcome | None:
+    """Steps that only the dashboard offers and that the API therefore waits for."""
+    if user.totp_secret_enc is None:
+        return LoginOutcome.totp_not_enrolled
+    return LoginOutcome.password_change_required if user.must_change_password else None
 
 
 def authenticate(
@@ -134,20 +144,22 @@ def authenticate(
         passwords.verify_password(passwords.dummy_hash(), password)  # equalize timing
         return fail_counted(None)
 
-    password_ok = passwords.verify_password(user.password_hash, password)
+    verified = user.password_hash
+    password_ok = passwords.verify_password(verified, password)
     enrolled = user.totp_secret_enc is not None
     step = _totp_step(user, totp_code, secret_key) if enrolled else None
     if user.locked_until is not None and user.locked_until > now:
         return fail_counted(None)  # attempts while locked are not counted
     if not password_ok or (enrolled and step is None):
         return fail_counted(user.id)
-    if require_totp and not enrolled:
-        audit_failure("totp_not_enrolled")
+    refusal = _api_refusal(user) if require_totp else None
+    if refusal is not None:
+        audit_failure(refusal.value)
         db.commit()
-        return LoginResult(LoginOutcome.totp_not_enrolled, user)
+        return LoginResult(refusal, user)
 
-    if not clear_failures_if_unlocked(db, user.id, now):
-        return fail_rolled_back()  # a concurrent attempt locked the account meanwhile
+    if not clear_failures_if_unlocked(db, user.id, now, verified):
+        return fail_rolled_back()  # locked, or the password changed, in the meantime
     if passwords.needs_rehash(user.password_hash):
         user.password_hash = passwords.hash_password(password)
     if step is not None and not _claim_totp_step(db, user, step):
@@ -161,3 +173,70 @@ def authenticate(
         details={"second_factor_enrolled": enrolled, "ip": ip or "unknown"},
     )
     return LoginResult(LoginOutcome.ok, user, enrolled)
+
+
+def _hold_password(db: DbSession, user_id: uuid.UUID, verified_hash: str) -> bool:
+    """Lock the user row, only if the password that was checked is still the current one."""
+    result = db.execute(
+        update(User)
+        .where(User.id == user_id, User.password_hash == verified_hash)
+        .values(password_hash=verified_hash)
+        .execution_options(synchronize_session=False)
+    )
+    return int(getattr(result, "rowcount", 0)) == 1
+
+
+def _count_failed_check(db: DbSession, session_id: uuid.UUID) -> None:
+    """Count a wrong confirmation on this session and end it at the limit."""
+    count = db.execute(
+        update(Session)
+        .where(Session.id == session_id)
+        .values(failed_checks=Session.failed_checks + 1)
+        .returning(Session.failed_checks)
+        .execution_options(synchronize_session=False)
+    ).scalar_one_or_none()
+    if count is not None and count >= MAX_FAILED_CHECKS:
+        logger.warning("session %s ended after %d failed confirmations", session_id, count)
+        db.execute(
+            delete(Session)
+            .where(Session.id == session_id)
+            .execution_options(synchronize_session=False)
+        )
+
+
+def confirm_identity(
+    db: DbSession,
+    user: User,
+    session_id: uuid.UUID,
+    *,
+    password: str,
+    totp_code: str | None,
+    secret_key: str,
+    failure_action: str,
+    ip: str | None = None,
+) -> bool:
+    """Check a signed-in user's password (and TOTP unless None) again.
+
+    Failures count against the session, not the account: whoever holds a stolen session gets a few
+    guesses and loses it, but cannot lock the owner out. A failure is audited and committed here
+    (the session may be gone afterwards); on success nothing is committed yet.
+    """
+    user_id, username, verified = user.id, user.username, user.password_hash
+    password_ok = passwords.verify_password(verified, password)
+    step = None if totp_code is None else _totp_step(user, totp_code, secret_key)
+    if password_ok and (totp_code is None or step is not None):
+        held = _hold_password(db, user_id, verified)
+        if held and (step is None or _claim_totp_step(db, user, step)):
+            return True
+        db.rollback()  # a concurrent request changed the password or used this code first
+    _count_failed_check(db, session_id)
+    audit.record(
+        db,
+        action=failure_action,
+        actor_user_id=user_id,
+        actor_device_id=None,
+        target=username,
+        details={"ip": ip or "unknown"},
+    )
+    db.commit()
+    return False

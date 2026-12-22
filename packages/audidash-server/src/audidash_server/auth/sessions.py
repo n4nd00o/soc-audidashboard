@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session as DbSession
 from starlette.responses import Response
 
 from audidash_server import clock
+from audidash_server.auth.browser import describe
 from audidash_server.db import get_session
 from audidash_server.models import Session, User
 from audidash_server.settings import Settings
@@ -29,6 +30,14 @@ PENDING_MAX_AGE = timedelta(minutes=10)  # time allowed to finish first-login TO
 
 class NotAuthenticated(Exception):
     """No valid full session; rendered as 303 /login (HTML) or 401 (HTMX/JSON)."""
+
+
+class PasswordChangeRequired(Exception):
+    """Signed in with a password someone else chose; only the account page opens until changed."""
+
+
+ACCOUNT_URL = "/account"
+_OPEN_BEFORE_CHANGE = frozenset({ACCOUNT_URL, f"{ACCOUNT_URL}/password", "/logout"})
 
 
 def token_hash(token: str) -> str:
@@ -55,7 +64,12 @@ def clear_cookie(response: Response, name: str) -> None:
 
 
 def create_session(
-    db: DbSession, user: User, ip: str | None, *, pending: bool = False
+    db: DbSession,
+    user: User,
+    ip: str | None,
+    *,
+    pending: bool = False,
+    user_agent: str | None = None,
 ) -> tuple[str, Session]:
     """Add a new session row (caller commits) and return (cookie token, row)."""
     token = secrets.token_urlsafe(32)
@@ -68,6 +82,7 @@ def create_session(
         last_seen_at=now,
         csrf_token=secrets.token_urlsafe(32),
         ip=ip,
+        browser=describe(user_agent),
     )
     db.add(row)
     return token, row
@@ -126,6 +141,8 @@ def current_session(request: Request, db: Annotated[DbSession, Depends(get_sessi
     loaded = _load(request, db)
     if loaded is None or loaded[0].mfa_pending:
         raise NotAuthenticated
+    if loaded[1].must_change_password and request.url.path not in _OPEN_BEFORE_CHANGE:
+        raise PasswordChangeRequired
     request.state.user = loaded[1]
     return loaded[0]
 
@@ -141,6 +158,14 @@ def pending_session(request: Request, db: DbSession) -> tuple[Session, User] | N
     if loaded is None or not loaded[0].mfa_pending or loaded[1].totp_secret_enc is not None:
         return None
     return loaded
+
+
+async def password_change_handler(request: Request, exc: Exception) -> Response:
+    if request.headers.get("HX-Request"):
+        return Response(status_code=403, headers={"HX-Redirect": ACCOUNT_URL})
+    if "text/html" in request.headers.get("accept", ""):
+        return RedirectResponse(ACCOUNT_URL, status_code=303)
+    return JSONResponse({"detail": "password change required"}, status_code=403)
 
 
 async def not_authenticated_handler(request: Request, exc: Exception) -> Response:

@@ -118,7 +118,9 @@ def _flow(request: Request) -> dict[str, str] | None:
 
 def _signed_in(request: Request, db: DbSession, user: User, details: dict[str, object]) -> Response:
     delete_session_by_token(db, request.cookies.get(SESSION_COOKIE))  # rotate
-    token, _ = create_session(db, user, client_ip(request))
+    token, _ = create_session(
+        db, user, client_ip(request), user_agent=request.headers.get("user-agent")
+    )
     audit.record(
         db,
         action="login.sso.success",

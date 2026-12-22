@@ -16,6 +16,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
   requirements, evidence checked by CI) and a STRIDE threat model (`docs/security/threat-model.md`).
 - Every release carries a signed `security-report.md`; no image or file is published unless CI, Code
   scanning, CodeQL, Gitleaks and Supply chain are green on its commit.
+- **Minha conta:** everyone can change their own password (current password plus a TOTP code) and
+  see and end their own sessions. A change ends every other session, API token and login code.
+- An account created by an administrator must choose its own password before anything else opens,
+  the CLI included. New passwords have at most 128 characters; older, longer ones still work.
+- New passwords are also checked against 10,000 leaked ones (from SecLists, MIT), inside the server.
+- Password fields can be shown and rate their strength in the page; nothing typed is sent for that.
 - **Fixed:** the findings list stayed in the browser's `localStorage` after sign-out (htmx history
   cache). It is off now and older copies are removed on the next visit; every page and API answer
   is `no-store` and sign-out asks the browser to drop its cache.

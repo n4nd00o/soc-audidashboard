@@ -26,4 +26,6 @@ regexes = [
   '''^s3-put-body-signed$''',
   # RFC 6238 published TOTP test key (base32 of "12345678901234567890"), DAST helper tests.
   '''^GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ$''',
+  # Invented temporary password in the history of the account page tests (commit 3bc92e8).
+  '''^temporaria-bem-longa-7$''',
 ]

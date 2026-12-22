@@ -133,6 +133,7 @@ def create(
         role=role,
         failed_logins=0,
         created_at=clock.now(),
+        must_change_password=True,  # the administrator knows this one
     )
     db.add(new)
     try:
