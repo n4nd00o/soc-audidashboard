@@ -12,7 +12,8 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 
 MIN_LENGTH = 12
 MAX_LENGTH = 128  # for new passwords; older, longer ones still sign in
-_COMMON_FILE = Path(__file__).with_name("common_passwords.txt")
+_COMMON_FILE = Path(__file__).with_name("common_passwords.txt")  # words, any length
+_LEAKED_FILE = Path(__file__).with_name("leaked_passwords.txt")  # whole passwords, 12+
 # Characters commonly appended to a dictionary word ("dragon2024!").
 _SUFFIX_CHARS = "0123456789!@#$%&*.,-_+?"
 
@@ -49,12 +50,21 @@ def dummy_hash() -> str:
     return hash_password(secrets.token_urlsafe(32))
 
 
-@functools.cache
-def common_passwords() -> frozenset[str]:
-    lines = _COMMON_FILE.read_text(encoding="utf-8").splitlines()
+def _read_list(path: Path) -> frozenset[str]:
+    lines = path.read_text(encoding="utf-8").splitlines()
     return frozenset(
         line.strip().lower() for line in lines if line.strip() and not line.startswith("#")
     )
+
+
+@functools.cache
+def common_passwords() -> frozenset[str]:
+    return _read_list(_COMMON_FILE)
+
+
+@functools.cache
+def leaked_passwords() -> frozenset[str]:
+    return _read_list(_LEAKED_FILE)
 
 
 def _is_repetition(s: str) -> bool:
@@ -79,5 +89,5 @@ def validate_password(pw: str, username: str) -> None:
         raise WeakPasswordError("A senha não pode conter o nome de usuário.")
     common = common_passwords()
     base = lowered.rstrip(_SUFFIX_CHARS).lstrip(_SUFFIX_CHARS)
-    if lowered in common or base in common:
+    if lowered in common or base in common or lowered in leaked_passwords():
         raise WeakPasswordError("A senha é comum demais; escolha outra.")
