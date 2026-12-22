@@ -18,3 +18,9 @@ pluginid = "40018"
 path = "/findings"
 params = ["asset", "severity", "category", "status", "plugin", "stale"]
 reason = "SQL Injection, false positive reported in some runs only: ZAP infers it from pages that differ between requests. asset must parse as a UUID, severity, category, status and stale must match a fixed list, and plugin is a bound parameter. test_filters_are_never_part_of_the_sql (packages/audidash-server/tests/test_findings_web.py) sends ZAP's own true and false conditions to each filter, gets identical pages and checks that the text never reaches the SQL. Rule 40018 still fails CI on any other path or parameter."
+
+[[zap]]
+pluginid = "40038"
+path = "/"
+params = [""]
+reason = "Bypassing 403, false positive: ZAP asks for / with an X-Original-URL or X-Rewrite-URL header naming a refused page and reads the 200 as a bypass. That 200 is the home page itself: neither Caddy nor the server reads those headers, and test_url_override_headers_never_reach_another_page gets the same page with and without them. Any other path still fails."

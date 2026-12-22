@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from audidash_server.models import AuditEntry, EnrollmentToken, Session, User
+from audidash_server.models import AuditEntry, EnrollmentToken, Role, Session, User
 from conftest import AuthUser, FrozenClock, LoginFn, MakeUser, csrf_from
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
@@ -193,3 +193,22 @@ def test_hostile_confirmations_are_refused_without_an_echo(
     assert response.status_code == 401
     assert "canary" not in response.text and "a=b" not in str(response.headers)
     assert "identity.confirm" not in _actions(app_client)
+
+
+@pytest.mark.parametrize("header", ["X-Original-URL", "X-Rewrite-URL"])
+def test_url_override_headers_never_reach_another_page(
+    app_client: TestClient, make_user: MakeUser, login: LoginFn, frozen_clock: FrozenClock,
+    header: str,
+) -> None:  # fmt: skip
+    """ZAP 40038 (security/dast-allowlist.toml) reads this 200 of "/" as a bypassed 403."""
+    viewer = make_user("leitora", Role.viewer)
+    login(viewer.username, viewer.password, viewer.code(frozen_clock.current))
+    assert app_client.get("/users", headers=HTML).status_code == 403
+    plain = app_client.get("/", headers=HTML)
+    for path in ("/users", "/alerts/settings", "/devices/tokens", "/cli-access/code"):
+        page = app_client.get("/", headers={**HTML, header: path})
+        assert (page.status_code, page.text) == (200, plain.text)
+    token = csrf_from(app_client.get("/account", headers=HTML).text)
+    override = {**HTML, header: "/cli-access/code"}
+    assert app_client.post("/", data={"csrf_token": token}, headers=override).status_code == 405
+    assert "login.code.issue" not in _actions(app_client)
