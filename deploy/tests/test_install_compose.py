@@ -150,7 +150,9 @@ def test_the_server_never_sees_the_database_owner() -> None:
     assert "//audidash@db" in migrate["environment"]["AUDIDASH_DATABASE_URL"]
     assert server["environment"]["AUDIDASH_DATABASE_PREPARED"] == "1"
     assert migrate["entrypoint"] == ["audidash-server"]
-    assert migrate["command"] == ["prepare-database"]
+    assert migrate["command"] == ["prepare-database", "--server-dir", "/server-secret"]
+    # Only after the data moved to a new key may the server receive it.
+    assert "server_secret:/server-secret" in migrate["volumes"]
+    assert not any("server_secret" in m for m in services["init"]["volumes"])
     assert "ports" not in migrate and migrate["restart"] == "no"
-    assert "--server-dir /server-secret" in " ".join(services["init"]["entrypoint"])
     assert "/server-secret" in DOCKERFILE.read_text(encoding="utf-8")

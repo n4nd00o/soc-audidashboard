@@ -1,5 +1,6 @@
 """The running server uses a database account that cannot rewrite the audit log or the schema."""
 
+import io
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,7 @@ from audidash_server.secrets_files import add_secret_key, init_secrets, read_sec
 from audidash_server.services import db_access
 from audidash_server.settings import Settings
 from conftest import TEST_DATABASE_URL
-from pydantic import SecretStr
-from sqlalchemy import make_url, select, text
+from sqlalchemy import event, make_url, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session as DbSession
@@ -79,6 +79,10 @@ def test_the_server_account_does_the_daily_work(app_engine: Engine) -> None:
         "SELECT pg_read_file('/etc/passwd')",
         "SET ROLE audidash",
         "SELECT * FROM pg_authid",
+        "CREATE TEMP TABLE audit_log (LIKE public.audit_log INCLUDING ALL)",
+        "SELECT setval('audit_log_seq_seq', 999)",
+        "INSERT INTO audit_log (seq, at, action, details, prev_hash, row_hash)"
+        " VALUES (9223372036854775807, now(), 'x', '{}', 'x', 'x')",
     ],
 )
 def test_the_server_account_cannot(app_engine: Engine, statement: str) -> None:
@@ -101,6 +105,65 @@ def test_rights_given_by_hand_are_taken_back(settings: Settings, app_engine: Eng
     owner.dispose()
     with DbSession(app_engine) as db, pytest.raises(ProgrammingError):
         db.execute(text("DELETE FROM audit_log"))
+
+
+@needs_postgresql
+def test_settings_the_account_gave_itself_are_reset(settings: Settings, app_engine: Engine) -> None:
+    role = db_access.APP_ROLE
+    with DbSession(app_engine) as db:
+        name = db.scalar(text("SELECT current_database()"))
+        db.execute(text(f"ALTER ROLE {role} SET default_transaction_read_only = on"))
+        db.execute(text(f'ALTER ROLE {role} IN DATABASE "{name}" SET statement_timeout = 1'))
+        db.commit()
+    app_engine.dispose()
+    owner = open_engine(settings)
+    with DbSession(owner) as db:
+        db_access.grant(db, PASSWORD)
+        db.commit()
+    owner.dispose()
+    with DbSession(app_engine) as db:
+        assert db.scalar(text("SHOW default_transaction_read_only")) == "off"
+        assert db.scalar(text("SHOW statement_timeout")) == "0"
+        _record(db)
+        db.commit()
+
+
+@needs_postgresql
+def test_the_password_never_travels_in_a_statement(settings: Settings) -> None:
+    """PostgreSQL may log a failed statement, so not even `grant` may send it."""
+    sent: list[str] = []
+    owner = open_engine(settings)
+
+    @event.listens_for(owner, "before_cursor_execute")
+    def _keep(_c: Any, _cur: Any, statement: str, params: Any, _ctx: Any, _many: bool) -> None:
+        sent.append(f"{statement} {params}")
+
+    with DbSession(owner) as db:
+        db_access.grant(db, PASSWORD)
+        db.commit()
+    owner.dispose()
+    assert any("SCRAM-SHA-256" in line for line in sent)
+    assert not any(PASSWORD in line or "x" * 40 in line for line in sent)
+
+
+@needs_postgresql
+def test_operations_commands_work_with_the_server_account(
+    settings: Settings, app_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = app_engine.url.render_as_string(hide_password=False)
+    for name, value in (("DATABASE_URL", url), ("DATA_DIR", str(settings.data_dir)),
+                        ("DEV_MODE", "1"), ("CA_PASSPHRASE", "x" * 32),
+                        ("SECRET_KEY", "k" * 64)):  # fmt: skip
+        monkeypatch.setenv(f"AUDIDASH_{name}", value)
+    with DbSession(app_engine) as db:
+        db.add(User(username="raiz", password_hash=NO_PASSWORD, role=Role.admin, failed_logins=0,
+                    created_at=clock.now()))  # fmt: skip
+        db.commit()
+    monkeypatch.setattr("sys.stdin", io.StringIO("uma-frase-bem-longa-91\n"))
+    assert cli.main(["reset-admin", "--username", "raiz", "--password-stdin"]) == 0
+    assert cli.main(["purge"]) == 0
+    assert cli.main(["audit", "accept-restore"]) == 0
+    assert cli.main(["audit", "verify"]) == 0
 
 
 def test_other_databases_have_no_accounts(settings: Settings) -> None:
@@ -150,16 +213,24 @@ def test_preparing_the_database_runs_each_step_in_order(
         steps.append("grant")
 
     monkeypatch.setattr(db_access, "grant", grant)
-    assert cli.main(["prepare-database"]) == 0
+    server = tmp_path / "server"
+    command = ["prepare-database", "--server-dir", str(server)]
+    assert cli.main(command) == 0
     assert steps == ["migrate", "key", "grant"]
+    first = read_secret(server, "secret_key")
+    assert first == read_secret(directory, "secret_key")
+    add_secret_key(directory)
     monkeypatch.setattr(cli, "rotate_secret_key", lambda: 2)
     steps.clear()
-    assert cli.main(["prepare-database"]) == 2
+    assert cli.main(command) == 2
     assert steps == ["migrate"]
+    assert read_secret(server, "secret_key") == first  # not before the data moved
 
 
-def test_the_password_never_reaches_a_statement(monkeypatch: pytest.MonkeyPatch) -> None:
-    """PostgreSQL may log a failed statement: it must carry a SCRAM hash, not the password."""
-    assert SecretStr(PASSWORD).get_secret_value() not in db_access.role_statement("SCRAM-SHA-256$x")
-    with pytest.raises(ValueError):
-        db_access.role_statement("md5'; DROP ROLE x; --")
+def test_only_a_scram_hash_enters_the_role_statement() -> None:
+    assert "SCRAM-SHA-256$4096:c2FsdA==$x:y" in db_access.role_statement(
+        "SCRAM-SHA-256$4096:c2FsdA==$x:y"
+    )
+    for other in (PASSWORD, "md5'; DROP ROLE x; --", ""):
+        with pytest.raises(ValueError):
+            db_access.role_statement(other)
