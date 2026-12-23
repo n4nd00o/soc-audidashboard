@@ -141,3 +141,47 @@ def test_init_secrets_gives_the_database_only_its_password(tmp_path: Path) -> No
     assert (db_dir / "database_password").read_text(encoding="utf-8") == (
         secrets_dir / "database_password"
     ).read_text(encoding="utf-8")
+
+
+# --- secrets that only some installs have ------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["oidc_client_secret", "smtp_password"])
+def test_an_optional_secret_is_typed_once_and_reaches_only_the_server(
+    tmp_path: Path,
+    clean_env: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+) -> None:
+    from audidash_server import secrets_files
+
+    secrets_dir, server = tmp_path / "secrets", tmp_path / "server"
+    assert cli.main(["init-secrets", "--dir", str(secrets_dir)]) == 0
+    secrets_files.share_server(secrets_dir, server)
+    assert not (server / name).exists()
+    for value in ("primeiro-valor", "segundo valor com ç"):
+        clean_env.setattr("getpass.getpass", lambda *_a, value=value, **_k: value)
+        assert cli.main(["init-secrets", "--dir", str(secrets_dir), "--set", name]) == 0
+        secrets_files.share_server(secrets_dir, server)
+        clean_env.setenv("AUDIDASH_SECRETS_DIR", str(server))
+        assert getattr(Settings(), name).get_secret_value() == value
+        assert value not in "".join(capsys.readouterr())
+
+
+def test_an_empty_optional_secret_is_removed_everywhere(
+    tmp_path: Path, clean_env: pytest.MonkeyPatch
+) -> None:
+    from audidash_server import secrets_files
+
+    secrets_dir, server = tmp_path / "secrets", tmp_path / "server"
+    cli.main(["init-secrets", "--dir", str(secrets_dir)])
+    for value in ("valor", ""):
+        clean_env.setattr("getpass.getpass", lambda *_a, value=value, **_k: value)
+        assert cli.main(["init-secrets", "--dir", str(secrets_dir), "--set", "smtp_password"]) == 0
+        secrets_files.share_server(secrets_dir, server)
+        assert (server / "smtp_password").exists() is bool(value)
+
+
+def test_only_optional_secrets_can_be_typed(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["init-secrets", "--dir", str(tmp_path), "--set", "secret_key"])

@@ -174,3 +174,29 @@ def test_the_server_never_sees_the_database_owner() -> None:
     assert not any("server_secret" in m for m in services["init"]["volumes"])
     assert "ports" not in migrate and migrate["restart"] == "no"
     assert "/server-secret" in DOCKERFILE.read_text(encoding="utf-8")
+
+
+def test_the_server_can_reach_the_services_it_talks_to() -> None:
+    """Alerts and SSO need a way out; an internal network has none."""
+    for path in (INSTALL, DEPLOY / "docker-compose.yml"):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        services, networks = data["services"], data["networks"]
+        assert set(services["server"]["networks"]) == {"backend", "outbound"}, path
+        assert networks["outbound"] == {"internal": "${AUDIDASH_OFFLINE:-false}"}, path
+        assert networks["backend"]["internal"] is True, path
+        for name in ("db", "migrate"):
+            if name in services:
+                assert services[name]["networks"] == ["backend"], (path, name)
+        assert "outbound" not in services["proxy"]["networks"], path
+
+
+def test_both_installs_offer_the_same_alert_and_sso_settings() -> None:
+    full = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text(encoding="utf-8"))
+    wanted = {
+        key
+        for key in full["services"]["server"]["environment"]
+        if key.startswith(("AUDIDASH_OIDC_", "AUDIDASH_SMTP_", "AUDIDASH_ALERTS_", "AUDIDASH_SSO_"))
+    }
+    env = _compose()["services"]["server"]["environment"]
+    secret = {"AUDIDASH_OIDC_CLIENT_SECRET", "AUDIDASH_SMTP_PASSWORD"}
+    assert wanted - set(env) == secret  # those two live in the private volume
