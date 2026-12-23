@@ -64,13 +64,25 @@ If you did the restore, accept the restored database:
 docker compose exec server audidash-server audit accept-restore
 ```
 
-The command refuses an altered log and records the acceptance in it. If you did **not** restore
+If the server key was replaced after that backup, first move the data to the current key, with the server
+stopped:
+
+```bash
+docker compose stop server
+```
+
+```bash
+docker compose run --rm server audidash-server rotate-secret-key --after-restore
+```
+
+`accept-restore` refuses an altered log and records the acceptance in it. If you did **not** restore
 anything, do not accept it: treat it as a possible attack.
 
 ## Replace the server key
 
-The key encrypts authenticators and alert channels and seals the audit log. Replace it if you think
-somebody saw the server's files. **Back up first.** Passwords, sessions and devices do not change.
+The key encrypts authenticators and alert channels and seals the audit log. **Back up first** and run
+the two commands one after the other, with nothing in between. Passwords, sessions and devices do not
+change.
 
 ```bash
 docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --dir /secrets --new-secret-key
@@ -82,7 +94,16 @@ docker compose up -d --force-recreate server
 
 When it starts, the server moves everything to the new key at once: all of it or none of it. To
 check, run `docker compose exec server audidash-server audit verify`. The old keys stay in the private
-volume, to open old backups.
+volume only to open old backups: the running server no longer accepts them.
+
+**If somebody saw the server's files, replacing the key is not enough.** They may already have copied
+the authenticator secrets, the webhook addresses, the certificate authority key and the database
+password. Replace the key and then:
+
+1. reset everyone's access in **Usuários › Repor acesso**, including the authenticator;
+2. create new webhooks in Slack, Teams or Discord and add the alert channels again;
+3. make a new install and enroll the computers again: it is the only way to replace the certificate
+   authority and the database password.
 
 For the install from source, with `deploy/.env`: copy the current value to
 `AUDIDASH_SECRET_KEY_PREVIOUS`, put a new value in `AUDIDASH_SECRET_KEY`, run `docker compose up -d`

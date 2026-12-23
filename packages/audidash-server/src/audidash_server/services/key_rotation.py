@@ -1,17 +1,25 @@
 """Move everything the server key protects to a new key, in one transaction.
 
-Protected data: TOTP secrets, alert channel targets and audit seals. Each item is tried with the
-new key first, so running this again, or over data written with both keys, is safe. The passwords
-(Argon2id), sessions and API tokens do not depend on this key; sign-in forms open at that moment do.
+Protected data: TOTP secrets, alert channel targets and audit seals. The passwords (Argon2id),
+sessions and API tokens do not depend on this key.
+
+A file in the data folder names the key the data is under. Only that key, and newer ones, are
+accepted when moving: a leaked key that was already replaced cannot give a forged audit entry a
+valid seal at the next restart. A wrong seal is never replaced.
 """
 
 from __future__ import annotations
 
+import hashlib
 import hmac
+import os
+import secrets
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from sqlalchemy import select, update
+from pydantic import SecretStr
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import audit
@@ -21,6 +29,12 @@ from audidash_server.models import AlertChannel, AuditEntry, User
 from audidash_server.settings import Settings
 
 BATCH = 1000
+KEY_ID_FILE = "server-key-id"
+WAIT_SECONDS = 15.0  # a stopped server's connections take a moment to go away
+
+
+class ServerRunningError(ValueError):
+    """Something else is using the database: it would keep writing with the old key."""
 
 
 class WrongKeyError(ValueError):
@@ -32,7 +46,8 @@ class Rotation:
     authenticators: int = 0
     channels: int = 0
     entries: int = 0
-    unreadable: int = 0  # authenticators and channels no known key opens, left as they were
+    unreadable: int = 0  # authenticators and channels no accepted key opens, left as they were
+    unproven: int = 0  # audit entries whose seal no accepted key made, left as they were
     kept: int = 0  # already under the current key
 
     @property
@@ -106,8 +121,6 @@ def _seals(db: DbSession, keys: list[bytes]) -> tuple[int, int, int]:
         fresh = []
         for seq, row_hash, seal in rows:
             if _matches(seal, keys[0], row_hash):
-                if after is None and not (moved or lost or kept):
-                    return 0, 0, 1  # the first one moved in an earlier run, so all of them did
                 kept += 1
             elif any(_matches(seal, key, row_hash) for key in keys[1:]):
                 fresh.append({"seq": seq, "seal": audit.seal(keys[0], row_hash)})
@@ -119,19 +132,102 @@ def _seals(db: DbSession, keys: list[bytes]) -> tuple[int, int, int]:
         after = rows[-1].seq
 
 
-def rotate(db: DbSession, settings: Settings) -> Rotation:
-    """Move everything to the current key and audit it (caller commits)."""
-    keys = [k.get_secret_value() for k in (settings.secret_key, *settings.previous_keys)]
-    if len(keys) == 1:
-        return Rotation()
+def _key_id(key: str) -> str:
+    """Names a key without revealing it."""
+    return hmac.new(audit.seal_key(key), b"audidash-key-id", hashlib.sha256).hexdigest()
+
+
+def _keys(settings: Settings) -> list[str]:
+    return [k.get_secret_value() for k in (settings.secret_key, *settings.previous_keys)]
+
+
+def _recorded(settings: Settings) -> str | None:
+    try:
+        return (settings.data_dir / KEY_ID_FILE).read_text(encoding="ascii").strip()
+    except FileNotFoundError:
+        return None
+    except UnicodeDecodeError:
+        return ""  # names no key: treated like a key we do not have
+
+
+def in_use(settings: Settings) -> Settings:
+    """The settings with the key the data is under now: a new key waits until the data moves."""
+    recorded = _recorded(settings)
+    for key in _keys(settings)[1:]:
+        if recorded is not None and hmac.compare_digest(recorded, _key_id(key)):
+            return settings.model_copy(update={"secret_key": SecretStr(key)})
+    return settings
+
+
+def finish(settings: Settings) -> None:
+    """Record, after the commit, that the data is under the current key."""
+    current = _key_id(settings.secret_key.get_secret_value())
+    if _recorded(settings) == current:
+        return
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    temp = settings.data_dir / f".{KEY_ID_FILE}.{secrets.token_hex(8)}.tmp"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as handle:
+        handle.write(current)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temp, settings.data_dir / KEY_ID_FILE)
+
+
+def _accepted(settings: Settings, *, after_restore: bool) -> list[str]:
+    """The current key plus the ones that may open data: none older than the key in use."""
+    keys, recorded = _keys(settings), _recorded(settings)
+    if recorded is None or after_restore:
+        return keys
+    for index, key in enumerate(keys):
+        if hmac.compare_digest(recorded, _key_id(key)):
+            return keys[: index + 1]
+    raise WrongKeyError(
+        "a chave do servidor mudou e a anterior não foi informada (AUDIDASH_SECRET_KEY_PREVIOUS)"
+    )
+
+
+def _others_connected(db: DbSession) -> int:
+    """Other clients of this database (PostgreSQL; the development database has one process)."""
+    if db.get_bind().dialect.name != "postgresql":
+        return 0
+    query = """SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+               AND backend_type = 'client backend' AND pid <> pg_backend_pid()"""
+    return int(db.scalar(text(query)) or 0)
+
+
+def require_stopped_server(db: DbSession, settings: Settings) -> None:
+    """Refuse to move data under a running server, which would go on with the old key."""
+    current = _key_id(settings.secret_key.get_secret_value())
+    if not settings.previous_keys or _recorded(settings) == current:
+        return
+    deadline = time.monotonic() + WAIT_SECONDS
+    while _others_connected(db):
+        db.rollback()
+        if time.monotonic() >= deadline:
+            raise ServerRunningError("o banco está em uso: pare o servidor antes de trocar a chave")
+        time.sleep(1.0)
+    db.rollback()
+
+
+def rotate(db: DbSession, settings: Settings, *, after_restore: bool = False) -> Rotation:
+    """Move everything to the current key and audit it; commit, then call `finish`.
+
+    `after_restore`: the database went back to before a key change, so the recorded key does not
+    describe it. Only the operator can say so, because every older key is accepted then.
+    """
+    keys = _accepted(settings, after_restore=after_restore)
     audit.lock_chain(db)
     users, lost_users, kept_users = _authenticators(db, keys)
     channels, lost_channels, kept_channels = _channels(db, keys)
-    entries, lost_entries, kept_entries = _seals(db, [audit.seal_key(k) for k in keys])
     lost = lost_users + lost_channels
-    kept = kept_users + kept_channels + kept_entries
-    result = Rotation(users, channels, entries, lost, kept)
-    if (lost or lost_entries) and not (result.changed or kept):
+    if len(keys) == 1 and _recorded(settings) is not None:
+        return Rotation(unreadable=lost)  # nothing to move; the seals are for `audit verify`
+    entries, unproven, kept_entries = _seals(db, [audit.seal_key(k) for k in keys])
+    result = Rotation(
+        users, channels, entries, lost, unproven, kept_users + kept_channels + kept_entries
+    )
+    if (lost or unproven) and not (result.changed or result.kept):
         raise WrongKeyError("nenhuma das chaves conhecidas abre os dados deste banco")
     if result.changed:
         audit.record(
@@ -145,6 +241,8 @@ def rotate(db: DbSession, settings: Settings) -> Rotation:
                 "channels": channels,
                 "entries": entries,
                 "unreadable": lost,
+                "unproven": unproven,
+                "after_restore": after_restore,
             },
         )
     return result

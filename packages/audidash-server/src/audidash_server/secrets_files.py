@@ -61,9 +61,30 @@ def add_secret_key(directory: Path) -> str:
 
 
 def _create(directory: Path, name: str) -> None:
-    fd = os.open(directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(secrets.token_urlsafe(TOKEN_BYTES))
+    """A new random secret: complete and on disk before it gets its name, never overwriting."""
+    temp = directory / f".{name}.{secrets.token_hex(8)}.tmp"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(secrets.token_urlsafe(TOKEN_BYTES))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(temp, directory / name)
+    finally:
+        temp.chmod(0o600)  # Windows refuses to delete a read-only file
+        temp.unlink()
+    (directory / name).chmod(0o400)  # the link shares the mode changed above
+    _sync_directory(directory)
+
+
+def _sync_directory(directory: Path) -> None:
+    if os.name != "posix":
+        return
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def with_password(url: str, password: str) -> str:

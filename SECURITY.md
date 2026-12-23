@@ -193,7 +193,9 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
 - **Limits.** A finding that is already open and whose severity rises does not alert again.
 - **Key change.** `audidash-server rotate-secret-key` (run at every start) moves TOTP secrets, channel
   targets and audit seals from the previous server keys to the current one in a single transaction.
-  Entries whose seal was wrong stay wrong. Steps in `docs/backup.md`. / A chave do servidor pode ser
+  Entries whose seal was wrong stay wrong. A file outside the database names the key in use, so a key
+  that was already replaced is not accepted at later starts. The server must be stopped. This does not
+  undo a leak: `docs/backup.md` says what else to replace. / A chave do servidor pode ser
   trocada sem perder autenticadores, canais nem a auditoria.
 
 ### Critical actions / Ações críticas
