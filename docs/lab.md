@@ -50,7 +50,7 @@ interfere na das partes 1 a 3. Rode na pasta do projeto:
 |---|---|---|---|
 | 1 | `uv run python -m lab up` | Os endereços e os códigos do momento. | A última linha diz o que faltou. O mais comum é o Docker fechado. |
 | 2 | `uv run python -m lab windows` (só no Windows) | "Pronto", e uma janela do Windows Sandbox, que você não precisa usar. | Ligue **Área Restrita do Windows** em **Recursos do Windows** e reinicie. |
-| 3 | `uv run python -m lab check` | `[ok]` em todas as linhas. Leva de 2 a 3 minutos. | Cada `[FALHOU]` diz o motivo. O relatório fica em `lab/.state/relatorio.md`. |
+| 3 | `uv run python -m lab check` | `[ok]` em todas as linhas. Leva de 2 a 3 minutos. | Cada `[FALHOU]` diz o motivo na tela: copie a linha. O relatório fica em `lab/.state/relatorio.md`. |
 | 4 | Abra o painel do laboratório e clique em **Entrar com a conta corporativa**. Entre como `ana`: a senha está em `lab/.state/pessoas.txt`, e o código, em `lab status`. | Você entra, e o menu mostra **Usuários**. | Espere o código mudar e tente de novo. |
 | 5 | Saia e entre como `davi`, numa janela anônima. | Recusado: "O provedor não confirmou o segundo fator". | **Anote**: é uma falha de segurança. |
 | 6 | Como `ana`, em **Alertas**, adicione um canal de e-mail para `eu@lab.test` e clique em **Enviar alerta de teste**. | A mensagem na página de e-mails do laboratório. | Veja **Últimas entregas**, na mesma página. |

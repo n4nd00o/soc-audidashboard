@@ -206,7 +206,7 @@ CHECKS: tuple[Check, ...] = (
 def run(lab: Lab, forget_attempts: Callable[[], None], more: tuple[Check, ...] = ()) -> int:
     """Run every check. At the first sign-in limit (20 in 15 min), start counting again."""
     failures, restarted = 0, False
-    results: list[str] = []
+    passed: list[tuple[str, bool]] = []
     everything = (*CHECKS, *more)
     for name, check in everything:
         try:
@@ -221,29 +221,24 @@ def run(lab: Lab, forget_attempts: Callable[[], None], more: tuple[Check, ...] =
                 check(lab)
         except TooManyAttempts:
             failures += 1
-            results.append(f"[FALHOU] {name}: o painel limitou as tentativas de entrada")
+            print(f"[FALHOU] {name}: o painel limitou as tentativas de entrada")
         except (Failed, httpx.HTTPError, RuntimeError, ValueError) as exc:
             failures += 1
-            results.append(f"[FALHOU] {name}: {exc}")
+            print(f"[FALHOU] {name}: {exc}")
         else:
-            results.append(f"[ok]     {name}")
-        print(results[-1])
+            print(f"[ok]     {name}")
+            passed.append((name, True))
+            continue
+        passed.append((name, False))
     print(f"\n{len(everything) - failures} de {len(everything)} conferidos")
-    write_report(lab, results)
+    write_report(passed)
     return 1 if failures else 0
 
 
-def write_report(lab: Lab, results: list[str]) -> None:
-    """What passed and where, to attach to a report. Any secret of the lab is taken out."""
-    text = "\n".join(results)
-    secret = [lab.admin_password, lab.admin_totp_secret, lab.client_secret, lab.smtp_password,
-              lab.keycloak_password]  # fmt: skip
-    for person in lab.people:
-        secret += [person.password, person.totp_secret]
-    for customers in lab.clouds.values():
-        secret += [c[k] for c in customers.values() for k in ("client_secret",) if k in c]
-    for value in filter(None, secret):
-        text = text.replace(value, "[segredo]")
+def write_report(passed: list[tuple[str, bool]]) -> None:
+    """What passed and where, to attach to a report. Never the reason of a failure: that text comes
+    from other programs and could carry a secret, so it stays on the screen."""
+    text = "\n".join(f"[{'ok' if ok else 'FALHOU'}] {name}" for name, ok in passed)
     now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
     head = (
         f"# Laboratório do AudiDashboard\n\n- Quando: {now} UTC\n- Sistema: {platform.platform()}\n"

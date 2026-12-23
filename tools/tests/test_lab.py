@@ -260,15 +260,18 @@ def test_a_closed_sandbox_is_skipped_not_failed(home: Path) -> None:
         assert not windows_checks.reachable()
 
 
-def test_the_report_tells_the_results_and_no_secret(home: Path) -> None:
-    lab = state.Lab(admin_password="senha-do-admin")  # noqa: S106
-    lab.save()
-    leak = f"[FALHOU] x: {lab.admin_password} {lab.client_secret} {lab.person('ana').password}"
-    checks.write_report(lab, ["[ok]     tudo", leak])
+def test_the_report_has_names_and_results_but_never_a_reason(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def leaks(_lab: state.Lab) -> None:
+        raise checks.Failed("motivo com senha-do-admin")
+
+    monkeypatch.setattr(checks, "CHECKS", (("passa", lambda _lab: None), ("quebra", leaks)))
+    state.Lab().save()
+    assert checks.run(state.Lab(), lambda: None) == 1
     text = (home / "relatorio.md").read_text(encoding="utf-8")
-    assert "[ok]     tudo" in text and "[segredo] [segredo] [segredo]" in text
-    for value in (lab.admin_password, lab.client_secret, lab.person("ana").password):
-        assert value not in text
+    assert "[ok] passa" in text and "[FALHOU] quebra" in text
+    assert "senha-do-admin" not in text and "motivo com" in capsys.readouterr().out
 
 
 def test_the_guide_only_names_people_and_commands_that_exist() -> None:
