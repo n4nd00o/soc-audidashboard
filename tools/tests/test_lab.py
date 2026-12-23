@@ -108,10 +108,15 @@ def test_the_ca_key_is_not_kept_and_each_certificate_is_only_for_its_names(home:
     lab = state.Lab()
     state.make_certificates(lab)
     assert sorted(p.name for p in (home / "tls").iterdir()) == [
-        "analyst.py", "ca.pem", "clouds.json", "clouds.key", "clouds.pem", "clouds.py",
+        "analyst.py", "aws.key", "aws.pem", "aws_seed.py", "ca.pem", "clouds.json",
+        "clouds.key", "clouds.pem", "clouds.py",
         "server.key", "server.pem", "webhook_sink.py",
     ]  # fmt: skip
-    for name, expected in (("server", state.NAMES), ("clouds", state.CLOUD_NAMES)):
+    for name, expected in (
+        ("server", state.NAMES),
+        ("clouds", state.CLOUD_NAMES),
+        ("aws", state.AWS_NAMES),
+    ):
         cert = x509.load_pem_x509_certificate((home / "tls" / f"{name}.pem").read_bytes())
         found = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         assert tuple(found.get_values_for_type(x509.DNSName)) == expected
@@ -126,7 +131,8 @@ def test_the_real_cloud_names_mean_the_lab_only_for_the_analyst() -> None:
     assert stack["networks"]["cloud"] == {"internal": True}
     assert "ports" not in clouds and "ports" not in analyst
     on_it = {n for n, s in stack["services"].items() if "cloud" in (s.get("networks") or [])}
-    assert on_it == {"clouds", "analyst"}
+    assert on_it == {"clouds", "aws", "analyst"}
+    assert tuple(stack["services"]["aws"]["networks"]["cloud"]["aliases"]) == state.AWS_NAMES
     # Only the analyst lets go of Docker's own filter: the plugin sandbox needs it.
     assert analyst["security_opt"] == ["seccomp=unconfined"] and analyst["cap_drop"] == ["ALL"]
 

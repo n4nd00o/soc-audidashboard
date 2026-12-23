@@ -17,6 +17,12 @@ from lab.state import Lab
 AZURE = ("azure-defender-plans", "azure-nsg-open", "azure-storage-public",
          "azure-users-without-mfa")  # fmt: skip
 GCP = ("gcp-buckets-public", "gcp-firewall-open", "gcp-service-account-keys")
+AWS = ("aws-cloudtrail", "aws-ebs-rds-encryption", "aws-iam-mfa-and-keys", "aws-root-account",
+       "aws-s3-public-buckets", "aws-security-groups-open")  # fmt: skip
+# moto cannot give an account a root with MFA nor a proper trail: these two only have a weak case.
+# Its credential report has no line for the root user, and the plugin rightly says so.
+SIMULATOR_GAPS = ("ROOT-PARTIAL-CHECK",)
+AWS_CAREFUL = tuple(p for p in AWS if p not in ("aws-cloudtrail", "aws-root-account"))
 Order = Callable[[dict[str, Any]], str]
 
 
@@ -30,6 +36,18 @@ def _critical(http: httpx.Client, lab: Lab, path: str, data: dict[str, str], pag
         code = {"totp": web.code(lab.admin_totp_secret), "next": page}
         web.post(http, "/confirm", code, f"/confirm?next={page}")
     raise checks.Failed(f"o painel não aceitou a confirmação para {path}")
+
+
+def _aws_jobs(account: dict[str, str]) -> list[dict[str, Any]]:
+    """The careful account is reached as companies do it: by assuming a role in it."""
+    keys = {"aws_access_key_id": account["id"], "aws_secret_access_key": account["key"]}
+    role = {**keys, "aws_role_arn": account["role"]}
+    return [
+        {"asset": "lab-aws-weak", "type": "aws", "plugins": AWS, "address": account["weak"],
+         "credentials": keys},
+        {"asset": "lab-aws-hardened", "type": "aws", "plugins": AWS_CAREFUL,
+         "address": account["hardened"], "credentials": role},
+    ]  # fmt: skip
 
 
 def _jobs(lab: Lab) -> list[dict[str, Any]]:
@@ -74,8 +92,10 @@ def _order(lab: Lab, jobs: list[dict[str, Any]]) -> dict[str, Any]:
             "code": code.group(1), "jobs": jobs}  # fmt: skip
 
 
-def check_clouds(lab: Lab, analyst: Order, writes: Callable[[], str]) -> None:
-    jobs = _jobs(lab)
+def check_clouds(
+    lab: Lab, analyst: Order, writes: Callable[[], str], aws: Callable[[], str]
+) -> None:
+    jobs = [*_jobs(lab), *_aws_jobs(json.loads(aws()))]
     lines = [
         json.loads(line) for line in analyst(_order(lab, jobs)).splitlines() if line.startswith("{")
     ]
@@ -84,16 +104,18 @@ def check_clouds(lab: Lab, analyst: Order, writes: Callable[[], str]) -> None:
     checks._expect("isolamento: ativo" in sandbox, f"os plugins rodaram sem isolamento: {sandbox}")
     print(f"         ({sandbox})")
     runs = {(r["asset"], r["plugin"]): r for r in lines[1:]}
-    checks._expect(len(runs) == 2 * (len(AZURE) + len(GCP)), f"só {len(runs)} execuções")
+    checks._expect(
+        len(runs) == sum(len(job["plugins"]) for job in jobs), f"só {len(runs)} execuções"
+    )
     problems = []
     for (asset, plugin), run in sorted(runs.items()):
         found, weak = [i for i, _item in run["found"]], asset.endswith("-weak")
-        if run["code"] != 0 or any("PARTIAL" in f for f in found):
+        if run["code"] != 0 or any("PARTIAL" in f for f in found if f not in SIMULATOR_GAPS):
             problems.append(f"{plugin} em {asset}: {run['status']} {run['error'] or found}")
         elif bool(found) is not weak:
             problems.append(f"{plugin} em {asset}: achados {found}")
     checks._expect(not problems, "; ".join(problems)[:600])
-    checks._expect(json.loads(writes()) == [], "um plugin tentou escrever na nuvem")
+    checks._expect(json.loads(writes()) == [], "um plugin tentou escrever na Azure ou no Google")
     http = checks.local_admin(lab)
     page = http.get(f"{web.PANEL}/findings").text
     checks._expect("lab-azure-weak" in page or "lab-gcp-weak" in page, "nada chegou ao painel")

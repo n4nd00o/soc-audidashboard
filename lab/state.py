@@ -32,8 +32,16 @@ CLOUD_NAMES = (
     "compute.googleapis.com",
     "iam.googleapis.com",
 )
+AWS_NAMES = (
+    "sts.amazonaws.com",
+    "iam.amazonaws.com",
+    "ec2.us-east-1.amazonaws.com",
+    "s3.us-east-1.amazonaws.com",
+    "rds.us-east-1.amazonaws.com",
+    "cloudtrail.us-east-1.amazonaws.com",
+)
 # Scripts the containers run, copied next to the certificates so that they can read them.
-SCRIPTS = ("webhook_sink.py", "clouds.py", "analyst.py")
+SCRIPTS = ("webhook_sink.py", "clouds.py", "analyst.py", "aws_seed.py")
 
 
 @dataclass
@@ -143,6 +151,7 @@ def make_certificates(lab: Lab) -> None:
     (tls / "ca.pem").write_bytes(ca.public_bytes(serialization.Encoding.PEM))
     _certificate(tls, "server", NAMES, ca_key)
     _certificate(tls, "clouds", CLOUD_NAMES, ca_key)
+    _certificate(tls, "aws", AWS_NAMES, ca_key)
     known = {
         cloud: {
             name: {k: v for k, v in customer.items() if k != "private_key"}
@@ -190,8 +199,8 @@ def _certificate(
 def certificates_are_good() -> bool:
     """All there, and valid for another week."""
     tls = STATE / "tls"
-    names = ("ca.pem", "server.pem", "server.key", "clouds.pem", "clouds.key", "clouds.json")
-    if not all((tls / name).is_file() for name in names):
+    names = [f"{n}.{kind}" for n in ("server", "clouds", "aws") for kind in ("pem", "key")]
+    if not all((tls / name).is_file() for name in ("ca.pem", "clouds.json", *names)):
         return False
     cert = x509.load_pem_x509_certificate((tls / "server.pem").read_bytes())
     return cert.not_valid_after_utc > dt.datetime.now(dt.UTC) + dt.timedelta(days=7)

@@ -143,7 +143,7 @@ def up() -> int:
     print("2/5 Keycloak, e-mail e webhook")
     # New certificates are only read at the start.
     again = ("--force-recreate",) if renewed else ()
-    compose(lab, "up", "-d", *again, "keycloak", "mail", "webhook", "clouds")
+    compose(lab, "up", "-d", *again, "keycloak", "mail", "webhook", "clouds", "aws")
     http = checks.client()
     web.wait_for(f"{web.IDP}/realms/master", http)
     keycloak.configure(http, lab)
@@ -229,9 +229,12 @@ def check() -> int:
         )
         return compose(lab, "exec", "-T", "clouds", "python", "-c", ask).stdout
 
+    def aws() -> str:
+        return compose(lab, "exec", "-T", "aws", "python", "/tls/aws_seed.py").stdout
+
     clouds = (
-        "Nuvens: 7 plugins acham os problemas da Azure e do Google, sem escrever nada",
-        lambda current: cloud_checks.check_clouds(current, analyst, writes),
+        "Nuvens: 13 plugins acham os problemas da AWS, da Azure e do Google",
+        lambda current: cloud_checks.check_clouds(current, analyst, writes, aws),
     )
     more: tuple[checks.Check, ...] = (clouds,)
     if windows_checks.reachable():

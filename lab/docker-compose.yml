@@ -95,6 +95,28 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # AWS, simulated by moto. It keeps state, so lab/aws_seed.py fills it again before each check.
+  aws:
+    image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
+    entrypoint: ["moto_server", "-H", "0.0.0.0", "-p", "443", "--ssl-cert", "/tls/aws.pem", "--ssl-key", "/tls/aws.key"]
+    environment:
+      MOTO_ENABLE_ISO_REGIONS: "false"
+    volumes:
+      - ${LAB_STATE:?}/tls:/tls:ro
+    networks:
+      cloud:
+        aliases:
+          - sts.amazonaws.com
+          - iam.amazonaws.com
+          - ec2.us-east-1.amazonaws.com
+          - s3.us-east-1.amazonaws.com
+          - rds.us-east-1.amazonaws.com
+          - cloudtrail.us-east-1.amazonaws.com
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   # The analyst's computer, started by `check` for one order at a time.
   analyst:
     image: ${LAB_ANALYST_IMAGE:?}
