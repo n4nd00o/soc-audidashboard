@@ -140,6 +140,23 @@ services:
       AUDIDASH_PUBLIC_DASHBOARD_URL: ${AUDIDASH_PUBLIC_DASHBOARD_URL:-https://localhost:8443}
       AUDIDASH_RETENTION_DAYS: ${AUDIDASH_RETENTION_DAYS:-365}
       AUDIDASH_RETENTION_AUTO: ${AUDIDASH_RETENTION_AUTO:-1}
+      # Alerts by e-mail and corporate sign-in (docs/install.md). Their two secrets are not here:
+      # init-secrets --set keeps them in the private volume.
+      AUDIDASH_SMTP_HOST: ${AUDIDASH_SMTP_HOST:-}
+      AUDIDASH_SMTP_PORT: ${AUDIDASH_SMTP_PORT:-587}
+      AUDIDASH_SMTP_TLS: ${AUDIDASH_SMTP_TLS:-starttls}
+      AUDIDASH_SMTP_FROM: ${AUDIDASH_SMTP_FROM:-}
+      AUDIDASH_SMTP_USERNAME: ${AUDIDASH_SMTP_USERNAME:-}
+      AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS: ${AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS:-0}
+      AUDIDASH_OIDC_ISSUER: ${AUDIDASH_OIDC_ISSUER:-}
+      AUDIDASH_OIDC_CLIENT_ID: ${AUDIDASH_OIDC_CLIENT_ID:-}
+      AUDIDASH_OIDC_SCOPES: ${AUDIDASH_OIDC_SCOPES:-openid profile email}
+      AUDIDASH_OIDC_GROUPS_CLAIM: ${AUDIDASH_OIDC_GROUPS_CLAIM:-groups}
+      AUDIDASH_OIDC_ADMIN_GROUPS: ${AUDIDASH_OIDC_ADMIN_GROUPS:-}
+      AUDIDASH_OIDC_ANALYST_GROUPS: ${AUDIDASH_OIDC_ANALYST_GROUPS:-}
+      AUDIDASH_OIDC_VIEWER_GROUPS: ${AUDIDASH_OIDC_VIEWER_GROUPS:-}
+      AUDIDASH_OIDC_REQUIRE_MFA: ${AUDIDASH_OIDC_REQUIRE_MFA:-1}
+      AUDIDASH_OIDC_MFA_ACR_VALUES: ${AUDIDASH_OIDC_MFA_ACR_VALUES:-}
       AUDIDASH_PUBLIC_API_URL: ${AUDIDASH_PUBLIC_API_URL:-https://localhost:9443}
       AUDIDASH_API_HOSTS: ${AUDIDASH_API_HOSTS:-localhost,127.0.0.1}
       AUDIDASH_DASHBOARD_HOSTS: ${AUDIDASH_DASHBOARD_HOSTS:-localhost,127.0.0.1}
@@ -149,7 +166,7 @@ services:
       - server_secret:/secrets:ro
     tmpfs:
       - /tmp
-    networks: [backend]
+    networks: [backend, outbound]
 
   proxy:
     <<: *hardening
@@ -186,6 +203,10 @@ services:
 networks:
   backend:
     internal: true
+  # The server's way out, for webhooks, e-mail and corporate sign-in. Nothing comes in through it, and
+  # the database is not on it. AUDIDASH_OFFLINE=true closes it.
+  outbound:
+    internal: ${AUDIDASH_OFFLINE:-false}
   edge: {}
 
 volumes:

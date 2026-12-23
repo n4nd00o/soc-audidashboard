@@ -24,7 +24,8 @@ vulneráveis.
 | 127.0.0.1:16379 | redis-open | Redis sem senha, `protected-mode no`. |
 
 Por padrão 8443/9443 também escutam só em `127.0.0.1` (`AUDIDASH_BIND_ADDRESS`). O servidor e o
-PostgreSQL não publicam portas e ficam numa rede interna sem saída para a internet.
+PostgreSQL não publicam portas. O banco fica numa rede interna sem saída; o servidor tem saída para
+webhooks, e-mail e SSO (`AUDIDASH_OFFLINE=true` fecha).
 
 > **Atenção:** os alvos de laboratório são **intencionalmente inseguros**. Eles ficam presos a
 > `127.0.0.1`; não os exponha em outra interface nem os use fora de uma demonstração.
@@ -92,7 +93,10 @@ O link das mensagens usa `AUDIDASH_PUBLIC_DASHBOARD_URL`.
    - **Entra ID:** em "Token configuration", adicione as claims opcionais `amr` e `auth_time`
      (conforme a documentação da Microsoft; ainda não testado num tenant real).
    - **Okta:** já envia `amr` e `auth_time`.
-   - **Keycloak e outros:** o ID token precisa trazer `auth_time` e um `amr` com `mfa`, ou um
+   - **Keycloak** (testado na versão 26.8): no fluxo "browser", abra a engrenagem de "Username Password
+     Form" e de "OTP Form" e dê a cada um um valor de referência (`pwd` e `otp`); depois adicione ao
+     cliente o mapper "Authentication Method Reference (AMR)". O `auth_time` já vem.
+   - **Outros:** o ID token precisa trazer `auth_time` e um `amr` com `mfa`, ou um
      `acr` que só exista com dois fatores, informado em `AUDIDASH_OIDC_MFA_ACR_VALUES`.
 
    Sem a prova do segundo fator, o login é recusado. Se o provedor já o exige mas não informa,

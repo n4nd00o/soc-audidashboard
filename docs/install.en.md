@@ -77,6 +77,38 @@ and run `docker compose up -d` again. That file holds no secret. Do not expose p
 `ufw`/`firewalld`. E-mail alerts and corporate
 sign-in (SSO) use the variables described in [deploy/README.md](../deploy/README.md).
 
+### E-mail alerts and corporate sign-in (optional)
+
+Webhooks (Slack, Teams, Discord) need nothing here: add them in **Alertas**. For e-mail, create or
+edit the `.env` file in the same folder:
+
+```dotenv
+AUDIDASH_SMTP_HOST=smtp.example.com
+AUDIDASH_SMTP_FROM=audidash@example.com
+AUDIDASH_SMTP_USERNAME=audidash@example.com
+```
+
+The password does not go in that file. This command asks for it without showing it and keeps it in the
+private volume:
+
+```bash
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --set smtp_password
+```
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose restart server
+```
+
+For corporate sign-in, fill the `AUDIDASH_OIDC_*` variables of the [SSO guide](../deploy/README.md) in
+the same `.env`, except the client secret, which is kept the same way with `--set oidc_client_secret`.
+
+The server needs a way out to the internet only for these three uses. To close it, put
+`AUDIDASH_OFFLINE=true` in `.env` and run `docker compose down` and `docker compose up -d`.
+
 ## 2. Desktop app
 
 See [Download the app](../README.en.md#download-the-app): download your system's file from the

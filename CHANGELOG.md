@@ -17,6 +17,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - `audidash-server audit export` writes the audit log as JSON Lines, hashes included.
 
 ### Fixed
+- Alerts (webhook and e-mail) and SSO in every Docker install: the server had no way out of its
+  network, so they never worked there. It now has one, for these uses only; the database does not.
+  `AUDIDASH_OFFLINE=true` closes it. The single-file install also takes the e-mail and SSO settings,
+  and `init-secrets --set` keeps their two secrets in the private volume.
 - Upgrading a 0.7.0-alpha.1 single-file install: the database could not read its own files, which
   belonged to another user. CI now upgrades the published release on every change.
 

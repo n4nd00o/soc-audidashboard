@@ -91,7 +91,7 @@ A chave cifra os autenticadores e os canais de alerta e sela a auditoria. **Faç
 rode os três comandos em seguida, sem nada entre eles. Senhas, sessões e dispositivos não mudam.
 
 ```bash
-docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --dir /secrets --new-secret-key
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --new-secret-key
 ```
 
 ```bash

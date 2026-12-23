@@ -534,7 +534,9 @@ def build_parser() -> argparse.ArgumentParser:
     secrets_cmd = sub.add_parser(
         "init-secrets", help="create the missing secret files (single-file install, first start)"
     )
-    secrets_cmd.add_argument("--dir", type=Path, required=True, help="private secrets directory")
+    secrets_cmd.add_argument(
+        "--dir", type=Path, default=Path("/secrets"), help="private secrets directory"
+    )
     secrets_cmd.add_argument(
         "--proxy-dir", type=Path, help="also copy proxy_secret alone here (the proxy's volume)"
     )
@@ -546,6 +548,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     prepare_cmd.add_argument(
         "--server-dir", type=Path, required=True, help="then copy the server's own secrets here"
+    )
+    secrets_cmd.add_argument(
+        "--set", choices=secrets_files.OPTIONAL_SECRETS, help="only type this secret (not echoed)"
     )
     secrets_cmd.add_argument(
         "--new-secret-key", action="store_true", help="only create the next server key"
@@ -608,6 +613,18 @@ def init_secrets(directory: Path, proxy_dir: Path | None = None, db_dir: Path | 
         print(f"init-secrets: {'created' if name in created else 'kept'} {name}")
     for name, who, written in shared:
         print(f"init-secrets: {'copied' if written else 'kept'} {name} for the {who}")
+    return 0
+
+
+def set_optional_secret(directory: Path, name: str) -> int:
+    """Ask for a secret without showing it and keep it in the private volume."""
+    value = getpass.getpass(f"{name} (vazio para remover): ")
+    try:
+        secrets_files.set_optional(directory, name, value)
+    except (OSError, secrets_files.SecretFileError) as exc:
+        print(f"init-secrets: {exc}", file=sys.stderr)
+        return 1
+    print("init-secrets: saved" if value else "init-secrets: removed")
     return 0
 
 
@@ -707,6 +724,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "setup-code":
         return setup_code()
     if args.command == "init-secrets":
+        if args.set:
+            return set_optional_secret(args.dir, args.set)
         if args.new_secret_key:
             return new_secret_key(args.dir)
         return init_secrets(args.dir, args.proxy_dir, args.db_dir)

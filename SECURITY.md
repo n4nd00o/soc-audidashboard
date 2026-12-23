@@ -39,7 +39,7 @@ Modelo de ameaças completo, autoavaliação ASVS (com o que falta) e relatório
 |---|---|---|
 | Browser <-> Caddy `:8443` | TLS, server certificate issued by the AudiDashboard internal CA (`AUDIDASH_DASHBOARD_HOSTS`); `/api*` answers 404 here | Dashboard users, authenticated by password + TOTP session |
 | CLI <-> Caddy `:9443` | TLS 1.3 + **mutual TLS**: client certificate issued by the AudiDashboard internal CA; server certificate from the same CA, pinned by the CLI | Enrolled devices only |
-| Caddy <-> app | Internal Docker network (`internal: true`, no egress) + secret header `X-Audidash-Proxy-Secret`; Caddy strips client-supplied copies of the proxy headers and sets the peer IP and (on `:9443`) the verified client-certificate fingerprint | The app trusts these headers **only** when the secret matches (constant-time compare) |
+| Caddy <-> app | Internal Docker network (`internal: true`); only the app is also on `outbound`, its way out for webhooks, e-mail and SSO (`AUDIDASH_OFFLINE=true` closes it) + secret header `X-Audidash-Proxy-Secret`; Caddy strips client-supplied copies of the proxy headers and sets the peer IP and (on `:9443`) the verified client-certificate fingerprint | The app trusts these headers **only** when the secret matches (constant-time compare) |
 | App <-> PostgreSQL | Same internal network; credentials from the environment | The database holds findings, users (Argon2id hashes, encrypted TOTP secrets) and the audit log |
 
 Fronteiras equivalentes em PT: navegador -> Caddy `:8443` (TLS + sessão); CLI -> Caddy `:9443`

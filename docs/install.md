@@ -78,6 +78,39 @@ portas 8443 e 9443 à internet sem um firewall; no Linux, as portas publicadas p
 por fora do `ufw`/`firewalld`. Alertas por e-mail e
 login corporativo (SSO) usam as variáveis descritas em [deploy/README.md](../deploy/README.md).
 
+### Alertas por e-mail e login corporativo (opcional)
+
+Webhooks (Slack, Teams, Discord) não precisam de nada aqui: cadastre em **Alertas**. Para e-mail, crie
+ou edite o arquivo `.env` na mesma pasta:
+
+```dotenv
+AUDIDASH_SMTP_HOST=smtp.exemplo.com
+AUDIDASH_SMTP_FROM=audidash@exemplo.com
+AUDIDASH_SMTP_USERNAME=audidash@exemplo.com
+```
+
+A senha não vai nesse arquivo. O comando abaixo pede a senha, sem mostrá-la, e a guarda no volume
+privado:
+
+```bash
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --set smtp_password
+```
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose restart server
+```
+
+Para o login corporativo, preencha as variáveis `AUDIDASH_OIDC_*` do [guia do
+SSO](../deploy/README.md) no mesmo `.env`, menos o segredo do cliente, que é guardado do mesmo jeito,
+com `--set oidc_client_secret`.
+
+O servidor precisa de saída para a internet só para esses três usos. Para fechá-la, ponha
+`AUDIDASH_OFFLINE=true` no `.env` e rode `docker compose down` e `docker compose up -d`.
+
 ## 2. App desktop
 
 Veja [Baixar o app](../README.md#baixar-o-app): baixe o arquivo do seu sistema na mesma página da

@@ -12,7 +12,12 @@ from urllib.parse import urlsplit
 from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from audidash_server.secrets_files import read_secret, secret_key_files, with_password
+from audidash_server.secrets_files import (
+    OPTIONAL_SECRETS,
+    read_secret,
+    secret_key_files,
+    with_password,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +124,7 @@ class Settings(BaseSettings):
         """Fill empty secrets from ``secrets_dir`` and put the database password in the URL."""
         if self.secrets_dir is None:
             return self
-        for name in (*_SECRET_FIELDS, "database_password"):
+        for name in (*_SECRET_FIELDS, "database_password", *OPTIONAL_SECRETS):
             if getattr(self, name).get_secret_value():
                 continue
             if name == "secret_key":

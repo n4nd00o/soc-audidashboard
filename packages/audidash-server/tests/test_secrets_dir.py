@@ -185,3 +185,9 @@ def test_an_empty_optional_secret_is_removed_everywhere(
 def test_only_optional_secrets_can_be_typed(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         cli.main(["init-secrets", "--dir", str(tmp_path), "--set", "secret_key"])
+
+
+def test_the_folder_of_the_container_is_the_default() -> None:
+    """Git Bash on Windows rewrites a typed /secrets into a Windows path."""
+    args = cli.build_parser().parse_args(["init-secrets", "--set", "smtp_password"])
+    assert args.dir == Path("/secrets")
