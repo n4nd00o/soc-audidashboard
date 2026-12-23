@@ -230,3 +230,54 @@ def test_unicode_email_rule_is_fast() -> None:
     start = time.perf_counter()
     redact("\u00e3" * 200_000)
     assert time.perf_counter() - start < 2.0
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("contato 11 98765-4321", "phone"),
+        ("contato (11) 9 8765-4321", "phone"),
+        ("pix 5511987654321", "phone"),
+        ("doc 529982247-25", "cpf"),
+        ("doc 529 982 247 25", "cpf"),
+        ("doc 529.982.247\u201125", "cpf"),
+        ("doc \uff15\uff12\uff19.\uff19\uff18\uff12.\uff12\uff14\uff17-\uff12\uff15", "cpf"),
+        ("empresa 11.222.333/0001-81", "cnpj"),
+        ("RG: 12.345.678-9", "rg"),
+        ("u=joao%40empresa.com.br", "email"),
+        ("senha=abacate7", "password"),
+        ('{"senha": "abacate7"}', "password"),
+        ("mysql --password abacate7", "password"),
+        ('"SessionToken": "abacate7"', "token"),
+        ("SecretAccessKey=abacate7", "token"),
+        ("Authorization: Basic YWJhY2F0ZTc=", "basic"),
+    ],
+)
+def test_redacts_brazilian_formats_and_cloud_keys(text: str, kind: str) -> None:
+    clean = redact(text)
+    assert f"[REDACTED:{kind}]" in clean, clean
+    for private in ("98765", "8765-4321", "247", "222.333", "345.678", "joao", "abacate7", "YWJh"):
+        assert private not in clean, clean
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Política de senha: mínimo de 8 caracteres",
+        "10.0.0.1 e 192.168.100.10",
+        "versão 1.2.3-45 em 2026-12-23 11:59:00",
+        "pedido 123456789-00",  # not a CPF: wrong check digits
+        "epoch 1766491200000 pid 4321",
+        "use --password-file /run/secret",
+        "texto — com travessão — comum",
+    ],
+)
+def test_ordinary_text_with_numbers_is_left_alone(text: str) -> None:
+    assert redact(text) == text
+
+
+@pytest.mark.parametrize("unit", ["11 9", "5299", "--password ", "%40a.", "12.345."])
+def test_the_new_rules_are_fast_on_huge_input(unit: str) -> None:
+    started = time.monotonic()
+    redact(unit * (400_000 // len(unit)))
+    assert time.monotonic() - started < 5
