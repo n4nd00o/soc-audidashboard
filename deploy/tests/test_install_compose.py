@@ -22,7 +22,7 @@ def _compose() -> dict[str, Any]:
 def test_one_file_needs_no_build_and_no_env_file() -> None:
     text = INSTALL.read_text(encoding="utf-8")
     services = _compose()["services"]
-    assert set(services) == {"init", "db", "migrate", "server", "proxy"}
+    assert set(services) == {"init", "db-files", "db", "migrate", "server", "proxy"}
     for service in services.values():
         assert "build" not in service and "env_file" not in service
     assert ":?" not in text  # nothing is required from the user
@@ -140,6 +140,24 @@ def test_the_proxy_runs_our_rebuilt_caddy_image() -> None:
     assert "--with " not in text
     assert re.search(r"^FROM alpine:3\.\d+\.\d+@sha256:[0-9a-f]{64}$", text, re.M)
     assert "apk upgrade --no-cache" in text and "USER 10001:10001" in text
+
+
+def test_only_the_file_owner_step_is_root_and_it_can_do_nothing_else() -> None:
+    services = _compose()["services"]
+    step = services["db-files"]
+    assert services["db"]["depends_on"]["db-files"]["condition"] == "service_completed_successfully"
+    assert step["user"] == "0:0" and step["network_mode"] == "none" and step["restart"] == "no"
+    assert step["cap_drop"] == ["ALL"] and step["cap_add"] == ["CHOWN", "DAC_READ_SEARCH"]
+    assert step["volumes"] == ["db_data:/var/lib/postgresql/data"]
+    script = step["entrypoint"][-1]
+    assert "chown -hR 10001:10001 ." in script  # -h: never through a link
+    assert step["working_dir"] == "/var/lib/postgresql/data"
+    # Changing the files of a running database could bring it down halfway through a write.
+    assert script.index("postmaster.pid") < script.index("chown")
+    for name, service in services.items():
+        if name != "db-files":
+            assert "cap_add" not in service, name
+            assert not str(service.get("user", "10001")).startswith("0"), name
 
 
 def test_the_server_never_sees_the_database_owner() -> None:

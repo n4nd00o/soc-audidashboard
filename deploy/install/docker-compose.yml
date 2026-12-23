@@ -45,6 +45,32 @@ services:
       - proxy_secret:/proxy-secret
       - db_secret:/db-secret
 
+  # Up to 0.7 the database ran as another user. This gives its files to the current one, then ends;
+  # on a new install it finds nothing to do. The only container that starts as root: no network,
+  # one volume and two capabilities. Refuses while the old database is running (docs/install.md).
+  db-files:
+    <<: *hardening
+    image: ${AUDIDASH_DB_IMAGE:-@AUDIDASH_DB_IMAGE@}
+    restart: "no"
+    user: "0:0"
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    network_mode: none
+    working_dir: /var/lib/postgresql/data
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        other=$$(find . ! -user 10001 | head -n 1)
+        if [ -z "$$other" ]; then exit 0; fi
+        if [ -e postmaster.pid ]; then
+          echo "O banco da versao anterior esta ligado. Rode: docker compose down"
+          echo "e depois: docker compose up -d. Nenhum dado foi alterado."
+          exit 1
+        fi
+        chown -hR 10001:10001 .
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
   db:
     <<: *hardening
     # The official image with the latest Alpine fixes and no gosu (deploy/Dockerfile.postgres).
@@ -53,6 +79,8 @@ services:
     user: "10001:10001"
     depends_on:
       init:
+        condition: service_completed_successfully
+      db-files:
         condition: service_completed_successfully
     environment:
       POSTGRES_USER: audidash

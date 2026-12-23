@@ -16,6 +16,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - Backup and restore guide (`docs/backup.md`), run by CI on every change.
 - `audidash-server audit export` writes the audit log as JSON Lines, hashes included.
 
+### Fixed
+- Upgrading a 0.7.0-alpha.1 single-file install: the database could not read its own files, which
+  belonged to another user. CI now upgrades the published release on every change.
+
 ### Security
 - Single-file install: the server signs in to PostgreSQL with an account that cannot change the audit
   log or the schema, and never receives the owner's password. A new `migrate` step prepares the
