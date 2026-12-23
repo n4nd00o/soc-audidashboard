@@ -67,9 +67,7 @@ versioning follows [Semantic Versioning](https://semver.org/).
   plus testssl.sh against the running install.
 - The single-file install now runs patched images for the database (`audidash-postgres`) and the
   proxy (`audidash-proxy`): current Alpine fixes, Caddy rebuilt with current Go, both as a
-  non-root user with no capabilities and only their own secret. Upgrading a 0.7.0 install:
-  `docker compose run --rm --user root --entrypoint chown db -R 10001:10001 /var/lib/postgresql/data`
-  once before `docker compose up -d`.
+  non-root user with no capabilities and only their own secret.
 
 ## [0.7.0-alpha.1] - 2026-12-13
 

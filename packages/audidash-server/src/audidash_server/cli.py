@@ -553,6 +553,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--set", choices=secrets_files.OPTIONAL_SECRETS, help="only type this secret (not echoed)"
     )
     secrets_cmd.add_argument(
+        "--stdin", action="store_true", help="with --set: read it from a pipe, for scripts"
+    )
+    secrets_cmd.add_argument(
         "--new-secret-key", action="store_true", help="only create the next server key"
     )
     rotate_cmd = sub.add_parser("rotate-secret-key", help="move stored data to the current key")
@@ -616,9 +619,14 @@ def init_secrets(directory: Path, proxy_dir: Path | None = None, db_dir: Path | 
     return 0
 
 
-def set_optional_secret(directory: Path, name: str) -> int:
+def set_optional_secret(directory: Path, name: str, *, from_stdin: bool) -> int:
     """Ask for a secret without showing it and keep it in the private volume."""
-    value = getpass.getpass(f"{name} (vazio para remover): ")
+    if from_stdin:
+        value = sys.stdin.readline().rstrip("\r\n")
+    elif sys.stdin.isatty():
+        value = getpass.getpass(f"{name} (vazio para remover): ")
+    else:  # getpass would read it anyway, and this kind of terminal shows what is typed
+        return _err("este terminal mostraria a senha digitada: use o PowerShell, ou --stdin")
     try:
         secrets_files.set_optional(directory, name, value)
     except (OSError, secrets_files.SecretFileError) as exc:
@@ -725,7 +733,7 @@ def main(argv: list[str] | None = None) -> int:
         return setup_code()
     if args.command == "init-secrets":
         if args.set:
-            return set_optional_secret(args.dir, args.set)
+            return set_optional_secret(args.dir, args.set, from_stdin=args.stdin)
         if args.new_secret_key:
             return new_secret_key(args.dir)
         return init_secrets(args.dir, args.proxy_dir, args.db_dir)

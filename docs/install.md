@@ -104,9 +104,25 @@ docker compose up -d
 docker compose restart server
 ```
 
-Para o login corporativo, preencha as variáveis `AUDIDASH_OIDC_*` do [guia do
-SSO](../deploy/README.md) no mesmo `.env`, menos o segredo do cliente, que é guardado do mesmo jeito,
-com `--set oidc_client_secret`.
+Para o login corporativo, siga esta ordem. Primeiro, guarde o segredo do cliente, que o provedor
+mostrou ao registrar o aplicativo:
+
+```bash
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --set oidc_client_secret
+```
+
+Depois, preencha no `.env` as variáveis `AUDIDASH_OIDC_*` do [guia do SSO](../deploy/README.md), menos
+`AUDIDASH_OIDC_CLIENT_SECRET`, que esta instalação ignora. Por fim, aplique:
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose restart server
+```
+
+Se o painel não voltar, falta algum valor: `docker compose logs server` diz qual.
 
 O servidor precisa de saída para a internet só para esses três usos. Para fechá-la, ponha
 `AUDIDASH_OFFLINE=true` no `.env` e rode `docker compose down` e `docker compose up -d`.

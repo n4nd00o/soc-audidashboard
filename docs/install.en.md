@@ -103,8 +103,25 @@ docker compose up -d
 docker compose restart server
 ```
 
-For corporate sign-in, fill the `AUDIDASH_OIDC_*` variables of the [SSO guide](../deploy/README.md) in
-the same `.env`, except the client secret, which is kept the same way with `--set oidc_client_secret`.
+For corporate sign-in, keep this order. First store the client secret the provider showed when you
+registered the app:
+
+```bash
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --set oidc_client_secret
+```
+
+Then fill in `.env` the `AUDIDASH_OIDC_*` variables of the [SSO guide](../deploy/README.md), except
+`AUDIDASH_OIDC_CLIENT_SECRET`, which this install ignores. Finally apply:
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose restart server
+```
+
+If the dashboard does not come back, a value is missing: `docker compose logs server` says which.
 
 The server needs a way out to the internet only for these three uses. To close it, put
 `AUDIDASH_OFFLINE=true` in `.env` and run `docker compose down` and `docker compose up -d`.

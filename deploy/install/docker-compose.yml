@@ -65,6 +65,8 @@ services:
         if [ -e postmaster.pid ]; then
           echo "O banco da versao anterior esta ligado. Rode: docker compose down"
           echo "e depois: docker compose up -d. Nenhum dado foi alterado."
+          echo "Se este aviso continuar, o banco antigo nao terminou direito: volte o arquivo da"
+          echo "versao anterior, rode docker compose up -d, docker compose down, e atualize."
           exit 1
         fi
         chown -hR 10001:10001 .
@@ -157,6 +159,7 @@ services:
       AUDIDASH_OIDC_VIEWER_GROUPS: ${AUDIDASH_OIDC_VIEWER_GROUPS:-}
       AUDIDASH_OIDC_REQUIRE_MFA: ${AUDIDASH_OIDC_REQUIRE_MFA:-1}
       AUDIDASH_OIDC_MFA_ACR_VALUES: ${AUDIDASH_OIDC_MFA_ACR_VALUES:-}
+      AUDIDASH_SSO_SESSION_HOURS: ${AUDIDASH_SSO_SESSION_HOURS:-8}
       AUDIDASH_PUBLIC_API_URL: ${AUDIDASH_PUBLIC_API_URL:-https://localhost:9443}
       AUDIDASH_API_HOSTS: ${AUDIDASH_API_HOSTS:-localhost,127.0.0.1}
       AUDIDASH_DASHBOARD_HOSTS: ${AUDIDASH_DASHBOARD_HOSTS:-localhost,127.0.0.1}

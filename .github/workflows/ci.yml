@@ -421,6 +421,11 @@ jobs:
         run: |
           cp deploy/install/docker-compose.yml "$SITE/docker-compose.yml"
           cd "$SITE"
+          # The step that changes the owner refuses the files of a running database.
+          docker compose -p refusal run --rm --user 10001:10001 --entrypoint touch \
+            db-files postmaster.pid
+          docker compose -p refusal run --rm --entrypoint chown db-files 70:70 postmaster.pid
+          if docker compose -p refusal run --rm db-files; then echo "not refused"; exit 1; fi
           docker compose up -d
           docker compose logs --no-color db | grep -F "database system was shut down at"  # cleanly
           curl -fsS --cacert ca.crt --retry 60 --retry-all-errors --retry-delay 2 \
@@ -521,11 +526,24 @@ jobs:
             echo "the database reached the internet"; exit 1
           fi
           echo "typed-in-ci" | docker compose run -T --rm --no-deps --entrypoint audidash-server \
-            init init-secrets --set smtp_password
+            init init-secrets --set smtp_password --stdin
           docker compose up -d
           docker compose restart server
           docker compose exec -T server python -c "from audidash_server.settings import Settings; \
             assert Settings().smtp_password.get_secret_value() == 'typed-in-ci'"
+
+      - name: AUDIDASH_OFFLINE closes the way out
+        run: |
+          docker compose down
+          AUDIDASH_OFFLINE=true docker compose up -d
+          docker compose exec -T server python -c "import socket; \
+            socket.create_connection(('db', 5432), 10).close()"
+          if docker compose exec -T server python -c \
+            "import socket; socket.create_connection(('1.1.1.1', 443), 5)"; then
+            echo "still online"; exit 1
+          fi
+          docker compose down
+          docker compose up -d
 
       - name: Back up, delete everything and restore, with the commands of docs/backup.md
         run: |
