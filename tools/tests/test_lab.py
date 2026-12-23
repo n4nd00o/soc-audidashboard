@@ -15,7 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from lab import __main__ as lab_cli  # noqa: E402
-from lab import keycloak, state, web  # noqa: E402
+from lab import keycloak, state, web, windows_checks  # noqa: E402
 
 
 class _Loader(yaml.SafeLoader):
@@ -43,6 +43,8 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(lab_cli, "STATE", folder)
     monkeypatch.setattr(lab_cli, "FILE", folder / "lab.json")
     monkeypatch.setattr(lab_cli, "PEOPLE", folder / "pessoas.txt")
+    monkeypatch.setattr(windows_checks, "TARGET", folder / "windows" / "out" / "target.json")
+    monkeypatch.setattr(windows_checks, "STATE", folder)
     monkeypatch.setattr(web, "use_lab_names", lambda: None)  # it changes the whole process
     return folder
 
@@ -53,7 +55,7 @@ def test_every_port_is_on_loopback_and_every_image_is_pinned() -> None:
     assert len(ports) == 5
     assert all(port.startswith("127.0.0.1:28") or port.startswith("127.0.0.1:29") for port in ports)
     for name, service in services.items():
-        if "image" in service and "AUDIDASH_IMAGE" not in service["image"]:
+        if "image" in service and "_IMAGE" not in service["image"]:
             assert re.search(r":[\w.]+@sha256:[0-9a-f]{64}$", service["image"]), name
         if "image" in service:
             assert service["cap_drop"] == ["ALL"], name
@@ -99,18 +101,39 @@ def test_each_run_invents_its_secrets_and_keeps_them_private(home: Path) -> None
     assert "lab/.state/" in ignored
 
 
-def test_the_ca_key_is_not_kept_and_the_certificate_is_only_for_lab_names(home: Path) -> None:
+def test_the_ca_key_is_not_kept_and_each_certificate_is_only_for_its_names(home: Path) -> None:
     from cryptography import x509
 
-    state.make_certificates()
+    lab = state.Lab()
+    state.make_certificates(lab)
     assert sorted(p.name for p in (home / "tls").iterdir()) == [
-        "ca.pem", "server.key", "server.pem", "webhook_sink.py",
+        "analyst.py", "aws.key", "aws.pem", "aws_seed.py", "ca.pem", "clouds.json",
+        "clouds.key", "clouds.pem", "clouds.py",
+        "server.key", "server.pem", "webhook_sink.py",
     ]  # fmt: skip
-    cert = x509.load_pem_x509_certificate((home / "tls" / "server.pem").read_bytes())
-    names = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    assert all(
-        n.endswith((".localhost", ".lab.test")) for n in names.get_values_for_type(x509.DNSName)
-    )
+    for name, expected in (
+        ("server", state.NAMES),
+        ("clouds", state.CLOUD_NAMES),
+        ("aws", state.AWS_NAMES),
+    ):
+        cert = x509.load_pem_x509_certificate((home / "tls" / f"{name}.pem").read_bytes())
+        found = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        assert tuple(found.get_values_for_type(x509.DNSName)) == expected
+    # The clouds check the analyst's key; they never hold it.
+    assert "PRIVATE KEY" not in (home / "tls" / "clouds.json").read_text(encoding="utf-8")
+
+
+def test_the_real_cloud_names_mean_the_lab_only_for_the_analyst() -> None:
+    stack = _stack()
+    clouds, analyst = stack["services"]["clouds"], stack["services"]["analyst"]
+    assert tuple(clouds["networks"]["cloud"]["aliases"]) == state.CLOUD_NAMES
+    assert stack["networks"]["cloud"] == {"internal": True}
+    assert "ports" not in clouds and "ports" not in analyst
+    on_it = {n for n, s in stack["services"].items() if "cloud" in (s.get("networks") or [])}
+    assert on_it == {"clouds", "aws", "analyst"}
+    assert tuple(stack["services"]["aws"]["networks"]["cloud"]["aliases"]) == state.AWS_NAMES
+    # Only the analyst lets go of Docker's own filter: the plugin sandbox needs it.
+    assert analyst["security_opt"][1:] == ["seccomp=unconfined"] and analyst["cap_drop"] == ["ALL"]
 
 
 def test_only_the_person_without_a_second_factor_has_none() -> None:
@@ -163,12 +186,12 @@ def test_certificates_are_made_again_when_missing_or_about_to_expire(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert not state.certificates_are_good()
-    state.make_certificates()
+    state.make_certificates(state.Lab())
     assert state.certificates_are_good()
     (home / "tls" / "ca.pem").unlink()
     assert not state.certificates_are_good()
     monkeypatch.setattr(state, "VALID_DAYS", 6)
-    state.make_certificates()
+    state.make_certificates(state.Lab())
     assert not state.certificates_are_good()
 
 
@@ -210,3 +233,28 @@ def test_passwords_go_to_a_private_file_never_to_the_screen(
     saved = (home / "pessoas.txt").read_text(encoding="utf-8")
     for password in (lab.admin_password, lab.keycloak_password, *(p.password for p in lab.people)):
         assert password in saved and password not in printed
+
+
+def test_the_disposable_windows_gets_no_device_and_one_writable_folder(home: Path) -> None:
+    from xml.etree import ElementTree
+
+    root = ElementTree.fromstring(windows_checks.configuration())  # noqa: S314 - our own text
+    off = {e.tag for e in root if e.text == "Disable"}
+    assert off == {"VGpu", "AudioInput", "VideoInput", "ClipboardRedirection", "PrinterRedirection"}
+    folders = {f.findtext("HostFolder"): f.findtext("ReadOnly") for f in root.iter("MappedFolder")}
+    assert folders == {
+        str(ROOT / "lab" / "windows"): "true",
+        str(home / "windows" / "out"): "false",
+    }
+    script = (ROOT / "lab" / "windows" / "setup.ps1").read_text(encoding="utf-8")
+    guard, change = script.index("WDAGUtilityAccount"), script.index("New-LocalUser")
+    assert guard < change  # it refuses any other Windows before touching anything
+    assert "-Transport HTTPS" in script and "Transport HTTP " not in script
+
+
+def test_a_closed_sandbox_is_skipped_not_failed(home: Path) -> None:
+    assert not windows_checks.reachable()
+    windows_checks.TARGET.parent.mkdir(parents=True)
+    windows_checks.TARGET.write_text('{"ready": true, "address": "127.0.0.1"}', encoding="utf-8")
+    if sys.platform != "win32":  # a Windows computer may have its own WinRM there
+        assert not windows_checks.reachable()

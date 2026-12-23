@@ -186,7 +186,8 @@ def check_webhook(lab: Lab) -> None:
             remove()
 
 
-CHECKS: tuple[tuple[str, Callable[[Lab], None]], ...] = (
+Check = tuple[str, Callable[[Lab], None]]
+CHECKS: tuple[Check, ...] = (
     ("Administrador local entra com senha e código", check_local_login),
     ("SSO: ana entra e é administradora", check_sso_admin),
     ("SSO: bruno entra e é analista, sem ver usuários", check_sso_analyst),
@@ -198,10 +199,11 @@ CHECKS: tuple[tuple[str, Callable[[Lab], None]], ...] = (
 )
 
 
-def run(lab: Lab, forget_attempts: Callable[[], None]) -> int:
+def run(lab: Lab, forget_attempts: Callable[[], None], more: tuple[Check, ...] = ()) -> int:
     """Run every check. At the first sign-in limit (20 in 15 min), start counting again."""
     failures, restarted = 0, False
-    for name, check in CHECKS:
+    everything = (*CHECKS, *more)
+    for name, check in everything:
         try:
             try:
                 check(lab)
@@ -220,7 +222,7 @@ def run(lab: Lab, forget_attempts: Callable[[], None]) -> int:
             print(f"[FALHOU] {name}: {exc}")
         else:
             print(f"[ok]     {name}")
-    print(f"\n{len(CHECKS) - failures} de {len(CHECKS)} conferidos")
+    print(f"\n{len(everything) - failures} de {len(everything)} conferidos")
     return 1 if failures else 0
 
 

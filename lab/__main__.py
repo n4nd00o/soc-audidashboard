@@ -1,29 +1,42 @@
 """Free test lab.
 
 uv run python -m lab up       build and start everything, then say what to open
-uv run python -m lab check    prove sign-in, SSO and alerts from end to end
-uv run python -m lab status   addresses, people and codes for signing in by hand
+uv run python -m lab windows  open a disposable Windows for `check` to audit (optional)
+uv run python -m lab check    prove sign-in, SSO, alerts and plugins from end to end
+uv run python -m lab status   addresses, codes of the moment and where the passwords are
 uv run python -m lab down     stop and delete the lab, and only the lab
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess  # nosec B404
 import sys
 import tempfile
 from collections.abc import Sequence
+from typing import Any
 
 import httpx
 import pyotp
 
-from lab import checks, keycloak, web
-from lab.state import FILE, HOME, STATE, Lab, certificates_are_good, load, make_certificates
+from lab import checks, cloud_checks, keycloak, web, windows_checks
+from lab.state import (
+    FILE,
+    HOME,
+    STATE,
+    Lab,
+    certificates_are_good,
+    copy_scripts,
+    load,
+    make_certificates,
+)
 
 ROOT = HOME.parent
 PROJECT = "audidash-lab"
+ANALYST_IMAGE = "audidash-analyst:lab"
 PEOPLE = STATE / "pessoas.txt"
 FILES = (ROOT / "deploy" / "install" / "docker-compose.yml", HOME / "docker-compose.yml")
 IMAGES = {
@@ -58,6 +71,8 @@ def environment(lab: Lab) -> dict[str, str]:
         **SETTINGS,
         **{name: tag for name, (tag, _file) in IMAGES.items()},
         "LAB_STATE": STATE.as_posix(),
+        "LAB_ROOT": ROOT.as_posix(),
+        "LAB_ANALYST_IMAGE": ANALYST_IMAGE,
         "LAB_KEYCLOAK_PASSWORD": lab.keycloak_password,
         "MSYS_NO_PATHCONV": "1",
     }
@@ -93,13 +108,19 @@ def require_docker() -> None:
 
 def build() -> None:
     for tag, file in IMAGES.values():
-        print(f"  imagem {tag}")
-        done = subprocess.run(  # nosec B603 B607
-            ["docker", "build", "-q", "-f", file, "-t", tag, "."],
-            cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", check=False,
-        )  # fmt: skip
-        if done.returncode != 0:
-            raise LabError(f"a imagem {tag} não foi criada: {done.stderr.strip()[-300:]}")
+        _build(tag, file)
+    _build(ANALYST_IMAGE, "lab/Dockerfile.analyst", "--build-arg",
+           f"AUDIDASH_IMAGE={IMAGES['AUDIDASH_IMAGE'][0]}")  # fmt: skip
+
+
+def _build(tag: str, file: str, *extra: str) -> None:
+    print(f"  imagem {tag}")
+    done = subprocess.run(  # nosec B603 B607
+        ["docker", "build", "-q", "-f", file, "-t", tag, *extra, "."],
+        cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", check=False,
+    )  # fmt: skip
+    if done.returncode != 0:
+        raise LabError(f"a imagem {tag} não foi criada: {done.stderr.strip()[-300:]}")
 
 
 def store_secret(lab: Lab, name: str, value: str) -> None:
@@ -112,16 +133,17 @@ def up() -> int:
     lab = load()
     if lab is None:
         lab = Lab()
-        lab.save()
+    lab.save()  # also what a lab from an older version did not have yet
     renewed = not certificates_are_good()
     if renewed:
-        make_certificates()
+        make_certificates(lab)
+    copy_scripts()
     print("1/5 Imagens (a primeira vez leva alguns minutos)")
     build()
     print("2/5 Keycloak, e-mail e webhook")
     # New certificates are only read at the start.
     again = ("--force-recreate",) if renewed else ()
-    compose(lab, "up", "-d", *again, "keycloak", "mail", "webhook")
+    compose(lab, "up", "-d", *again, "keycloak", "mail", "webhook", "clouds", "aws")
     http = checks.client()
     web.wait_for(f"{web.IDP}/realms/master", http)
     keycloak.configure(http, lab)
@@ -190,29 +212,68 @@ def write_people(lab: Lab) -> None:
 
 def check() -> int:
     lab = _running()
+    copy_scripts()  # the analyst's container reads the copy
 
     def forget_attempts() -> None:
         """The dashboard counts sign-ins in memory, so restarting it is the operator's way out."""
         compose(lab, "restart", "server")
         web.wait_for(f"{web.PANEL}/healthz", checks.client())
 
-    return checks.run(lab, forget_attempts)
+    def analyst(order: dict[str, Any]) -> str:
+        return compose(lab, "run", "-T", "--rm", "analyst", typed=json.dumps(order)).stdout
+
+    def writes() -> str:
+        ask = (
+            "import ssl, urllib.request as u; c = ssl._create_unverified_context(); "
+            "print(u.urlopen('https://127.0.0.1/writes', context=c).read().decode())"
+        )
+        return compose(lab, "exec", "-T", "clouds", "python", "-c", ask).stdout
+
+    def aws() -> str:
+        return compose(lab, "exec", "-T", "aws", "python", "/tls/aws_seed.py").stdout
+
+    clouds = (
+        "Nuvens: 13 plugins acham os problemas da AWS, da Azure e do Google",
+        lambda current: cloud_checks.check_clouds(current, analyst, writes, aws),
+    )
+    more: tuple[checks.Check, ...] = (clouds,)
+    if windows_checks.reachable():
+        name = "Windows: 5 plugins por WinRM, com HTTPS, no Windows Sandbox"
+        more += ((name, windows_checks.check_windows),)
+    result = checks.run(lab, forget_attempts, more)
+    if len(more) == 1:
+        print("Sem os plugins de Windows: rode `uv run python -m lab windows` e confira de novo.")
+    return result
+
+
+def windows() -> int:
+    _running()
+    print("Abrindo o Windows Sandbox (cerca de 1 minuto)...")
+    windows_checks.start()
+    print("Pronto. Não use a janela; feche-a no fim, e tudo o que há nela desaparece.")
+    return 0
 
 
 def down() -> int:
     require_docker()
     lab = load() or Lab()
     compose(lab, "down", "-v", "--remove-orphans")
-    for path in (*sorted((STATE / "tls").glob("*")), STATE / "panel-ca.pem", PEOPLE, FILE):
+    for path in (
+        *sorted((STATE / "tls").glob("*")),
+        STATE / "panel-ca.pem",
+        PEOPLE,
+        windows_checks.TARGET,
+        FILE,
+    ):
         if path.is_file():
             path.unlink()
-    print("Laboratório removido.")
+    print("Laboratório removido. Se o Windows Sandbox estiver aberto, feche a janela dele.")
     return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="lab", description="Laboratório de testes gratuito.")
-    parser.add_argument("command", choices=("up", "check", "status", "down"))
+    parser.add_argument("command", choices=("up", "windows", "check", "status", "down"))
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -220,7 +281,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "check":
             return check()
-        return {"up": up, "status": status, "down": down}[args.command]()
+        commands = {"up": up, "windows": windows, "status": status, "down": down}
+        return commands[args.command]()
     except (LabError, RuntimeError, httpx.HTTPError) as exc:
         print(f"erro: {exc}", file=sys.stderr)
         return 2
