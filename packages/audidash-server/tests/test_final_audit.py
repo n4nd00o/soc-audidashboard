@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from audidash_server.models import (
     User,
 )
 from audidash_server.services import maintenance, retention
+from audidash_server.services.ingest import COMPLETE_RUN_NOTES
 from conftest import make_csr
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -90,10 +92,37 @@ def test_the_older_partial_suffix_counts_as_partial(api: Any) -> None:
     assert _record(api.client, "A-1").status is FindingStatus.open
 
 
-def test_a_redacted_key_is_not_a_failed_check(api: Any) -> None:
+NOTES = [
+    "item_key redacted for A-1",
+    "O bloqueio de acesso público no nível da conta (S3 Control) não foi verificado: x",
+    "The certificate of a:443 was issued by a CA that is not trusted here; x",
+    "timeout reduzido para 90 s: os tokens temporários expiram antes",
+    "No OpenSSH server configuration was found on the target.",
+]
+
+
+@pytest.mark.parametrize("note", NOTES)
+def test_a_note_about_a_complete_run_does_not_keep_findings_open(api: Any, note: str) -> None:
     _upload(api, ["A-1", "B-2"])
-    done = _upload(api, ["A-1"], warnings=["item_key redacted for A-1"])
+    assert _upload(api, ["A-1"], warnings=[note])["auto_resolved"] == 1
+
+
+def test_every_known_note_is_still_written_somewhere() -> None:
+    root = Path(__file__).parents[3]
+    files = [*root.glob("plugins/*/run.*"), *root.glob("packages/audidash-core/src/**/*.py")]
+    text = "".join(f.read_text(encoding="utf-8") for f in files)
+    for note in COMPLETE_RUN_NOTES:
+        assert note in text, note
+
+
+def test_a_device_with_a_fast_clock_does_not_freeze_the_others(api: Any, frozen_clock: Any) -> None:
+    _upload(api, ["A-1"], hour=12)  # received at the server's 12:00
+    frozen_clock.current = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+    _upload(api, ["B-2"], hour=20)  # eight hours ahead; closes A-1
+    frozen_clock.current = datetime(2026, 11, 25, 13, 0, tzinfo=UTC)
+    done = _upload(api, ["A-1"], hour=13)
     assert done["auto_resolved"] == 1
+    assert _record(api.client, "A-1").status is FindingStatus.open
 
 
 def test_an_older_run_sent_later_neither_closes_nor_rewrites(api: Any) -> None:
@@ -163,6 +192,20 @@ def test_an_invite_dies_with_the_rights_of_who_made_it(
         else:
             admin.role = Role.analyst
         db.commit()
+    body = {"token": token, "device_name": "laptop", "csr_pem": make_csr().decode()}
+    assert app_client.post("/enroll", json=body).status_code == 410
+
+
+def test_a_demotion_cancels_the_invites_for_good(
+    app_client: TestClient, root: Any, issue_enrollment_token: Any
+) -> None:
+    token = issue_enrollment_token()
+    with _db(app_client) as db:
+        admin_id = db.scalars(select(User.id).where(User.username == "enroll-admin")).one()
+    for role in ("analyst", "admin"):
+        form = {"csrf_token": _csrf(app_client), "role": role}
+        done = app_client.post(f"/users/{admin_id}/role", data=form, follow_redirects=False)
+        assert done.status_code == 303
     body = {"token": token, "device_name": "laptop", "csr_pem": make_csr().decode()}
     assert app_client.post("/enroll", json=body).status_code == 410
 

@@ -243,6 +243,9 @@ def test_unicode_email_rule_is_fast() -> None:
         ("doc 529.982.247\u201125", "cpf"),
         ("doc \uff15\uff12\uff19.\uff19\uff18\uff12.\uff12\uff14\uff17-\uff12\uff15", "cpf"),
         ("empresa 11.222.333/0001-81", "cnpj"),
+        ("empresa 11222333/0001-81", "cnpj"),
+        ("empresa 11222333000181", "cnpj"),
+        ("contato (11)98765.4321", "phone"),
         ("RG: 12.345.678-9", "rg"),
         ("u=joao%40empresa.com.br", "email"),
         ("senha=abacate7", "password"),
@@ -256,7 +259,17 @@ def test_unicode_email_rule_is_fast() -> None:
 def test_redacts_brazilian_formats_and_cloud_keys(text: str, kind: str) -> None:
     clean = redact(text)
     assert f"[REDACTED:{kind}]" in clean, clean
-    for private in ("98765", "8765-4321", "247", "222.333", "345.678", "joao", "abacate7", "YWJh"):
+    for private in (
+        "98765",
+        "8765-4321",
+        "247",
+        "222.333",
+        "345.678",
+        "222333",
+        "joao",
+        "abacate7",
+        "YWJh",
+    ):
         assert private not in clean, clean
 
 
@@ -268,6 +281,7 @@ def test_redacts_brazilian_formats_and_cloud_keys(text: str, kind: str) -> None:
         "versão 1.2.3-45 em 2026-12-23 11:59:00",
         "pedido 123456789-00",  # not a CPF: wrong check digits
         "epoch 1766491200000 pid 4321",
+        "20261223115900 11222333000182",  # not CNPJs: wrong check digits
         "use --password-file /run/secret",
         "texto — com travessão — comum",
     ],
