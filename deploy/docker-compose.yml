@@ -3,7 +3,9 @@
 #   docker compose up -d --build
 # Only Caddy (8443 dashboard, 9443 mTLS API) is published; the lab targets are
 # INTENTIONALLY INSECURE and bound to 127.0.0.1 only.
-name: audidash
+# Its own project: `down -v` here must never reach a real install (deploy/install), which is
+# called `audidash`. Data from before 0.8: put COMPOSE_PROJECT_NAME=audidash in .env.
+name: audidash-demo
 
 x-hardening: &hardening
   read_only: true

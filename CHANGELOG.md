@@ -6,6 +6,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The demo stack (`deploy/docker-compose.yml`) is now the Docker project `audidash-demo`. It shared the name
+  and the volumes of a real install, so deleting the demo could delete real data. **If you use that stack
+  with data you want to keep,** put `COMPOSE_PROJECT_NAME=audidash` in `deploy/.env`.
+- Windows: uninstalling only deletes the app's own folders. macOS: the guide has steps that work.
+
 ### Added
 - Free test lab (`uv run python -m lab up`): a real install with Keycloak, a mailbox and a webhook
   receiver on this machine only; `check` proves sign-in, SSO and alerts end to end, also in CI. It also runs the 13 cloud
