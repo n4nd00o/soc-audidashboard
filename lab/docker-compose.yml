@@ -1,0 +1,74 @@
+# Test lab, added to deploy/install/docker-compose.yml by `uv run python -m lab up` (never by hand).
+# Everything listens on 127.0.0.1 only, with its own project name, ports and volumes. Certificates
+# and passwords are made at every `up` and live in lab/.state (ignored by Git).
+
+services:
+  server:
+    environment:
+      # Trust the lab's own CA for the identity provider, the mail server and the webhook.
+      SSL_CERT_FILE: /lab/ca.pem
+      AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS: "1"
+    volumes:
+      - ${LAB_STATE:?}/tls/ca.pem:/lab/ca.pem:ro
+    networks: [lab]
+
+  proxy:
+    ports: !override
+      - "127.0.0.1:28443:8443"
+      - "127.0.0.1:29443:9443"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    command: ["start-dev", "--https-port=28444", "--hostname=https://idp.localhost:28444"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${LAB_KEYCLOAK_PASSWORD:?}
+      KC_HTTPS_CERTIFICATE_FILE: /tls/server.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /tls/server.key
+    volumes:
+      - ${LAB_STATE:?}/tls:/tls:ro
+    ports:
+      - "127.0.0.1:28444:28444"
+    networks:
+      lab:
+        aliases: [idp.localhost]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  mail:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    environment:
+      MP_SMTP_TLS_CERT: /tls/server.pem
+      MP_SMTP_TLS_KEY: /tls/server.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_DISABLE_VERSION_CHECK: "true"
+    volumes:
+      - ${LAB_STATE:?}/tls:/tls:ro
+    ports:
+      - "127.0.0.1:28025:8025"
+    networks:
+      lab:
+        aliases: [mail.lab.test]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  webhook:
+    image: ${AUDIDASH_IMAGE:?}
+    entrypoint: ["python", "/lab/webhook_sink.py"]
+    healthcheck:
+      disable: true # the image's own check asks for the dashboard
+    volumes:
+      - ${LAB_HOME:?}/webhook_sink.py:/lab/webhook_sink.py:ro
+      - ${LAB_STATE:?}/tls:/tls:ro
+    ports:
+      - "127.0.0.1:28080:8080"
+    networks:
+      lab:
+        aliases: [webhook.lab.test]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  lab: {}

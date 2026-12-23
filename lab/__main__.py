@@ -1,0 +1,206 @@
+"""Free test lab.
+
+uv run python -m lab up       build and start everything, then say what to open
+uv run python -m lab check    prove sign-in, SSO and alerts from end to end
+uv run python -m lab status   addresses, people and codes for signing in by hand
+uv run python -m lab down     stop and delete the lab, and only the lab
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from collections.abc import Sequence
+
+import httpx
+import pyotp
+
+from lab import checks, keycloak, web
+from lab.state import FILE, HOME, STATE, Lab, load, make_certificates
+
+ROOT = HOME.parent
+PROJECT = "audidash-lab"
+FILES = (ROOT / "deploy" / "install" / "docker-compose.yml", HOME / "docker-compose.yml")
+IMAGES = {
+    "AUDIDASH_IMAGE": ("audidash-server:lab", "deploy/Dockerfile.server"),
+    "AUDIDASH_DB_IMAGE": ("audidash-postgres:lab", "deploy/Dockerfile.postgres"),
+    "AUDIDASH_PROXY_IMAGE": ("audidash-proxy:lab", "deploy/Dockerfile.proxy"),
+}
+SETTINGS = {
+    "AUDIDASH_PUBLIC_DASHBOARD_URL": web.PANEL,
+    "AUDIDASH_PUBLIC_API_URL": "https://localhost:29443",
+    "AUDIDASH_OIDC_ISSUER": keycloak.ISSUER,
+    "AUDIDASH_OIDC_CLIENT_ID": keycloak.CLIENT,
+    "AUDIDASH_OIDC_ADMIN_GROUPS": "audidash-admins",
+    "AUDIDASH_OIDC_ANALYST_GROUPS": "audidash-analysts",
+    "AUDIDASH_SMTP_HOST": "mail.lab.test",
+    "AUDIDASH_SMTP_PORT": "1025",
+    "AUDIDASH_SMTP_FROM": "audidash@lab.test",
+    "AUDIDASH_SMTP_USERNAME": "audidash",
+}
+
+
+class LabError(Exception):
+    """Something the person running the lab has to know, in one sentence."""
+
+
+def environment(lab: Lab) -> dict[str, str]:
+    """Nothing of the caller's AUDIDASH_* settings gets in: the lab is the same everywhere."""
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("AUDIDASH_", "COMPOSE_"))}
+    return {
+        **clean,
+        **SETTINGS,
+        **{name: tag for name, (tag, _file) in IMAGES.items()},
+        "LAB_STATE": STATE.as_posix(),
+        "LAB_HOME": HOME.as_posix(),
+        "LAB_KEYCLOAK_PASSWORD": lab.keycloak_password,
+        "MSYS_NO_PATHCONV": "1",
+    }
+
+
+def compose(
+    lab: Lab, *args: str, typed: str | None = None, quiet: bool = True
+) -> subprocess.CompletedProcess[str]:
+    """docker compose on the lab's project: the name is always given, never guessed."""
+    files = [part for path in FILES for part in ("-f", str(path))]
+    # An empty file: a deploy/install/.env of a real install must not change the lab.
+    command = ["docker", "compose", "-p", PROJECT, "--env-file", os.devnull, *files, *args]
+    done = subprocess.run(
+        command, env=environment(lab), input=typed, text=True, encoding="utf-8",
+        capture_output=quiet, check=False,
+    )  # fmt: skip
+    if done.returncode != 0:
+        detail = (done.stderr or done.stdout or "").strip().splitlines()[-3:]
+        raise LabError(f"docker compose {args[0]} falhou: " + " | ".join(detail))
+    return done
+
+
+def require_docker() -> None:
+    try:
+        done = subprocess.run(["docker", "info"], capture_output=True, check=False)
+    except FileNotFoundError:
+        raise LabError("o Docker não está instalado") from None
+    if done.returncode != 0:
+        raise LabError("o Docker não respondeu: abra o Docker Desktop e tente de novo")
+
+
+def build() -> None:
+    for tag, file in IMAGES.values():
+        print(f"  imagem {tag}")
+        done = subprocess.run(["docker", "build", "-q", "-f", file, "-t", tag, "."], cwd=ROOT,
+                              capture_output=True, text=True, check=False)  # fmt: skip
+        if done.returncode != 0:
+            raise LabError(f"a imagem {tag} não foi criada: {done.stderr.strip()[-300:]}")
+
+
+def store_secret(lab: Lab, name: str, value: str) -> None:
+    compose(lab, "run", "-T", "--rm", "--no-deps", "--entrypoint", "audidash-server", "init",
+            "init-secrets", "--set", name, "--stdin", typed=value + "\n")  # fmt: skip
+
+
+def up() -> int:
+    require_docker()
+    lab = load()
+    if lab is None:
+        lab = Lab()
+        lab.save()
+        make_certificates()
+    print("1/5 Imagens (a primeira vez leva alguns minutos)")
+    build()
+    print("2/5 Keycloak, e-mail e webhook")
+    compose(lab, "up", "-d", "keycloak", "mail", "webhook")
+    http = checks.client()
+    web.wait_for(f"{web.IDP}/realms/master", http)
+    keycloak.configure(http, lab)
+    print("3/5 Segredos no volume privado")
+    compose(lab, "run", "-T", "--rm", "init")
+    store_secret(lab, "oidc_client_secret", lab.client_secret)
+    store_secret(lab, "smtp_password", lab.smtp_password)
+    print("4/5 AudiDashboard")
+    compose(lab, "up", "-d", "--wait", "--wait-timeout", "240", "proxy")
+    with tempfile.TemporaryDirectory() as folder:
+        compose(lab, "cp", "server:/data/proxy/ca.crt", folder)
+        with open(os.path.join(folder, "ca.crt"), encoding="ascii") as handle:
+            (STATE / "panel-ca.pem").write_text(handle.read(), encoding="ascii")
+    web.wait_for(f"{web.PANEL}/healthz", checks.client())
+    print("5/5 Primeiro administrador")
+    if not lab.admin_password:
+        shown = compose(lab, "exec", "-T", "server", "audidash-server", "setup-code").stdout
+        code = re.search(r"\b([A-Z2-9]{5}(?:-[A-Z2-9]{5}){3})\b", shown)
+        if code is None:
+            raise LabError("o servidor não mostrou o código de instalação")
+        checks.first_admin(lab, code.group(1))
+    print()
+    return status()
+
+
+def _running() -> Lab:
+    require_docker()
+    lab = load()
+    if lab is None or not lab.admin_password:
+        raise LabError("o laboratório não está pronto: rode `uv run python -m lab up`")
+    return lab
+
+
+def status() -> int:
+    lab = _running()
+    print(f"Painel    {web.PANEL}\nE-mails   {web.MAIL}\nWebhooks  {web.WEBHOOK}")
+    print(f"Keycloak  {web.IDP} (admin / {lab.keycloak_password})\n")
+    print("Pessoa      Senha                     Código agora   Como entra")
+    rows = [(checks.ADMIN, lab.admin_password, lab.admin_totp_secret, "senha, no painel")]
+    for person in lab.people:
+        how = person.group or "sem grupo: recusado"
+        if not person.second_factor:
+            how = "sem segundo fator: recusado"
+        secret = person.totp_secret if person.second_factor else ""
+        rows.append((person.username, person.password, secret, f"SSO, {how}"))
+    for name, password, secret, how in rows:
+        now = pyotp.TOTP(secret).now() if secret else "-"
+        print(f"{name:<11} {password:<25} {now:<14} {how}")
+    print("\nO navegador avisa que não conhece os certificados: são os do laboratório.")
+    return 0
+
+
+def check() -> int:
+    lab = _running()
+
+    def forget_attempts() -> None:
+        """The dashboard counts sign-ins in memory, so restarting it is the operator's way out."""
+        compose(lab, "restart", "server")
+        web.wait_for(f"{web.PANEL}/healthz", checks.client())
+
+    return checks.run(lab, forget_attempts)
+
+
+def down() -> int:
+    require_docker()
+    lab = load() or Lab(keycloak_password="-")
+    compose(lab, "down", "-v", "--remove-orphans")
+    for path in (*sorted((STATE / "tls").glob("*")), STATE / "panel-ca.pem", FILE):
+        path.unlink(missing_ok=True)
+    print("Laboratório removido.")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="lab", description="Laboratório de testes gratuito.")
+    parser.add_argument("command", choices=("up", "check", "status", "down"))
+    args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    web.use_lab_names()
+    try:
+        if args.command == "check":
+            return check()
+        return {"up": up, "status": status, "down": down}[args.command]()
+    except (LabError, RuntimeError, httpx.HTTPError) as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

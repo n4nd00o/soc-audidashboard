@@ -7,6 +7,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Free test lab (`uv run python -m lab up`): a real install with Keycloak, a mailbox and a webhook
+  receiver on this machine only; `check` proves sign-in, SSO and alerts end to end, also in CI.
 - **Data is now deleted by itself:** once a day the server removes runs and findings older than
   `AUDIDASH_RETENTION_DAYS` (365) and expired sign-in data. Before, only `audidash-server purge`
   did it. The first cleaning waits about an hour after the start. Set

@@ -444,6 +444,42 @@ jobs:
           AUDIDASH_PROXY_IMAGE: audidash-proxy:local
         run: cd "$SITE" && docker compose ps -a && docker compose logs --no-color
 
+  lab:
+    name: test lab (real SSO, e-mail and webhook)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install (locked)
+        run: uv sync --locked
+
+      # `status` is left out: it prints this run's passwords.
+      - name: Start the lab
+        run: uv run python -m lab up > /dev/null
+
+      - name: Sign in through Keycloak, send a real e-mail and a real webhook
+        run: uv run python -m lab check
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          for name in server migrate keycloak mail webhook; do
+            docker logs "audidash-lab-$name-1" 2>&1 | tail -60
+          done
+
+      - name: Remove the lab, and only the lab
+        if: always()
+        run: |
+          uv run python -m lab down
+          test -z "$(docker ps -aq --filter name=audidash-lab)"
+          test -z "$(docker volume ls -q --filter name=audidash-lab)"
+
   install-smoke:
     name: install smoke (single-file compose)
     runs-on: ubuntu-latest

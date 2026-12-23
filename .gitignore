@@ -35,3 +35,6 @@ catalog.key
 
 # Deployment: the example env file is committed, real .env files are not
 !deploy/.env.example
+
+# Test lab: passwords and certificates of one run
+lab/.state/
