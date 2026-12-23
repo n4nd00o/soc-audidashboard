@@ -14,7 +14,8 @@ from urllib.parse import urljoin
 import httpx
 import pyotp
 
-PANEL = "https://localhost:28443"
+# Its own name: cookies ignore ports, so "localhost" would sign people out of a real install.
+PANEL = "https://panel.localhost:28443"
 IDP = "https://idp.localhost:28444"
 MAIL = "http://127.0.0.1:28025"
 WEBHOOK = "http://127.0.0.1:28080"

@@ -44,14 +44,21 @@ def client() -> httpx.Client:
     return http
 
 
-def sign_in_at_the_provider(http: httpx.Client, start: str, person: Person) -> httpx.Response:
-    """From the dashboard to Keycloak and back; the page the dashboard answers with."""
+def sign_in_at_the_provider(
+    http: httpx.Client, start: str, person: Person, asked: set[str] | None = None
+) -> httpx.Response:
+    """From the dashboard to Keycloak and back; the page the dashboard answers with.
+
+    `asked` collects what Keycloak wanted typed: nothing, when it trusts the browser's session.
+    """
     page = web.follow(http, http.get(f"{web.PANEL}{start}"))
     for _ in range(4):
         if urlsplit(str(page.url)).hostname != "idp.localhost":
             return page
         fields = set(re.findall(r'name="(username|password|otp)"', page.text))
         _expect(fields, f"Keycloak mostrou uma página inesperada para {person.username}")
+        if asked is not None:
+            asked |= fields
         data = {"username": person.username, "password": person.password}
         if "otp" in fields:
             data["otp"] = web.code(person.totp_secret)
@@ -111,52 +118,72 @@ def check_sso_confirmation(lab: Lab) -> None:
     http, ana = client(), lab.person("ana")
     sign_in_at_the_provider(http, "/login/sso", ana)
     start = http.get(f"{web.PANEL}/confirm/sso?next=/cli-access")
-    asked = parse_qs(urlsplit(start.headers.get("location", "")).query)
-    _expect(asked.get("prompt") == ["login"], "o painel não pediu um login novo")
-    page = sign_in_at_the_provider(http, "/confirm/sso?next=/cli-access", ana)
+    query = parse_qs(urlsplit(start.headers.get("location", "")).query)
+    _expect(query.get("prompt") == ["login"], "o painel não pediu um login novo")
+    asked: set[str] = set()
+    page = sign_in_at_the_provider(http, "/confirm/sso?next=/cli-access", ana, asked)
+    _expect({"password", "otp"} <= asked, "o Keycloak não pediu a senha e o código de novo")
     _expect(urlsplit(str(page.url)).path == "/cli-access", "a confirmação não voltou à página")
     answer = web.post(http, "/cli-access/code", {}, "/cli-access")
     _expect(answer.status_code == 200 and "data-login-code" in answer.text, "sem código da CLI")
 
 
-def _try_channel(lab: Lab, kind: str, target: str, arrived: Callable[[str], bool]) -> None:
+def _send_test(lab: Lab, kind: str, target: str) -> Callable[[], None]:
+    """Add a channel, send its test alert, and return what removes it."""
     http, name = local_admin(lab), f"lab-{kind}-{secrets.token_hex(3)}"
     data = {"name": name, "kind": kind, "target": target}
     added = web.post(http, "/alerts/channels", data, "/alerts")
     _expect(added.status_code == 303, f"o canal {kind} não foi aceito ({added.status_code})")
     listed = http.get(f"{web.PANEL}/alerts").text
-    row = listed[listed.index(name) :]
-    match = re.search(r"/alerts/channels/([0-9a-f-]{36})/test", row)
-    _expect(match, "o canal não apareceu na lista")
-    channel = match.group(1) if match else ""
-    try:
-        web.post(http, f"/alerts/channels/{channel}/test", {}, "/alerts")
-        deadline = time.monotonic() + 60
-        while not arrived(name):
-            _expect(time.monotonic() < deadline, f"o alerta por {kind} não chegou em 60 s")
-            time.sleep(1)
-    finally:
-        web.post(http, f"/alerts/channels/{channel}/delete", {}, "/alerts")
+    match = re.search(r"/alerts/channels/([0-9a-f-]{36})/test", listed[listed.index(name) :])
+    if match is None:
+        raise Failed("o canal não apareceu na lista")
+    path = f"/alerts/channels/{match.group(1)}"
+    web.post(http, f"{path}/test", {}, "/alerts")
+
+    def remove() -> None:
+        web.post(http, f"{path}/delete", {}, "/alerts")
+
+    return remove
+
+
+def _wait(arrived: Callable[[], bool], what: str) -> None:
+    deadline = time.monotonic() + 60
+    while not arrived():
+        _expect(time.monotonic() < deadline, f"{what} não chegou em 60 s")
+        time.sleep(1)
 
 
 def check_email(lab: Lab) -> None:
-    address = f"soc-{secrets.token_hex(4)}@lab.test"
-    http = web.browser()
+    address, http = f"soc-{secrets.token_hex(4)}@lab.test", web.browser()
 
-    def arrived(_name: str) -> bool:
+    def arrived() -> bool:
         found = http.get(f"{web.MAIL}/api/v1/search", params={"query": f"to:{address}"}).json()
         return int(found["messages_count"]) > 0
 
-    _try_channel(lab, "email", address, arrived)
+    remove = _send_test(lab, "email", address)
+    try:
+        _wait(arrived, "o alerta por e-mail")
+    finally:
+        remove()
 
 
 def check_webhook(lab: Lab) -> None:
-    path, http = f"/{secrets.token_hex(8)}", web.browser()
+    """The same receiver under two names; its certificate is good for only one of them."""
+    good, bad, http = f"/{secrets.token_hex(8)}", f"/{secrets.token_hex(8)}", web.browser()
 
-    def arrived(_name: str) -> bool:
+    def received(path: str) -> bool:
         return any(i["path"] == path for i in http.get(f"{web.WEBHOOK}/received").json())
 
-    _try_channel(lab, "webhook", f"https://webhook.lab.test:8443{path}", arrived)
+    removals = [_send_test(lab, "webhook", f"https://untrusted.lab.test:8443{bad}")]
+    try:
+        removals.append(_send_test(lab, "webhook", f"https://webhook.lab.test:8443{good}"))
+        _wait(lambda: received(good), "o alerta por webhook")
+        time.sleep(5)  # the untrusted one was sent first; give it every chance
+        _expect(not received(bad), "um alerta foi entregue a um certificado que não vale")
+    finally:
+        for remove in removals:
+            remove()
 
 
 CHECKS: tuple[tuple[str, Callable[[Lab], None]], ...] = (
@@ -166,8 +193,8 @@ CHECKS: tuple[tuple[str, Callable[[Lab], None]], ...] = (
     ("SSO: carla, sem grupo, é recusada", check_no_group),
     ("SSO: davi, sem segundo fator, é recusado", check_no_second_factor),
     ("SSO: ação crítica pede um login novo no provedor", check_sso_confirmation),
-    ("Alerta por e-mail chega, com TLS verificado", check_email),
-    ("Alerta por webhook chega, com TLS verificado", check_webhook),
+    ("Alerta por e-mail chega, com STARTTLS e senha", check_email),
+    ("Alerta por webhook chega, e só a um certificado válido", check_webhook),
 )
 
 

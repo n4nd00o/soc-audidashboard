@@ -42,6 +42,8 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(state, "FILE", folder / "lab.json")
     monkeypatch.setattr(lab_cli, "STATE", folder)
     monkeypatch.setattr(lab_cli, "FILE", folder / "lab.json")
+    monkeypatch.setattr(lab_cli, "PEOPLE", folder / "pessoas.txt")
+    monkeypatch.setattr(web, "use_lab_names", lambda: None)  # it changes the whole process
     return folder
 
 
@@ -102,10 +104,8 @@ def test_the_ca_key_is_not_kept_and_the_certificate_is_only_for_lab_names(home: 
 
     state.make_certificates()
     assert sorted(p.name for p in (home / "tls").iterdir()) == [
-        "ca.pem",
-        "server.key",
-        "server.pem",
-    ]
+        "ca.pem", "server.key", "server.pem", "webhook_sink.py",
+    ]  # fmt: skip
     cert = x509.load_pem_x509_certificate((home / "tls" / "server.pem").read_bytes())
     names = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     assert all(
@@ -157,3 +157,56 @@ def test_the_sign_in_limit_restarts_the_lab_panel_once(
     assert calls == ["restart"]
     assert "[ok]     limitado" in printed and "[FALHOU] quebrado: motivo" in printed
     assert "[FALHOU] sempre: o painel limitou" in printed and "1 de 3" in printed
+
+
+def test_certificates_are_made_again_when_missing_or_about_to_expire(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert not state.certificates_are_good()
+    state.make_certificates()
+    assert state.certificates_are_good()
+    (home / "tls" / "ca.pem").unlink()
+    assert not state.certificates_are_good()
+    monkeypatch.setattr(state, "VALID_DAYS", 6)
+    state.make_certificates()
+    assert not state.certificates_are_good()
+
+
+def test_the_lab_does_not_share_cookies_or_names_with_a_real_install() -> None:
+    assert "panel.localhost" in web.PANEL
+    assert lab_cli.SETTINGS["AUDIDASH_DASHBOARD_HOSTS"] == "panel.localhost"
+    receiver = _stack()["services"]["webhook"]["networks"]["lab"]["aliases"]
+    assert set(receiver) - set(state.NAMES) == {"untrusted.lab.test"}
+
+
+def test_the_webhook_page_answers_only_to_its_own_address() -> None:
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from lab import webhook_sink
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), webhook_sink.Show)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    answers = {}
+    for host in ("127.0.0.1:28080", "evil.example:28080"):
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        connection.request("GET", "/received", headers={"Host": host})
+        answers[host] = connection.getresponse().status
+        connection.close()
+    server.shutdown()
+    server.server_close()
+    assert answers == {"127.0.0.1:28080": 200, "evil.example:28080": 403}
+
+
+def test_passwords_go_to_a_private_file_never_to_the_screen(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lab = state.Lab(admin_password="senha-do-admin", admin_totp_secret="JBSWY3DPEHPK3PXP")  # noqa: S106
+    lab.save()
+    monkeypatch.setattr(lab_cli, "require_docker", lambda: None)
+    assert lab_cli.main(["status"]) == 0
+    printed = "".join(capsys.readouterr())
+    saved = (home / "pessoas.txt").read_text(encoding="utf-8")
+    for password in (lab.admin_password, lab.keycloak_password, *(p.password for p in lab.people)):
+        assert password in saved and password not in printed

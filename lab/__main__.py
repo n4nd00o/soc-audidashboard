@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -20,10 +20,11 @@ import httpx
 import pyotp
 
 from lab import checks, keycloak, web
-from lab.state import FILE, HOME, STATE, Lab, load, make_certificates
+from lab.state import FILE, HOME, STATE, Lab, certificates_are_good, load, make_certificates
 
 ROOT = HOME.parent
 PROJECT = "audidash-lab"
+PEOPLE = STATE / "pessoas.txt"
 FILES = (ROOT / "deploy" / "install" / "docker-compose.yml", HOME / "docker-compose.yml")
 IMAGES = {
     "AUDIDASH_IMAGE": ("audidash-server:lab", "deploy/Dockerfile.server"),
@@ -32,6 +33,7 @@ IMAGES = {
 }
 SETTINGS = {
     "AUDIDASH_PUBLIC_DASHBOARD_URL": web.PANEL,
+    "AUDIDASH_DASHBOARD_HOSTS": "panel.localhost",
     "AUDIDASH_PUBLIC_API_URL": "https://localhost:29443",
     "AUDIDASH_OIDC_ISSUER": keycloak.ISSUER,
     "AUDIDASH_OIDC_CLIENT_ID": keycloak.CLIENT,
@@ -56,7 +58,6 @@ def environment(lab: Lab) -> dict[str, str]:
         **SETTINGS,
         **{name: tag for name, (tag, _file) in IMAGES.items()},
         "LAB_STATE": STATE.as_posix(),
-        "LAB_HOME": HOME.as_posix(),
         "LAB_KEYCLOAK_PASSWORD": lab.keycloak_password,
         "MSYS_NO_PATHCONV": "1",
     }
@@ -69,7 +70,7 @@ def compose(
     files = [part for path in FILES for part in ("-f", str(path))]
     # An empty file: a deploy/install/.env of a real install must not change the lab.
     command = ["docker", "compose", "-p", PROJECT, "--env-file", os.devnull, *files, *args]
-    done = subprocess.run(
+    done = subprocess.run(  # nosec B603
         command, env=environment(lab), input=typed, text=True, encoding="utf-8",
         capture_output=quiet, check=False,
     )  # fmt: skip
@@ -81,7 +82,9 @@ def compose(
 
 def require_docker() -> None:
     try:
-        done = subprocess.run(["docker", "info"], capture_output=True, check=False)
+        done = subprocess.run(  # nosec B603 B607
+            ["docker", "info"], capture_output=True, check=False
+        )
     except FileNotFoundError:
         raise LabError("o Docker não está instalado") from None
     if done.returncode != 0:
@@ -91,8 +94,10 @@ def require_docker() -> None:
 def build() -> None:
     for tag, file in IMAGES.values():
         print(f"  imagem {tag}")
-        done = subprocess.run(["docker", "build", "-q", "-f", file, "-t", tag, "."], cwd=ROOT,
-                              capture_output=True, text=True, check=False)  # fmt: skip
+        done = subprocess.run(  # nosec B603 B607
+            ["docker", "build", "-q", "-f", file, "-t", tag, "."],
+            cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", check=False,
+        )  # fmt: skip
         if done.returncode != 0:
             raise LabError(f"a imagem {tag} não foi criada: {done.stderr.strip()[-300:]}")
 
@@ -108,11 +113,15 @@ def up() -> int:
     if lab is None:
         lab = Lab()
         lab.save()
+    renewed = not certificates_are_good()
+    if renewed:
         make_certificates()
     print("1/5 Imagens (a primeira vez leva alguns minutos)")
     build()
     print("2/5 Keycloak, e-mail e webhook")
-    compose(lab, "up", "-d", "keycloak", "mail", "webhook")
+    # New certificates are only read at the start.
+    again = ("--force-recreate",) if renewed else ()
+    compose(lab, "up", "-d", *again, "keycloak", "mail", "webhook")
     http = checks.client()
     web.wait_for(f"{web.IDP}/realms/master", http)
     keycloak.configure(http, lab)
@@ -122,6 +131,8 @@ def up() -> int:
     store_secret(lab, "smtp_password", lab.smtp_password)
     print("4/5 AudiDashboard")
     compose(lab, "up", "-d", "--wait", "--wait-timeout", "240", "proxy")
+    if renewed:
+        compose(lab, "restart", "server")
     with tempfile.TemporaryDirectory() as folder:
         compose(lab, "cp", "server:/data/proxy/ca.crt", folder)
         with open(os.path.join(folder, "ca.crt"), encoding="ascii") as handle:
@@ -148,21 +159,33 @@ def _running() -> Lab:
 
 def status() -> int:
     lab = _running()
+    write_people(lab)
     print(f"Painel    {web.PANEL}\nE-mails   {web.MAIL}\nWebhooks  {web.WEBHOOK}")
-    print(f"Keycloak  {web.IDP} (admin / {lab.keycloak_password})\n")
-    print("Pessoa      Senha                     Código agora   Como entra")
-    rows = [(checks.ADMIN, lab.admin_password, lab.admin_totp_secret, "senha, no painel")]
+    print(f"Keycloak  {web.IDP}\n")
+    print(f"Pessoas e senhas: {PEOPLE}\n")
+    print("Código agora   Pessoa")
+    print(f"{pyotp.TOTP(lab.admin_totp_secret).now():<14} {checks.ADMIN}")
     for person in lab.people:
-        how = person.group or "sem grupo: recusado"
-        if not person.second_factor:
-            how = "sem segundo fator: recusado"
-        secret = person.totp_secret if person.second_factor else ""
-        rows.append((person.username, person.password, secret, f"SSO, {how}"))
-    for name, password, secret, how in rows:
-        now = pyotp.TOTP(secret).now() if secret else "-"
-        print(f"{name:<11} {password:<25} {now:<14} {how}")
+        now = pyotp.TOTP(person.totp_secret).now() if person.second_factor else "não tem"
+        print(f"{now:<14} {person.username}")
     print("\nO navegador avisa que não conhece os certificados: são os do laboratório.")
     return 0
+
+
+def write_people(lab: Lab) -> None:
+    """Who can sign in and how, in a file only this user reads; the screen never shows it."""
+    lines = [f"{'Pessoa':<12} {'Senha':<34} Como entra"]
+    rows = [(checks.ADMIN, lab.admin_password, "com usuário e senha, no painel")]
+    for person in lab.people:
+        how = person.group or "sem grupo: deve ser recusada"
+        if not person.second_factor:
+            how = "sem segundo fator: deve ser recusado"
+        rows.append((person.username, person.password, f"com a conta corporativa ({how})"))
+    rows.append(("admin", lab.keycloak_password, "só no Keycloak"))
+    lines += [f"{name:<12} {password:<34} {how}" for name, password, how in rows]
+    fd = os.open(PEOPLE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
 
 
 def check() -> int:
@@ -178,10 +201,11 @@ def check() -> int:
 
 def down() -> int:
     require_docker()
-    lab = load() or Lab(keycloak_password="-")
+    lab = load() or Lab()
     compose(lab, "down", "-v", "--remove-orphans")
-    for path in (*sorted((STATE / "tls").glob("*")), STATE / "panel-ca.pem", FILE):
-        path.unlink(missing_ok=True)
+    for path in (*sorted((STATE / "tls").glob("*")), STATE / "panel-ca.pem", PEOPLE, FILE):
+        if path.is_file():
+            path.unlink()
     print("Laboratório removido.")
     return 0
 

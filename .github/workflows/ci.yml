@@ -67,7 +67,7 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Type check (mypy)
-        run: uv run mypy packages tools
+        run: uv run mypy packages tools lab
 
       # The runner is an administrator: exempt the plugin AppContainer from the loopback block,
       # so the plugin tests (local servers on 127.0.0.1) run contained.
@@ -84,7 +84,7 @@ jobs:
         run: uv run pytest --cov --cov-fail-under=85
 
       - name: SAST (bandit)
-        run: uv run bandit -q -r packages plugins tools -x "*/tests/*"
+        run: uv run bandit -q -r packages plugins tools lab -x "*/tests/*"
 
       - name: Dependency audit (pip-audit)
         run: uv run pip-audit
@@ -459,9 +459,8 @@ jobs:
       - name: Install (locked)
         run: uv sync --locked
 
-      # `status` is left out: it prints this run's passwords.
       - name: Start the lab
-        run: uv run python -m lab up > /dev/null
+        run: uv run python -m lab up
 
       - name: Sign in through Keycloak, send a real e-mail and a real webhook
         run: uv run python -m lab check

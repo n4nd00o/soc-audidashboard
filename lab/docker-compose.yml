@@ -1,6 +1,6 @@
 # Test lab, added to deploy/install/docker-compose.yml by `uv run python -m lab up` (never by hand).
 # Everything listens on 127.0.0.1 only, with its own project name, ports and volumes. Certificates
-# and passwords are made at every `up` and live in lab/.state (ignored by Git).
+# and passwords are made for each new lab and live in lab/.state (ignored by Git).
 
 services:
   server:
@@ -55,17 +55,17 @@ services:
 
   webhook:
     image: ${AUDIDASH_IMAGE:?}
-    entrypoint: ["python", "/lab/webhook_sink.py"]
+    entrypoint: ["python", "/tls/webhook_sink.py"]
     healthcheck:
       disable: true # the image's own check asks for the dashboard
     volumes:
-      - ${LAB_HOME:?}/webhook_sink.py:/lab/webhook_sink.py:ro
       - ${LAB_STATE:?}/tls:/tls:ro
     ports:
       - "127.0.0.1:28080:8080"
     networks:
       lab:
-        aliases: [webhook.lab.test]
+        # The second name is not in the certificate: nothing may be delivered to it.
+        aliases: [webhook.lab.test, untrusted.lab.test]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

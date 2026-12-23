@@ -29,6 +29,9 @@ class Receive(BaseHTTPRequestHandler):
 
 class Show(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - http.server's name
+        if self.headers.get("Host") not in ("127.0.0.1:28080", "localhost:28080"):
+            self.send_error(403)  # another site, renamed to this address, asking from the browser
+            return
         items = list(RECEIVED)
         if self.path == "/received":
             kind, page = "application/json", json.dumps(items)
@@ -48,11 +51,12 @@ class Show(BaseHTTPRequestHandler):
 
 def main() -> None:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain("/tls/server.pem", "/tls/server.key")
-    receiver = ThreadingHTTPServer(("0.0.0.0", 8443), Receive)  # noqa: S104 - inside the container
+    receiver = ThreadingHTTPServer(("0.0.0.0", 8443), Receive)  # noqa: S104  # nosec B104 - in the container
     receiver.socket = context.wrap_socket(receiver.socket, server_side=True)
     threading.Thread(target=receiver.serve_forever, daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", 8080), Show).serve_forever()  # noqa: S104
+    ThreadingHTTPServer(("0.0.0.0", 8080), Show).serve_forever()  # noqa: S104  # nosec B104
 
 
 if __name__ == "__main__":

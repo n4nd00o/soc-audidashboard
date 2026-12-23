@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import os
 import secrets
+import shutil
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 HOME = Path(__file__).resolve().parent
 STATE = HOME / ".state"
 FILE = STATE / "lab.json"
+VALID_DAYS = 30
 NAMES = ("idp.localhost", "mail.lab.test", "webhook.lab.test")
 
 
@@ -75,7 +77,7 @@ def _builder(subject: str, issuer: str, key: ec.EllipticCurvePublicKey) -> x509.
         .public_key(key)
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - dt.timedelta(hours=1))
-        .not_valid_after(now + dt.timedelta(days=30))
+        .not_valid_after(now + dt.timedelta(days=VALID_DAYS))
     )
 
 
@@ -109,9 +111,21 @@ def make_certificates() -> None:
     (tls / "server.key").write_bytes(
         key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     )
-    if os.name == "posix":  # other users of the containers read them; good for this lab only
+    shutil.copyfile(HOME / "webhook_sink.py", tls / "webhook_sink.py")
+    if os.name == "posix":  # other users read them inside the containers; good for this lab only
         tls.chmod(0o755)
-        (tls / "server.key").chmod(0o644)
+        for path in tls.iterdir():
+            path.chmod(0o644)
+
+
+def certificates_are_good() -> bool:
+    """All there, and valid for another week."""
+    tls = STATE / "tls"
+    names = ("ca.pem", "server.pem", "server.key", "webhook_sink.py")
+    if not all((tls / name).is_file() for name in names):
+        return False
+    cert = x509.load_pem_x509_certificate((tls / "server.pem").read_bytes())
+    return cert.not_valid_after_utc > dt.datetime.now(dt.UTC) + dt.timedelta(days=7)
 
 
 def _usage(*, sign_certificates: bool) -> x509.KeyUsage:
