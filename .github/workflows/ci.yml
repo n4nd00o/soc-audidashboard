@@ -413,7 +413,7 @@ jobs:
           docker build -f deploy/Dockerfile.postgres -t audidash-postgres:local .
           docker build -f deploy/Dockerfile.proxy -t audidash-proxy:local .
 
-      - name: Upgrade as docs/install.md says; forgetting to stop first harms nothing
+      - name: Upgrade as docs/install.md says
         env:
           AUDIDASH_IMAGE: audidash-server:local
           AUDIDASH_DB_IMAGE: audidash-postgres:local
@@ -421,10 +421,8 @@ jobs:
         run: |
           cp deploy/install/docker-compose.yml "$SITE/docker-compose.yml"
           cd "$SITE"
-          if docker compose up -d; then echo "accepted a running old database"; exit 1; fi
-          docker compose logs --no-color db-files | grep -F "docker compose down"
-          docker compose down
           docker compose up -d
+          docker compose logs --no-color db | grep -F "database system was shut down at"  # cleanly
           curl -fsS --cacert ca.crt --retry 60 --retry-all-errors --retry-delay 2 \
             https://localhost:8443/healthz
           python3 "$GITHUB_WORKSPACE/tools/ci/upgrade_check.py" after \

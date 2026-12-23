@@ -51,7 +51,7 @@ O código de instalação deixa de valer assim que o primeiro administrador exis
 | Parar | `docker compose stop` |
 | Iniciar de novo | `docker compose up -d` |
 | Ver o que está acontecendo | `docker compose logs -f server` |
-| Atualizar para uma release nova | rode `docker compose down`, baixe o novo `docker-compose.yml` e rode `docker compose up -d` (os dados ficam) |
+| Atualizar para uma release nova | baixe o novo `docker-compose.yml` e rode `docker compose up -d` (os dados ficam) |
 | Fazer backup e restaurar | veja [Backup e restauração](backup.md) |
 | Apagar tudo (dados incluídos) | `docker compose down -v` |
 

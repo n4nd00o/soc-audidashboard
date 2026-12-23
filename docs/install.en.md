@@ -50,7 +50,7 @@ The installation code stops working as soon as the first administrator exists.
 | Stop | `docker compose stop` |
 | Start again | `docker compose up -d` |
 | Watch the logs | `docker compose logs -f server` |
-| Update to a new release | run `docker compose down`, download the new `docker-compose.yml` and run `docker compose up -d` (your data stays) |
+| Update to a new release | download the new `docker-compose.yml` and run `docker compose up -d` (your data stays) |
 | Back up and restore | see [Backup and restore](backup.en.md) |
 | Delete everything (data included) | `docker compose down -v` |
 

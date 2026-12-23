@@ -47,7 +47,7 @@ services:
 
   # Up to 0.7 the database ran as another user. This gives its files to the current one, then ends;
   # on a new install it finds nothing to do. The only container that starts as root: no network,
-  # one volume and two capabilities. Refuses while the old database is running (docs/install.md).
+  # one volume and two capabilities. Refuses while the old database is running.
   db-files:
     <<: *hardening
     image: ${AUDIDASH_DB_IMAGE:-@AUDIDASH_DB_IMAGE@}
