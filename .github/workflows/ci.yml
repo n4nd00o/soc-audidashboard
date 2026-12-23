@@ -378,6 +378,66 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  upgrade:
+    name: upgrade from the published release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OLD: https://github.com/n4nd00o/soc-audidashboard/releases/download/v0.7.0-alpha.1/docker-compose.yml
+      SITE: ${{ github.workspace }}/../site
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the published version, as its guide says
+        run: |
+          mkdir -p "$SITE" && cd "$SITE"
+          curl -fsSL "$OLD" -o docker-compose.yml
+          docker compose up -d
+          for _ in $(seq 1 90); do
+            docker compose cp server:/data/proxy/ca.crt ca.crt 2>/dev/null && break
+            sleep 2
+          done
+          curl -fsS --cacert ca.crt --retry 60 --retry-all-errors --retry-delay 2 \
+            https://localhost:8443/healthz
+          code=$(docker compose exec -T server audidash-server setup-code \
+            | sed -n 's/^Código de instalação: //p')
+          python3 "$GITHUB_WORKSPACE/tools/ci/upgrade_check.py" before \
+            --url https://localhost:8443 --ca ca.crt --state state.json --code "$code"
+
+      - name: Build this version
+        run: |
+          docker build -f deploy/Dockerfile.server -t audidash-server:local .
+          docker build -f deploy/Dockerfile.postgres -t audidash-postgres:local .
+          docker build -f deploy/Dockerfile.proxy -t audidash-proxy:local .
+
+      - name: Replace the file and start again, nothing else
+        env:
+          AUDIDASH_IMAGE: audidash-server:local
+          AUDIDASH_DB_IMAGE: audidash-postgres:local
+          AUDIDASH_PROXY_IMAGE: audidash-proxy:local
+        run: |
+          cp deploy/install/docker-compose.yml "$SITE/docker-compose.yml"
+          cd "$SITE"
+          docker compose up -d
+          curl -fsS --cacert ca.crt --retry 60 --retry-all-errors --retry-delay 2 \
+            https://localhost:8443/healthz
+          python3 "$GITHUB_WORKSPACE/tools/ci/upgrade_check.py" after \
+            --url https://localhost:8443 --ca ca.crt --state state.json
+          docker compose exec -T server audidash-server audit verify | tee verify.txt
+          grep -q "from before the seal" verify.txt
+          docker compose exec -T server audidash-server audit export | grep -c setup.admin_created
+
+      - name: Logs on failure
+        if: failure()
+        env:
+          AUDIDASH_IMAGE: audidash-server:local
+          AUDIDASH_DB_IMAGE: audidash-postgres:local
+          AUDIDASH_PROXY_IMAGE: audidash-proxy:local
+        run: cd "$SITE" && docker compose ps -a && docker compose logs --no-color
+
   install-smoke:
     name: install smoke (single-file compose)
     runs-on: ubuntu-latest
