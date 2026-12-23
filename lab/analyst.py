@@ -21,6 +21,7 @@ from typing import Any
 
 import keyring
 from audidash_core.cli import main as audidash
+from audidash_core.client import config
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
@@ -92,35 +93,53 @@ def _type(*_args: Any, **_kwargs: Any) -> str:
     return TYPED.pop(0)
 
 
+def _connect(job: dict[str, Any], home: Path) -> None:
+    """Say how to reach the asset: a cloud account, or a Windows over WinRM."""
+    remote = job.get("winrm")
+    if remote is None:
+        must("cloud", "set", job["asset"], "--yes")
+        return
+    ca = home / f"{job['asset']}.pem"
+    ca.write_text(remote["certificate"], encoding="ascii")
+    must("remote", "set", job["asset"], "--connection", "winrm", "--user", remote["user"],
+         "--winrm-ca-pem", str(ca))  # fmt: skip
+
+
+def _run(job: dict[str, Any], plugin: str, plugins: str) -> dict[str, Any]:
+    args = ("--asset", job["asset"], "--upload", "--json", "--yes")
+    code, out, err = cli("run", plugin, "--plugins-dir", plugins, *args)
+    try:
+        result = json.loads(out[out.index("{") : out.rindex("}") + 1])
+    except ValueError:
+        result = {}
+    found = [[f["id"], f.get("item_key") or ""] for f in (result.get("findings") or [])]
+    return {"asset": job["asset"], "plugin": plugin, "code": code, "found": found,
+            "status": result.get("status"), "error": err.strip()[-300:]}  # fmt: skip
+
+
 def main() -> None:
     order = json.load(sys.stdin)
+    home = Path(order.get("home") or os.environ["HOME"])
+    config.default_config_dir = lambda: home / "audidash"  # never a real user's settings
     keyring.set_keyring(Memory())
     getpass.getpass = builtins.input = _type  # hidden and visible prompts
-    for port, target in FORWARD.items():
-        threading.Thread(target=_forward, args=(port, target), daemon=True).start()
+    if order.get("home") is None:  # in the container
+        for port, target in FORWARD.items():
+            threading.Thread(target=_forward, args=(port, target), daemon=True).start()
     must("enroll", "--invite", "--name", order["device"], typed=(order["invite"],))
     must("login", "--code", typed=(order["code"],))
     print(json.dumps({"sandbox": must("sandbox", "status").splitlines()[0]}))
     for job in order["jobs"]:
         for name, value in job["credentials"].items():
             if name == "gcp_service_account_key":
-                path = Path(os.environ["HOME"]) / f"{job['asset']}.json"
+                path = home / f"{job['asset']}.json"
                 path.write_text(value, encoding="utf-8")
                 path.chmod(0o600)
                 value = str(path)
             must("creds", "set", job["asset"], name, typed=(value,))
-        must("cloud", "set", job["asset"], "--yes")
+        _connect(job, home)
         for plugin in job["plugins"]:
-            args = ("--asset", job["asset"], "--upload", "--json", "--yes")
-            code, out, err = cli("run", plugin, "--plugins-dir", "/plugins", *args)
-            try:
-                result = json.loads(out[out.index("{") : out.rindex("}") + 1])
-            except ValueError:
-                result = {}
-            found = [f["id"] for f in (result.get("findings") or [])]
-            line = {"asset": job["asset"], "plugin": plugin, "code": code, "found": found,
-                    "status": result.get("status"), "error": err.strip()[-300:]}  # fmt: skip
-            print(json.dumps(line), flush=True)
+            print(json.dumps(_run(job, plugin, order.get("plugins", "/plugins"))), flush=True)
 
 
 if __name__ == "__main__":

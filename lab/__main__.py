@@ -1,8 +1,9 @@
 """Free test lab.
 
 uv run python -m lab up       build and start everything, then say what to open
-uv run python -m lab check    prove sign-in, SSO and alerts from end to end
-uv run python -m lab status   addresses, people and codes for signing in by hand
+uv run python -m lab windows  open a disposable Windows for `check` to audit (optional)
+uv run python -m lab check    prove sign-in, SSO, alerts and plugins from end to end
+uv run python -m lab status   addresses, codes of the moment and where the passwords are
 uv run python -m lab down     stop and delete the lab, and only the lab
 """
 
@@ -21,7 +22,7 @@ from typing import Any
 import httpx
 import pyotp
 
-from lab import checks, cloud_checks, keycloak, web
+from lab import checks, cloud_checks, keycloak, web, windows_checks
 from lab.state import (
     FILE,
     HOME,
@@ -211,6 +212,7 @@ def write_people(lab: Lab) -> None:
 
 def check() -> int:
     lab = _running()
+    copy_scripts()  # the analyst's container reads the copy
 
     def forget_attempts() -> None:
         """The dashboard counts sign-ins in memory, so restarting it is the operator's way out."""
@@ -231,23 +233,44 @@ def check() -> int:
         "Nuvens: 7 plugins acham os problemas da Azure e do Google, sem escrever nada",
         lambda current: cloud_checks.check_clouds(current, analyst, writes),
     )
-    return checks.run(lab, forget_attempts, (clouds,))
+    more: tuple[checks.Check, ...] = (clouds,)
+    if windows_checks.reachable():
+        name = "Windows: 5 plugins por WinRM, com HTTPS, no Windows Sandbox"
+        more += ((name, windows_checks.check_windows),)
+    result = checks.run(lab, forget_attempts, more)
+    if len(more) == 1:
+        print("Sem os plugins de Windows: rode `uv run python -m lab windows` e confira de novo.")
+    return result
+
+
+def windows() -> int:
+    _running()
+    print("Abrindo o Windows Sandbox (cerca de 1 minuto)...")
+    windows_checks.start()
+    print("Pronto. Não use a janela; feche-a no fim, e tudo o que há nela desaparece.")
+    return 0
 
 
 def down() -> int:
     require_docker()
     lab = load() or Lab()
     compose(lab, "down", "-v", "--remove-orphans")
-    for path in (*sorted((STATE / "tls").glob("*")), STATE / "panel-ca.pem", PEOPLE, FILE):
+    for path in (
+        *sorted((STATE / "tls").glob("*")),
+        STATE / "panel-ca.pem",
+        PEOPLE,
+        windows_checks.TARGET,
+        FILE,
+    ):
         if path.is_file():
             path.unlink()
-    print("Laboratório removido.")
+    print("Laboratório removido. Se o Windows Sandbox estiver aberto, feche a janela dele.")
     return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="lab", description="Laboratório de testes gratuito.")
-    parser.add_argument("command", choices=("up", "check", "status", "down"))
+    parser.add_argument("command", choices=("up", "windows", "check", "status", "down"))
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -255,7 +278,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "check":
             return check()
-        return {"up": up, "status": status, "down": down}[args.command]()
+        commands = {"up": up, "windows": windows, "status": status, "down": down}
+        return commands[args.command]()
     except (LabError, RuntimeError, httpx.HTTPError) as exc:
         print(f"erro: {exc}", file=sys.stderr)
         return 2

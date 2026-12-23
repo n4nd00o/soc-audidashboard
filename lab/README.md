@@ -9,7 +9,8 @@ não usa conta nenhuma e só escuta em `127.0.0.1`. Precisa do Docker aberto e d
 | Para | Rode na pasta do projeto |
 |---|---|
 | Subir (a primeira vez leva alguns minutos) | `uv run python -m lab up` |
-| Conferir login, SSO e alertas sozinho | `uv run python -m lab check` |
+| Abrir um Windows descartável para os plugins de Windows (opcional) | `uv run python -m lab windows` |
+| Conferir tudo sozinho | `uv run python -m lab check` |
 | Ver endereços, os códigos do momento e onde estão as senhas | `uv run python -m lab status` |
 | Apagar o laboratório, e só ele | `uv run python -m lab down` |
 
@@ -20,7 +21,12 @@ sua sessão num AudiDashboard de verdade.
 Não inscreva computadores reais nem use dados reais aqui: a caixa de e-mail não tem senha, e a senha
 do administrador do Keycloak fica visível para quem usa o Docker nesta máquina.
 
-**O que ele não prova:** Entra ID, Okta e Google de verdade, nem um servidor de e-mail da internet.
+As nuvens são simuladas a partir de respostas gravadas no formato oficial, com um cliente descuidado e
+um cuidadoso em cada uma. O Windows é o Windows Sandbox, que já vem no Windows 10 e 11 Pro: precisa
+estar ligado em **Recursos do Windows**, e tudo some quando você fecha a janela.
+
+**O que ele não prova:** Entra ID, Okta, Azure e Google de verdade, um Windows Server, nem um servidor
+de e-mail da internet.
 
 As pastas `ssh-target`, `tls-expired` e `web-noheaders` são os alvos inseguros da demonstração de
 [deploy](../deploy/README.md).
@@ -29,7 +35,9 @@ As pastas `ssh-target`, `tls-expired` e `web-noheaders` são os alvos inseguros 
 
 Runs, on your machine only, a real AudiDashboard install and the services it talks to: Keycloak
 (corporate sign-in), Mailpit (mailbox) and a webhook receiver. Free, no accounts, `127.0.0.1` only.
-Needs Docker running and `uv`. Commands: `uv run python -m lab up`, `check`, `status` and `down`.
+Needs Docker running and `uv`. Commands: `uv run python -m lab up`, `windows` (a disposable Windows
+Sandbox for the Windows plugins, optional), `check`, `status` and `down`. Azure and Google are simulated
+from recorded answers.
 Passwords and certificates are made for each lab and stay in `lab/.state`, out of Git. Do not use real
 computers or data in it: the mailbox has no password, and the Keycloak administrator's password can be
 read by whoever uses Docker on this machine.

@@ -15,7 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from lab import __main__ as lab_cli  # noqa: E402
-from lab import keycloak, state, web  # noqa: E402
+from lab import keycloak, state, web, windows_checks  # noqa: E402
 
 
 class _Loader(yaml.SafeLoader):
@@ -43,6 +43,8 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(lab_cli, "STATE", folder)
     monkeypatch.setattr(lab_cli, "FILE", folder / "lab.json")
     monkeypatch.setattr(lab_cli, "PEOPLE", folder / "pessoas.txt")
+    monkeypatch.setattr(windows_checks, "TARGET", folder / "windows" / "out" / "target.json")
+    monkeypatch.setattr(windows_checks, "STATE", folder)
     monkeypatch.setattr(web, "use_lab_names", lambda: None)  # it changes the whole process
     return folder
 
@@ -226,3 +228,28 @@ def test_passwords_go_to_a_private_file_never_to_the_screen(
     saved = (home / "pessoas.txt").read_text(encoding="utf-8")
     for password in (lab.admin_password, lab.keycloak_password, *(p.password for p in lab.people)):
         assert password in saved and password not in printed
+
+
+def test_the_disposable_windows_gets_no_device_and_one_writable_folder(home: Path) -> None:
+    from xml.etree import ElementTree
+
+    root = ElementTree.fromstring(windows_checks.configuration())  # noqa: S314 - our own text
+    off = {e.tag for e in root if e.text == "Disable"}
+    assert off == {"VGpu", "AudioInput", "VideoInput", "ClipboardRedirection", "PrinterRedirection"}
+    folders = {f.findtext("HostFolder"): f.findtext("ReadOnly") for f in root.iter("MappedFolder")}
+    assert folders == {
+        str(ROOT / "lab" / "windows"): "true",
+        str(home / "windows" / "out"): "false",
+    }
+    script = (ROOT / "lab" / "windows" / "setup.ps1").read_text(encoding="utf-8")
+    guard, change = script.index("WDAGUtilityAccount"), script.index("New-LocalUser")
+    assert guard < change  # it refuses any other Windows before touching anything
+    assert "-Transport HTTPS" in script and "Transport HTTP " not in script
+
+
+def test_a_closed_sandbox_is_skipped_not_failed(home: Path) -> None:
+    assert not windows_checks.reachable()
+    windows_checks.TARGET.parent.mkdir(parents=True)
+    windows_checks.TARGET.write_text('{"ready": true, "address": "127.0.0.1"}', encoding="utf-8")
+    if sys.platform != "win32":  # a Windows computer may have its own WinRM there
+        assert not windows_checks.reachable()

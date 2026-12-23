@@ -79,12 +79,15 @@ def check_clouds(lab: Lab, analyst: Order, writes: Callable[[], str]) -> None:
     lines = [
         json.loads(line) for line in analyst(_order(lab, jobs)).splitlines() if line.startswith("{")
     ]
-    checks._expect(lines and "bubblewrap" in lines[0].get("sandbox", ""), "sem isolamento completo")
+    # bubblewrap where the host allows it in a container, Landlock where not (Ubuntu's AppArmor).
+    sandbox = lines[0].get("sandbox", "") if lines else ""
+    checks._expect("isolamento: ativo" in sandbox, f"os plugins rodaram sem isolamento: {sandbox}")
+    print(f"         ({sandbox})")
     runs = {(r["asset"], r["plugin"]): r for r in lines[1:]}
     checks._expect(len(runs) == 2 * (len(AZURE) + len(GCP)), f"só {len(runs)} execuções")
     problems = []
     for (asset, plugin), run in sorted(runs.items()):
-        found, weak = run["found"], asset.endswith("-weak")
+        found, weak = [i for i, _item in run["found"]], asset.endswith("-weak")
         if run["code"] != 0 or any("PARTIAL" in f for f in found):
             problems.append(f"{plugin} em {asset}: {run['status']} {run['error'] or found}")
         elif bool(found) is not weak:
