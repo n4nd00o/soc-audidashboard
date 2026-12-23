@@ -25,7 +25,8 @@ Requisitos mínimos dos binários: **Windows 10+** (x64), **macOS 14+ em Apple S
 1. Abra **Conta › Configurações**.
 2. **Diretório de plugins**: o app já usa os plugins incluídos (no binário) ou os do repositório
    (desenvolvimento). Para usar outra pasta, "Escolher diretório de plugins…".
-3. **Python**: plugins em Python precisam de um Python **3.12 ou mais novo do sistema**; o app
+3. **Python**: os instaladores da release já trazem o seu, e não há nada a fazer. Fora deles (pelo
+   código, por exemplo), plugins em Python precisam de um Python **3.12 ou mais novo do sistema**; o app
    nunca roda plugins com o próprio executável. "Detectar" procura no PATH (`python3`, `python`)
    e, no Windows, no inicializador `py` (o Python 3 mais novo e as demais instalações);
    "Escolher…" abre um seletor de arquivo; você também pode digitar o caminho completo

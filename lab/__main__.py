@@ -263,6 +263,7 @@ def down() -> int:
         STATE / "panel-ca.pem",
         PEOPLE,
         windows_checks.TARGET,
+        checks.REPORT,
         FILE,
     ):
         if path.is_file():

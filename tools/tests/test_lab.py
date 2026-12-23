@@ -15,7 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from lab import __main__ as lab_cli  # noqa: E402
-from lab import keycloak, state, web, windows_checks  # noqa: E402
+from lab import checks, keycloak, state, web, windows_checks  # noqa: E402
 
 
 class _Loader(yaml.SafeLoader):
@@ -45,6 +45,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(lab_cli, "PEOPLE", folder / "pessoas.txt")
     monkeypatch.setattr(windows_checks, "TARGET", folder / "windows" / "out" / "target.json")
     monkeypatch.setattr(windows_checks, "STATE", folder)
+    monkeypatch.setattr(checks, "REPORT", folder / "relatorio.md")
     monkeypatch.setattr(web, "use_lab_names", lambda: None)  # it changes the whole process
     return folder
 
@@ -157,10 +158,8 @@ def test_commands_explain_what_is_missing(
 
 
 def test_the_sign_in_limit_restarts_the_lab_panel_once(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from lab import checks
-
     calls: list[str] = []
 
     def limited_once(_lab: state.Lab) -> None:
@@ -175,6 +174,7 @@ def test_the_sign_in_limit_restarts_the_lab_panel_once(
 
     cases = (("limitado", limited_once), ("sempre", always_limited), ("quebrado", broken))
     monkeypatch.setattr(checks, "CHECKS", cases)
+    state.Lab().save()
     assert checks.run(state.Lab(), lambda: calls.append("restart")) == 1
     printed = capsys.readouterr().out
     assert calls == ["restart"]
@@ -258,3 +258,23 @@ def test_a_closed_sandbox_is_skipped_not_failed(home: Path) -> None:
     windows_checks.TARGET.write_text('{"ready": true, "address": "127.0.0.1"}', encoding="utf-8")
     if sys.platform != "win32":  # a Windows computer may have its own WinRM there
         assert not windows_checks.reachable()
+
+
+def test_the_report_tells_the_results_and_no_secret(home: Path) -> None:
+    lab = state.Lab(admin_password="senha-do-admin")  # noqa: S106
+    lab.save()
+    leak = f"[FALHOU] x: {lab.admin_password} {lab.client_secret} {lab.person('ana').password}"
+    checks.write_report(lab, ["[ok]     tudo", leak])
+    text = (home / "relatorio.md").read_text(encoding="utf-8")
+    assert "[ok]     tudo" in text and "[segredo] [segredo] [segredo]" in text
+    for value in (lab.admin_password, lab.client_secret, lab.person("ana").password):
+        assert value not in text
+
+
+def test_the_guide_only_names_people_and_commands_that_exist() -> None:
+    text = (ROOT / "docs" / "lab.md").read_text(encoding="utf-8")
+    commands = set(re.findall(r"python -m lab (\w+)", text))
+    assert commands == {"up", "windows", "check", "down"}
+    names = {p.username for p in state.Lab().people}
+    assert {"ana", "davi"} <= names
+    assert str(checks.REPORT.name) in text and lab_cli.PEOPLE.name in text
