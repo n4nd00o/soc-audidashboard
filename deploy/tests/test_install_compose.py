@@ -22,7 +22,7 @@ def _compose() -> dict[str, Any]:
 def test_one_file_needs_no_build_and_no_env_file() -> None:
     text = INSTALL.read_text(encoding="utf-8")
     services = _compose()["services"]
-    assert set(services) == {"init", "db", "server", "proxy"}
+    assert set(services) == {"init", "db", "migrate", "server", "proxy"}
     for service in services.values():
         assert "build" not in service and "env_file" not in service
     assert ":?" not in text  # nothing is required from the user

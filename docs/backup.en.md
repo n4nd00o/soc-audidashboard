@@ -72,7 +72,7 @@ docker compose stop server
 ```
 
 ```bash
-docker compose run --rm server audidash-server rotate-secret-key --after-restore
+docker compose run --rm migrate rotate-secret-key --after-restore
 ```
 
 `accept-restore` refuses an altered log and records the acceptance in it. If you did **not** restore
@@ -81,7 +81,7 @@ anything, do not accept it: treat it as a possible attack.
 ## Replace the server key
 
 The key encrypts authenticators and alert channels and seals the audit log. **Back up first** and run
-the two commands one after the other, with nothing in between. Passwords, sessions and devices do not
+the three commands one after the other, with nothing in between. Passwords, sessions and devices do not
 change.
 
 ```bash
@@ -89,7 +89,11 @@ docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets
 ```
 
 ```bash
-docker compose up -d --force-recreate server
+docker compose stop server
+```
+
+```bash
+docker compose up -d
 ```
 
 When it starts, the server moves everything to the new key at once: all of it or none of it. To

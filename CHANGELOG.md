@@ -17,6 +17,9 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - `audidash-server audit export` writes the audit log as JSON Lines, hashes included.
 
 ### Security
+- Single-file install: the server signs in to PostgreSQL with an account that cannot change the audit
+  log or the schema, and never receives the owner's password. A new `migrate` step prepares the
+  database; existing installs change over on the next `docker compose up -d`.
 - Audit entries are sealed with a key kept outside the database, and a daily anchor file shows
   entries cut from the end. Entries from older versions are accepted and counted as unsealed.
 - Critical actions (any account change, device invites and revocations, plugin approvals, CLI

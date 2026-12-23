@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session as DbSession
 
 needs_postgresql = pytest.mark.skipif(not TEST_DATABASE_URL, reason="needs PostgreSQL")
 PASSWORD = "p'w%-" + "x" * 40
+NO_PASSWORD = "-"  # noqa: S105 - not a hash
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def _record(db: DbSession) -> None:
 def test_the_server_account_does_the_daily_work(app_engine: Engine) -> None:
     with DbSession(app_engine) as db:
         _record(db)
-        user = User(username="ana", password_hash="-", role=Role.admin, failed_logins=0,
+        user = User(username="ana", password_hash=NO_PASSWORD, role=Role.admin, failed_logins=0,
                     created_at=clock.now())  # fmt: skip
         db.add(user)
         db.commit()
@@ -137,7 +138,12 @@ def test_preparing_the_database_runs_each_step_in_order(
     monkeypatch.setenv("AUDIDASH_DATABASE_URL", settings.database_url)
     monkeypatch.setenv("AUDIDASH_DATA_DIR", str(settings.data_dir))
     monkeypatch.setattr(cli, "run_migrations", lambda _url: steps.append("migrate"))
-    monkeypatch.setattr(cli, "rotate_secret_key", lambda: steps.append("key") or 0)
+
+    def rotate() -> int:
+        steps.append("key")
+        return 0
+
+    monkeypatch.setattr(cli, "rotate_secret_key", rotate)
 
     def grant(_db: Any, password: str) -> None:
         assert password == read_secret(directory, "database_app_password")

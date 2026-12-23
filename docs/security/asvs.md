@@ -11,7 +11,7 @@ existe.
 
 | Atende | Parcial | Falta | Não se aplica | Total |
 |---|---|---|---|---|
-| 177 | 40 | 12 | 30 | 259 |
+| 178 | 39 | 12 | 30 | 259 |
 
 ## O que falta
 
@@ -40,7 +40,7 @@ existe.
 | V1.1.6 | Controles centralizados e reutilizados | Atende | [service.py](../../packages/audidash-server/src/audidash_server/auth/service.py) `def authenticate`<br>[rbac.py](../../packages/audidash-server/src/audidash_server/auth/rbac.py) `def require_role`<br>[csrf.py](../../packages/audidash-server/src/audidash_server/auth/csrf.py) `def csrf_protect` |  |
 | V1.1.7 | Guia de código seguro para quem desenvolve | Atende | [CONTRIBUTING.md](../../CONTRIBUTING.md)<br>[CLAUDE.md](../../CLAUDE.md) `Rules that must not break` |  |
 | V1.2.1 | Contas de sistema próprias e com poucos privilégios | Parcial | [Dockerfile.server](../../deploy/Dockerfile.server) `USER 10001`<br>[Dockerfile.postgres](../../deploy/Dockerfile.postgres) `USER 10001`<br>[Dockerfile.proxy](../../deploy/Dockerfile.proxy) `USER 10001` | Nenhum contêiner roda como root, mas os três usam o mesmo número de usuário (10001). |
-| V1.2.2 | Comunicação autenticada e com privilégio mínimo entre componentes | Parcial | [docker-compose.yml](../../deploy/install/docker-compose.yml) `POSTGRES_PASSWORD_FILE`<br>[test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_forged_proxy_headers_rejected` | Tudo é autenticado, mas a conta do servidor é dona do banco inteiro: falta uma conta só com as permissões de uso. |
+| V1.2.2 | Comunicação autenticada e com privilégio mínimo entre componentes | Atende | [test_db_access.py](../../packages/audidash-server/tests/test_db_access.py) `test_the_server_account_cannot`<br>[test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_forged_proxy_headers_rejected`<br>[test_install_compose.py](../../deploy/tests/test_install_compose.py) `test_the_server_never_sees_the_database_owner` | Vale para a instalação de um arquivo só; a do código-fonte, para desenvolvimento, usa uma conta única. |
 | V1.2.3 | Um único mecanismo de autenticação | Atende | [service.py](../../packages/audidash-server/src/audidash_server/auth/service.py) `def authenticate`<br>[test_audit.py](../../packages/audidash-server/tests/test_audit.py) `test_login_failure_audited_without_password` |  |
 | V1.2.4 | Mesma força em todos os caminhos de login | Atende | [test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_api_login_requires_enrolled_totp`<br>[test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_api_login_wrong_password_counts_and_locks`<br>[test_sso.py](../../packages/audidash-server/tests/test_sso.py) `test_one_factor_at_the_provider_is_refused` | No SSO, o provedor precisa confirmar o segundo fator; só uma opção explícita, registrada em cada login, dispensa isso. |
 | V1.4.1 | Acesso decidido no servidor, nunca no cliente | Atende | [rbac.py](../../packages/audidash-server/src/audidash_server/auth/rbac.py)<br>[deps.py](../../packages/audidash-server/src/audidash_server/api/deps.py) `def require_api_role` |  |

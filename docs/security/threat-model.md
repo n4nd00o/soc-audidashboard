@@ -28,7 +28,7 @@ com TLS, a impressão digital da CA e um convite de uso único.
 | F1 | Navegador e proxy (8443) | TLS, sessão com senha e TOTP (ou SSO), CSRF | Usuários do painel; computador ainda não inscrito |
 | F2 | CLI ou desktop e proxy (9443) | TLS mútuo, token preso ao dispositivo | Dispositivos inscritos |
 | F3 | Proxy e servidor | Rede interna e segredo compartilhado, sem TLS | Só o proxy |
-| F4 | Servidor e banco | Rede interna e senha, sem TLS | Só o servidor |
+| F4 | Servidor e banco | Rede interna e senha, sem TLS; o servidor não altera a auditoria nem a estrutura | Só o servidor |
 | F5 | Computador do analista e plugin | Sandbox do sistema, catálogo assinado | Código de terceiros |
 | F6 | Computador do analista e alvo | Chave de host SSH, TLS, endereço fixado | Alvo possivelmente comprometido |
 | F7 | Servidor e serviços externos | TLS verificado, bloqueio de rede interna | SSO, webhook, e-mail |
@@ -127,4 +127,3 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 As lacunas estão numeradas em [asvs.md](asvs.md), na seção "O que falta". As mais importantes:
 
 1. envio da auditoria para fora do servidor e alerta de atividade incomum;
-2. conta do banco com menos permissões para o servidor em execução.
