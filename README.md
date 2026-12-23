@@ -40,7 +40,8 @@ dados pessoais, para um **dashboard** que mostra o nível de ameaça e o que cor
 ## Comece em 4 passos
 
 1. **Instale o servidor** com um arquivo e um comando, sem clonar nem gerar senhas:
-   [Instalar em 10 minutos](docs/install.md).
+   [Instalar em 10 minutos](docs/install.md). Para testar tudo, passo a passo e de graça, siga o
+   [Roteiro de testes](docs/lab.md).
 2. **Baixe o app** para Windows, macOS ou Linux na página de [Releases](../../releases)
    (detalhes em [Baixar o app](#baixar-o-app)).
 3. **Veja tudo funcionando** com a [demo em 5 minutos](#demo-em-5-minutos): servidor, dashboard e

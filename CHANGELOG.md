@@ -11,6 +11,7 @@ versioning follows [Semantic Versioning](https://semver.org/).
   receiver on this machine only; `check` proves sign-in, SSO and alerts end to end, also in CI. It also runs the 13 cloud
   plugins against simulated AWS, Azure and Google, and the 5 Windows plugins over WinRM against a
   disposable Windows Sandbox (`lab windows`).
+- Test script (`docs/lab.md`): the whole product, step by step, for one person and for free.
 - **Data is now deleted by itself:** once a day the server removes runs and findings older than
   `AUDIDASH_RETENTION_DAYS` (365) and expired sign-in data. Before, only `audidash-server purge`
   did it. The first cleaning waits about an hour after the start. Set

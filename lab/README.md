@@ -14,6 +14,8 @@ não usa conta nenhuma e só escuta em `127.0.0.1`. Precisa do Docker aberto e d
 | Ver endereços, os códigos do momento e onde estão as senhas | `uv run python -m lab status` |
 | Apagar o laboratório, e só ele | `uv run python -m lab down` |
 
+Para testar o sistema inteiro, passo a passo, siga o [roteiro de testes](../docs/lab.md).
+
 O navegador avisa que não conhece os certificados: eles são criados a cada laboratório. As senhas
 também, e ficam em `lab/.state`, fora do Git. O painel abre em `panel.localhost`, para não mexer com a
 sua sessão num AudiDashboard de verdade.

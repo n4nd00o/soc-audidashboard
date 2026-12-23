@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import functools
+import platform
 import re
 import secrets
 import sys
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
+from importlib.metadata import version
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -16,6 +19,7 @@ from lab import web
 from lab.state import HOME, STATE, Lab, Person
 
 sys.path.insert(0, str(HOME.parent / "tools" / "ci"))
+REPORT = STATE / "relatorio.md"
 ADMIN = "dast-admin"  # the name tools/ci/dast_login.py gives the first administrator
 
 
@@ -202,6 +206,7 @@ CHECKS: tuple[Check, ...] = (
 def run(lab: Lab, forget_attempts: Callable[[], None], more: tuple[Check, ...] = ()) -> int:
     """Run every check. At the first sign-in limit (20 in 15 min), start counting again."""
     failures, restarted = 0, False
+    passed: list[tuple[str, bool]] = []
     everything = (*CHECKS, *more)
     for name, check in everything:
         try:
@@ -222,8 +227,25 @@ def run(lab: Lab, forget_attempts: Callable[[], None], more: tuple[Check, ...] =
             print(f"[FALHOU] {name}: {exc}")
         else:
             print(f"[ok]     {name}")
+            passed.append((name, True))
+            continue
+        passed.append((name, False))
     print(f"\n{len(everything) - failures} de {len(everything)} conferidos")
+    write_report(passed)
     return 1 if failures else 0
+
+
+def write_report(passed: list[tuple[str, bool]]) -> None:
+    """What passed and where, to attach to a report. Never the reason of a failure: that text comes
+    from other programs and could carry a secret, so it stays on the screen."""
+    text = "\n".join(f"[{'ok' if ok else 'FALHOU'}] {name}" for name, ok in passed)
+    now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M")
+    head = (
+        f"# Laboratório do AudiDashboard\n\n- Quando: {now} UTC\n- Sistema: {platform.platform()}\n"
+    )
+    head += f"- Versão: {version('audidash-server')}\n"
+    REPORT.write_text(f"{head}\n```text\n{text}\n```\n", encoding="utf-8")
+    print(f"Relatório, sem senhas: {REPORT}")
 
 
 def first_admin(lab: Lab, install_code: str) -> None:
