@@ -11,11 +11,10 @@ existe.
 
 | Atende | Parcial | Falta | Não se aplica | Total |
 |---|---|---|---|---|
-| 176 | 40 | 13 | 30 | 259 |
+| 177 | 40 | 12 | 30 | 259 |
 
 ## O que falta
 
-- **V1.6.3** Troca de chaves com recifragem dos dados: Trocar a chave do servidor invalida os TOTP e os canais de alerta: não há comando que recifre os dados.
 - **V1.7.2** Logs enviados a um sistema remoto: A auditoria fica só no banco; não há exportação para um SIEM ou syslog.
 - **V2.4.5** Segredo adicional do servidor no hash (pepper): O hash usa só o salt; falta combinar uma chave guardada fora do banco.
 - **V6.4.2** Chaves isoladas da aplicação: As chaves são usadas na memória do processo; não há HSM nem serviço de assinatura separado.
@@ -53,7 +52,7 @@ existe.
 | V1.5.4 | Codificação de saída perto do interpretador | Atende | [app.py](../../packages/audidash-server/src/audidash_server/app.py) `autoescape=True` |  |
 | V1.6.1 | Política de gestão de chaves | Parcial | [SECURITY.md](../../SECURITY.md) `Internal CA`<br>[threat-model.md](../../docs/security/threat-model.md) | Uso e proteção documentados; falta um ciclo de vida formal, com prazos de troca. |
 | V1.6.2 | Segredos em cofre | Parcial | [secrets_files.py](../../packages/audidash-server/src/audidash_server/secrets_files.py)<br>[credentials.py](../../packages/audidash-core/src/audidash_core/credentials.py) | Cliente: chaveiro do sistema. Servidor: arquivos 0400 em volume privado, sem cofre dedicado. |
-| V1.6.3 | Troca de chaves com recifragem dos dados | Falta | — | Trocar a chave do servidor invalida os TOTP e os canais de alerta: não há comando que recifre os dados. |
+| V1.6.3 | Troca de chaves com recifragem dos dados | Atende | [test_key_rotation.py](../../packages/audidash-server/tests/test_key_rotation.py) `test_everything_moves_to_the_new_key`<br>[backup.md](../../docs/backup.md) | Chave do servidor: numa transação só. Autoridade certificadora e certificados têm comandos próprios. |
 | V1.6.4 | Segredos do cliente tratados como inseguros | Atende | [test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_api_login_issues_device_bound_token`<br>[test_enroll.py](../../packages/audidash-server/tests/test_enroll.py) `test_bearer_from_another_device_rejected` | O token da API é curto e só vale com o certificado do dispositivo. |
 | V1.7.1 | Formato comum de log | Parcial | [audit.py](../../packages/audidash-server/src/audidash_server/audit.py) | A auditoria tem formato único; os logs técnicos são texto livre. |
 | V1.7.2 | Logs enviados a um sistema remoto | Falta | — | A auditoria fica só no banco; não há exportação para um SIEM ou syslog. |
@@ -212,7 +211,7 @@ existe.
 | V6.2.1 | Criptografia falha com segurança | Atende | [totp.py](../../packages/audidash-server/src/audidash_server/auth/totp.py)<br>[test_ca.py](../../packages/audidash-server/tests/test_ca.py) `test_ca_wrong_passphrase_fails` |  |
 | V6.2.2 | Algoritmos e bibliotecas consagrados | Atende | [totp.py](../../packages/audidash-server/src/audidash_server/auth/totp.py) `Fernet`<br>[ca.py](../../packages/audidash-server/src/audidash_server/ca.py) |  |
 | V6.2.3 | Vetores e modos configurados corretamente | Atende | [totp.py](../../packages/audidash-server/src/audidash_server/auth/totp.py) `HKDF` | Fernet: AES-CBC com HMAC e vetor aleatório. |
-| V6.2.4 | Algoritmos substituíveis | Parcial | [test_ca.py](../../packages/audidash-server/tests/test_ca.py) `test_sign_csr_accepts_p384_and_p256` | As chaves dos dispositivos já migraram uma vez; a cifra do banco não tem versão nem recifragem. |
+| V6.2.4 | Algoritmos substituíveis | Parcial | [test_ca.py](../../packages/audidash-server/tests/test_ca.py) `test_sign_csr_accepts_p384_and_p256` | As chaves dos dispositivos já migraram uma vez; o banco já pode ser recifrado com outra chave, mas a cifra não tem versão. |
 | V6.2.5 | Sem algoritmos fracos | Atende | [code-scanning.yml](../../.github/workflows/code-scanning.yml) `p/owasp-top-ten` | SHA-1 só no TOTP, como manda o padrão. |
 | V6.2.6 | Vetores nunca repetidos | Atende | [totp.py](../../packages/audidash-server/src/audidash_server/auth/totp.py) `Fernet` |  |
 | V6.3.1 | Números aleatórios seguros | Atende | [sessions.py](../../packages/audidash-server/src/audidash_server/auth/sessions.py) `import secrets`<br>[secrets_files.py](../../packages/audidash-server/src/audidash_server/secrets_files.py) `import secrets` |  |

@@ -38,7 +38,7 @@ from audidash_server.auth.sso_routes import router as sso_router
 from audidash_server.auth.stepup import ConfirmationRequired, confirmation_handler
 from audidash_server.db import init_db, make_sessionmaker, open_engine
 from audidash_server.security_headers import SecurityHeadersMiddleware
-from audidash_server.services import maintenance
+from audidash_server.services import key_rotation, maintenance
 from audidash_server.settings import Settings
 from audidash_server.web.routes_account import router as web_account_router
 from audidash_server.web.routes_alerts import router as web_alerts_router
@@ -126,6 +126,7 @@ def _oidc_client(settings: Settings) -> OidcClient | None:
 
 
 def create_app(settings: Settings) -> FastAPI:
+    settings = key_rotation.in_use(settings)
     docs = settings.dev_mode
     if not settings.dev_mode:
         settings.validate_for_production()

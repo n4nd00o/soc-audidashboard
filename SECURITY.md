@@ -190,10 +190,13 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   5-minute lease. A send has a total deadline of 20 s. Stored errors name a host at most, and
   stay generic when private destinations are allowed. A disabled channel keeps its alerts
   waiting. / Fila na mesma transação da ingestão, novas tentativas; entrega "pelo menos uma vez".
-- **Limits.** Changing `AUDIDASH_SECRET_KEY` makes stored channel targets unreadable: their
-  alerts fail and the channels must be added again. A finding that is already open and whose
-  severity rises does not alert again. / Trocar a `AUDIDASH_SECRET_KEY` exige recadastrar os
-  canais.
+- **Limits.** A finding that is already open and whose severity rises does not alert again.
+- **Key change.** `audidash-server rotate-secret-key` (run at every start) moves TOTP secrets, channel
+  targets and audit seals from the previous server keys to the current one in a single transaction.
+  Entries whose seal was wrong stay wrong. A file outside the database names the key in use, so a key
+  that was already replaced is not accepted at later starts. The server must be stopped. This does not
+  undo a leak: `docs/backup.md` says what else to replace. / A chave do servidor pode ser
+  trocada sem perder autenticadores, canais nem a auditoria.
 
 ### Critical actions / Ações críticas
 - **Fresh second factor.** Creating, changing, disabling or resetting an account, issuing a device

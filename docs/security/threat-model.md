@@ -117,7 +117,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 | Ameaça | Controle | O que sobra |
 |---|---|---|
 | Usuário comum virar administrador | Perfil conferido no servidor em toda rota | Ações críticas não pedem o TOTP de novo |
-| Conta esquecida ou senha conhecida por outro | O administrador desativa na hora; cada pessoa troca a própria senha, e a inicial é trocada no primeiro acesso | **Não há reposição de senha nem de TOTP perdidos** |
+| Conta esquecida ou senha conhecida por outro | O administrador desativa na hora; cada pessoa troca a própria senha, e a inicial é trocada no primeiro acesso | Quem confere a identidade de quem pede a reposição é o administrador |
 | Servidor comprometido atacar o analista | Endereço de cada ativo fixado localmente; texto sempre puro | O nome exibido do ativo ainda vem do servidor |
 | Sair do contêiner | Sem root, sem capacidades, sistema só de leitura | Falhas do Docker ou do sistema |
 | Token de nuvem com poder demais (F6) | Tokens temporários e só chamadas de leitura | O limite real é a permissão dada à identidade |
@@ -126,7 +126,5 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 
 As lacunas estão numeradas em [asvs.md](asvs.md), na seção "O que falta". As mais importantes:
 
-1. reposição de senha e de TOTP perdidos;
-2. confirmação do TOTP em ações críticas;
-3. envio da auditoria para fora do servidor e alerta de atividade incomum;
-4. troca da chave do servidor com recifragem dos dados.
+1. envio da auditoria para fora do servidor e alerta de atividade incomum;
+2. conta do banco com menos permissões para o servidor em execução.

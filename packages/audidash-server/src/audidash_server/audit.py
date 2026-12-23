@@ -97,7 +97,7 @@ def _entry_hash(entry: AuditEntry) -> str:
     )
 
 
-def _lock_chain(db: DbSession) -> None:
+def lock_chain(db: DbSession) -> None:
     # PostgreSQL: a transaction-scoped advisory lock makes read-last/insert serial across
     # writers. SQLite (dev only) has a single writer; concurrent writers fail with
     # SQLITE_BUSY instead of forking the chain.
@@ -119,7 +119,7 @@ def record(
     at = clock.now()
     if at.tzinfo is None:
         at = at.replace(tzinfo=UTC)
-    _lock_chain(db)
+    lock_chain(db)
     db.flush()  # make this transaction's own earlier entries visible to the read below
     last = db.scalars(select(AuditEntry).order_by(AuditEntry.seq.desc()).limit(1)).first()
     prev_hash = last.row_hash if last is not None else GENESIS_HASH

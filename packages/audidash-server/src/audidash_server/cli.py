@@ -38,7 +38,7 @@ from audidash_server.ca import (
 )
 from audidash_server.db import init_db, open_engine
 from audidash_server.models import Role, User
-from audidash_server.services import audit_export, retention
+from audidash_server.services import audit_export, key_rotation, retention
 from audidash_server.services.enrollment import create_enrollment_token
 from audidash_server.settings import Settings
 from audidash_server.web import device_queries as dq
@@ -59,7 +59,7 @@ def _load_settings() -> Settings:
             raise ValueError("AUDIDASH_DATABASE_URL is missing")
     else:
         settings.validate_for_production()
-    return settings
+    return key_rotation.in_use(settings)
 
 
 def _read_passwords(username: str, *, from_stdin: bool) -> str | int:
@@ -301,7 +301,7 @@ def _fail(msg: str, code: int = 2) -> int:
     return code
 
 
-def _ops_settings(*, need_db: bool = True) -> Settings:
+def _production_settings(*, need_db: bool = True) -> Settings:
     """Settings for operations commands: production-validated unless in dev mode."""
     settings = Settings()
     if not settings.dev_mode:
@@ -311,6 +311,11 @@ def _ops_settings(*, need_db: bool = True) -> Settings:
     if need_db and not settings.database_url:
         raise ValueError("AUDIDASH_DATABASE_URL is missing")
     return settings
+
+
+def _ops_settings(*, need_db: bool = True) -> Settings:
+    """The same, with the key the data is under while a new one waits for the restart."""
+    return key_rotation.in_use(_production_settings(need_db=need_db))
 
 
 @contextmanager
@@ -536,6 +541,13 @@ def build_parser() -> argparse.ArgumentParser:
     secrets_cmd.add_argument(
         "--db-dir", type=Path, help="also copy database_password alone here (the database's volume)"
     )
+    secrets_cmd.add_argument(
+        "--new-secret-key", action="store_true", help="only create the next server key"
+    )
+    rotate_cmd = sub.add_parser("rotate-secret-key", help="move stored data to the current key")
+    rotate_cmd.add_argument(
+        "--after-restore", action="store_true", help="the database was restored to an older state"
+    )
     token_cmd = sub.add_parser("create-enrollment-token", help="issue a single-use enrolment token")
     token_cmd.add_argument("--hours", type=int, default=24)
     token_cmd.add_argument("--created-by", metavar="USERNAME")
@@ -593,6 +605,49 @@ def init_secrets(directory: Path, proxy_dir: Path | None = None, db_dir: Path | 
     return 0
 
 
+def new_secret_key(directory: Path) -> int:
+    """Create the next server key file; the data moves to it when the server starts."""
+    try:
+        secrets_files.add_secret_key(directory)
+    except (OSError, secrets_files.SecretFileError) as exc:
+        print(f"init-secrets: {exc}", file=sys.stderr)
+        return 1
+    print("init-secrets: created the next server key; restart the server to use it")
+    return 0
+
+
+def rotate_secret_key(*, after_restore: bool = False) -> int:
+    """Move stored data from the previous server key to the current one."""
+    try:
+        settings = _production_settings()
+        with _db(settings) as db:
+            key_rotation.require_stopped_server(db, settings)
+            result = key_rotation.rotate(db, settings, after_restore=after_restore)
+            db.commit()
+        key_rotation.finish(settings)
+    except OSError as exc:
+        return _fail(f"não foi possível gravar na pasta de dados ({type(exc).__name__})")
+    except ValueError as exc:
+        return _fail(str(exc))
+    except SQLAlchemyError as exc:
+        return _fail(f"banco de dados inacessível ({type(exc).__name__})")
+    if result.changed:
+        print(
+            f"chave do servidor trocada: {result.authenticators} autenticadores, "
+            f"{result.channels} canais de alerta e {result.entries} registros de auditoria"
+        )
+    else:
+        print("chave do servidor: nada a fazer")
+    if result.unreadable or result.unproven:
+        print(
+            f"aviso: {result.unreadable} autenticadores ou canais e {result.unproven} registros de "
+            "auditoria não são da chave em uso. Se um backup antigo do banco foi restaurado, veja "
+            "o guia de backup",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "create-admin":
@@ -618,7 +673,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "setup-code":
         return setup_code()
     if args.command == "init-secrets":
+        if args.new_secret_key:
+            return new_secret_key(args.dir)
         return init_secrets(args.dir, args.proxy_dir, args.db_dir)
+    if args.command == "rotate-secret-key":
+        return rotate_secret_key(after_restore=args.after_restore)
     if args.command == "create-enrollment-token":
         return create_token(hours=args.hours, created_by=args.created_by)
     if args.command == "issue-server-cert":

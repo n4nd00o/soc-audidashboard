@@ -472,6 +472,16 @@ jobs:
           docker compose exec -T server audidash-server audit export | grep -c setup.admin_created
           sudo rm -f audidash-backup.tar.gz
 
+      - name: Replace the server key with the commands of docs/backup.md
+        run: |
+          eval "$(grep -F -- "--new-secret-key" ../../docs/backup.md)"
+          eval "$(grep -F -- "--force-recreate server" ../../docs/backup.md)"
+          curl -fsS --cacert "$RUNNER_TEMP/ca.crt" --retry 60 --retry-all-errors \
+            --retry-delay 2 https://localhost:8443/healthz
+          docker compose logs --no-color server | grep -c "chave do servidor trocada"
+          docker compose exec -T server audidash-server audit verify
+          docker compose exec -T server audidash-server audit export | grep -c server.key_change
+
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color

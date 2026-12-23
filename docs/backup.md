@@ -64,11 +64,49 @@ porque foram mesmo. Se foi você quem restaurou, aceite o banco restaurado:
 docker compose exec server audidash-server audit accept-restore
 ```
 
-O comando recusa uma auditoria alterada e deixa o aceite registrado na auditoria. Se você **não**
+Se a chave do servidor foi trocada depois desse backup, passe antes os dados para a chave atual, com o
+servidor parado:
+
+```bash
+docker compose stop server
+```
+
+```bash
+docker compose run --rm server audidash-server rotate-secret-key --after-restore
+```
+
+O `accept-restore` recusa uma auditoria alterada e deixa o aceite registrado na auditoria. Se você **não**
 restaurou nada, não aceite: trate como um possível ataque.
 
-A chave do servidor (`AUDIDASH_SECRET_KEY`) também sela a auditoria. Se ela for trocada à mão, a
-conferência passa a falhar desde o primeiro registro selado.
+## Trocar a chave do servidor
+
+A chave cifra os autenticadores e os canais de alerta e sela a auditoria. **Faça um backup antes** e
+rode os dois comandos em seguida, sem nada entre eles. Senhas, sessões e dispositivos não mudam.
+
+```bash
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --dir /secrets --new-secret-key
+```
+
+```bash
+docker compose up -d --force-recreate server
+```
+
+Ao iniciar, o servidor passa tudo para a chave nova de uma vez: ou tudo muda, ou nada muda. Para
+conferir, rode `docker compose exec server audidash-server audit verify`. As chaves antigas continuam
+no volume privado só para abrir backups antigos: o servidor em uso não as aceita mais.
+
+**Se alguém viu os arquivos do servidor, trocar a chave não basta.** Quem viu pode já ter copiado os
+segredos dos autenticadores, os endereços dos webhooks, a chave da autoridade certificadora e a senha
+do banco. Troque a chave e depois:
+
+1. reponha o acesso de cada pessoa em **Usuários › Repor acesso**, com "também o autenticador";
+2. gere webhooks novos no Slack, Teams ou Discord e recadastre os canais de alerta;
+3. faça uma instalação nova e inscreva os computadores de novo: é o único jeito de trocar a
+   autoridade certificadora e a senha do banco.
+
+Na instalação pelo código, com `deploy/.env`: copie o valor atual para `AUDIDASH_SECRET_KEY_PREVIOUS`,
+ponha um valor novo em `AUDIDASH_SECRET_KEY`, rode `docker compose up -d` e, depois da conferência,
+apague a linha `AUDIDASH_SECRET_KEY_PREVIOUS`.
 
 ## Levar a auditoria para fora
 
