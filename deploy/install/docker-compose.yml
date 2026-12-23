@@ -45,6 +45,34 @@ services:
       - proxy_secret:/proxy-secret
       - db_secret:/db-secret
 
+  # Up to 0.7 the database ran as another user. This gives its files to the current one, then ends;
+  # on a new install it finds nothing to do. The only container that starts as root: no network,
+  # one volume and two capabilities. Refuses while the old database is running.
+  db-files:
+    <<: *hardening
+    image: ${AUDIDASH_DB_IMAGE:-@AUDIDASH_DB_IMAGE@}
+    restart: "no"
+    user: "0:0"
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    network_mode: none
+    working_dir: /var/lib/postgresql/data
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        other=$$(find . ! -user 10001 | head -n 1)
+        if [ -z "$$other" ]; then exit 0; fi
+        if [ -e postmaster.pid ]; then
+          echo "O banco da versao anterior esta ligado. Rode: docker compose down"
+          echo "e depois: docker compose up -d. Nenhum dado foi alterado."
+          echo "Se este aviso continuar, o banco antigo nao terminou direito: volte o arquivo da"
+          echo "versao anterior, rode docker compose up -d, docker compose down, e atualize."
+          exit 1
+        fi
+        chown -hR 10001:10001 .
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
   db:
     <<: *hardening
     # The official image with the latest Alpine fixes and no gosu (deploy/Dockerfile.postgres).
@@ -53,6 +81,8 @@ services:
     user: "10001:10001"
     depends_on:
       init:
+        condition: service_completed_successfully
+      db-files:
         condition: service_completed_successfully
     environment:
       POSTGRES_USER: audidash
@@ -112,6 +142,24 @@ services:
       AUDIDASH_PUBLIC_DASHBOARD_URL: ${AUDIDASH_PUBLIC_DASHBOARD_URL:-https://localhost:8443}
       AUDIDASH_RETENTION_DAYS: ${AUDIDASH_RETENTION_DAYS:-365}
       AUDIDASH_RETENTION_AUTO: ${AUDIDASH_RETENTION_AUTO:-1}
+      # Alerts by e-mail and corporate sign-in (docs/install.md). Their two secrets are not here:
+      # init-secrets --set keeps them in the private volume.
+      AUDIDASH_SMTP_HOST: ${AUDIDASH_SMTP_HOST:-}
+      AUDIDASH_SMTP_PORT: ${AUDIDASH_SMTP_PORT:-587}
+      AUDIDASH_SMTP_TLS: ${AUDIDASH_SMTP_TLS:-starttls}
+      AUDIDASH_SMTP_FROM: ${AUDIDASH_SMTP_FROM:-}
+      AUDIDASH_SMTP_USERNAME: ${AUDIDASH_SMTP_USERNAME:-}
+      AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS: ${AUDIDASH_ALERTS_ALLOW_PRIVATE_WEBHOOKS:-0}
+      AUDIDASH_OIDC_ISSUER: ${AUDIDASH_OIDC_ISSUER:-}
+      AUDIDASH_OIDC_CLIENT_ID: ${AUDIDASH_OIDC_CLIENT_ID:-}
+      AUDIDASH_OIDC_SCOPES: ${AUDIDASH_OIDC_SCOPES:-openid profile email}
+      AUDIDASH_OIDC_GROUPS_CLAIM: ${AUDIDASH_OIDC_GROUPS_CLAIM:-groups}
+      AUDIDASH_OIDC_ADMIN_GROUPS: ${AUDIDASH_OIDC_ADMIN_GROUPS:-}
+      AUDIDASH_OIDC_ANALYST_GROUPS: ${AUDIDASH_OIDC_ANALYST_GROUPS:-}
+      AUDIDASH_OIDC_VIEWER_GROUPS: ${AUDIDASH_OIDC_VIEWER_GROUPS:-}
+      AUDIDASH_OIDC_REQUIRE_MFA: ${AUDIDASH_OIDC_REQUIRE_MFA:-1}
+      AUDIDASH_OIDC_MFA_ACR_VALUES: ${AUDIDASH_OIDC_MFA_ACR_VALUES:-}
+      AUDIDASH_SSO_SESSION_HOURS: ${AUDIDASH_SSO_SESSION_HOURS:-8}
       AUDIDASH_PUBLIC_API_URL: ${AUDIDASH_PUBLIC_API_URL:-https://localhost:9443}
       AUDIDASH_API_HOSTS: ${AUDIDASH_API_HOSTS:-localhost,127.0.0.1}
       AUDIDASH_DASHBOARD_HOSTS: ${AUDIDASH_DASHBOARD_HOSTS:-localhost,127.0.0.1}
@@ -121,7 +169,7 @@ services:
       - server_secret:/secrets:ro
     tmpfs:
       - /tmp
-    networks: [backend]
+    networks: [backend, outbound]
 
   proxy:
     <<: *hardening
@@ -158,6 +206,10 @@ services:
 networks:
   backend:
     internal: true
+  # The server's way out, for webhooks, e-mail and corporate sign-in. Nothing comes in through it, and
+  # the database is not on it. AUDIDASH_OFFLINE=true closes it.
+  outbound:
+    internal: ${AUDIDASH_OFFLINE:-false}
   edge: {}
 
 volumes:

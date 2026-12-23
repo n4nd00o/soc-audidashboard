@@ -22,7 +22,7 @@ def _compose() -> dict[str, Any]:
 def test_one_file_needs_no_build_and_no_env_file() -> None:
     text = INSTALL.read_text(encoding="utf-8")
     services = _compose()["services"]
-    assert set(services) == {"init", "db", "migrate", "server", "proxy"}
+    assert set(services) == {"init", "db-files", "db", "migrate", "server", "proxy"}
     for service in services.values():
         assert "build" not in service and "env_file" not in service
     assert ":?" not in text  # nothing is required from the user
@@ -142,6 +142,24 @@ def test_the_proxy_runs_our_rebuilt_caddy_image() -> None:
     assert "apk upgrade --no-cache" in text and "USER 10001:10001" in text
 
 
+def test_only_the_file_owner_step_is_root_and_it_can_do_nothing_else() -> None:
+    services = _compose()["services"]
+    step = services["db-files"]
+    assert services["db"]["depends_on"]["db-files"]["condition"] == "service_completed_successfully"
+    assert step["user"] == "0:0" and step["network_mode"] == "none" and step["restart"] == "no"
+    assert step["cap_drop"] == ["ALL"] and step["cap_add"] == ["CHOWN", "DAC_READ_SEARCH"]
+    assert step["volumes"] == ["db_data:/var/lib/postgresql/data"]
+    script = step["entrypoint"][-1]
+    assert "chown -hR 10001:10001 ." in script  # -h: never through a link
+    assert step["working_dir"] == "/var/lib/postgresql/data"
+    # Changing the files of a running database could bring it down halfway through a write.
+    assert script.index("postmaster.pid") < script.index("chown")
+    for name, service in services.items():
+        if name != "db-files":
+            assert "cap_add" not in service, name
+            assert not str(service.get("user", "10001")).startswith("0"), name
+
+
 def test_the_server_never_sees_the_database_owner() -> None:
     services = _compose()["services"]
     server, migrate = services["server"], services["migrate"]
@@ -156,3 +174,30 @@ def test_the_server_never_sees_the_database_owner() -> None:
     assert not any("server_secret" in m for m in services["init"]["volumes"])
     assert "ports" not in migrate and migrate["restart"] == "no"
     assert "/server-secret" in DOCKERFILE.read_text(encoding="utf-8")
+
+
+def test_the_server_can_reach_the_services_it_talks_to() -> None:
+    """Alerts and SSO need a way out; an internal network has none."""
+    for path in (INSTALL, DEPLOY / "docker-compose.yml"):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        services, networks = data["services"], data["networks"]
+        assert set(services["server"]["networks"]) == {"backend", "outbound"}, path
+        assert networks["outbound"] == {"internal": "${AUDIDASH_OFFLINE:-false}"}, path
+        assert networks["backend"]["internal"] is True, path
+        for name in ("db", "migrate"):
+            if name in services:
+                assert services[name]["networks"] == ["backend"], (path, name)
+        assert "outbound" not in services["proxy"]["networks"], path
+
+
+def test_both_installs_offer_the_same_alert_and_sso_settings() -> None:
+    full = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text(encoding="utf-8"))
+    wanted = {
+        key
+        for key in full["services"]["server"]["environment"]
+        if key.startswith(("AUDIDASH_OIDC_", "AUDIDASH_SMTP_", "AUDIDASH_ALERTS_", "AUDIDASH_SSO_"))
+    }
+    env = _compose()["services"]["server"]["environment"]
+    secret = {"AUDIDASH_OIDC_CLIENT_SECRET", "AUDIDASH_SMTP_PASSWORD"}
+    assert wanted - set(env) == secret  # those two live in the private volume
+    assert "AUDIDASH_SSO_SESSION_HOURS" in wanted  # documented, so it must reach the server

@@ -91,7 +91,7 @@ the three commands one after the other, with nothing in between. Passwords, sess
 change.
 
 ```bash
-docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --dir /secrets --new-secret-key
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --new-secret-key
 ```
 
 ```bash

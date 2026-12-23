@@ -86,12 +86,13 @@ services:
       AUDIDASH_OIDC_VIEWER_GROUPS: ${AUDIDASH_OIDC_VIEWER_GROUPS:-}
       AUDIDASH_OIDC_REQUIRE_MFA: ${AUDIDASH_OIDC_REQUIRE_MFA:-1}
       AUDIDASH_OIDC_MFA_ACR_VALUES: ${AUDIDASH_OIDC_MFA_ACR_VALUES:-}
+      AUDIDASH_SSO_SESSION_HOURS: ${AUDIDASH_SSO_SESSION_HOURS:-8}
     volumes:
       - server_data:/data
       - proxy_shared:/data/proxy
     tmpfs:
       - /tmp
-    networks: [backend]
+    networks: [backend, outbound]
 
   proxy:
     <<: *hardening
@@ -181,6 +182,10 @@ networks:
   # No egress for db/server; Caddy reaches the host through "edge".
   backend:
     internal: true
+  # The server's way out, for webhooks, e-mail and corporate sign-in. Nothing comes in through it, and
+  # the database is not on it. AUDIDASH_OFFLINE=true closes it.
+  outbound:
+    internal: ${AUDIDASH_OFFLINE:-false}
   edge: {}
   # The lab networks are NOT internal on purpose: Docker does not publish the ports of a container
   # attached only to an internal network, and every lab service is reached through 127.0.0.1:PORT

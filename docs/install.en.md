@@ -50,7 +50,7 @@ The installation code stops working as soon as the first administrator exists.
 | Stop | `docker compose stop` |
 | Start again | `docker compose up -d` |
 | Watch the logs | `docker compose logs -f server` |
-| Update to a new release | download the new `docker-compose.yml` and run `docker compose up -d` |
+| Update to a new release | download the new `docker-compose.yml` and run `docker compose up -d` (your data stays) |
 | Back up and restore | see [Backup and restore](backup.en.md) |
 | Delete everything (data included) | `docker compose down -v` |
 
@@ -76,6 +76,55 @@ and run `docker compose up -d` again. That file holds no secret. Do not expose p
 9443 to the internet without a firewall; on Linux, ports published by Docker bypass
 `ufw`/`firewalld`. E-mail alerts and corporate
 sign-in (SSO) use the variables described in [deploy/README.md](../deploy/README.md).
+
+### E-mail alerts and corporate sign-in (optional)
+
+Webhooks (Slack, Teams, Discord) need nothing here: add them in **Alertas**. For e-mail, create or
+edit the `.env` file in the same folder:
+
+```dotenv
+AUDIDASH_SMTP_HOST=smtp.example.com
+AUDIDASH_SMTP_FROM=audidash@example.com
+AUDIDASH_SMTP_USERNAME=audidash@example.com
+```
+
+The password does not go in that file. This command asks for it without showing it and keeps it in the
+private volume:
+
+```bash
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --set smtp_password
+```
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose restart server
+```
+
+For corporate sign-in, keep this order. First store the client secret the provider showed when you
+registered the app:
+
+```bash
+docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --set oidc_client_secret
+```
+
+Then fill in `.env` the `AUDIDASH_OIDC_*` variables of the [SSO guide](../deploy/README.md), except
+`AUDIDASH_OIDC_CLIENT_SECRET`, which this install ignores. Finally apply:
+
+```bash
+docker compose up -d
+```
+
+```bash
+docker compose restart server
+```
+
+If the dashboard does not come back, a value is missing: `docker compose logs server` says which.
+
+The server needs a way out to the internet only for these three uses. To close it, put
+`AUDIDASH_OFFLINE=true` in `.env` and run `docker compose down` and `docker compose up -d`.
 
 ## 2. Desktop app
 

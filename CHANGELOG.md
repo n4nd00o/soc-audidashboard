@@ -16,6 +16,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - Backup and restore guide (`docs/backup.md`), run by CI on every change.
 - `audidash-server audit export` writes the audit log as JSON Lines, hashes included.
 
+### Fixed
+- Alerts (webhook and e-mail) and SSO in every Docker install: the server had no way out of its
+  network, so they never worked there. It now has one, for these uses only; the database does not.
+  `AUDIDASH_OFFLINE=true` closes it. The single-file install also takes the e-mail and SSO settings,
+  and `init-secrets --set` keeps their two secrets in the private volume.
+- Upgrading a 0.7.0-alpha.1 single-file install: the database could not read its own files, which
+  belonged to another user. CI now upgrades the published release on every change.
+
 ### Security
 - Single-file install: the server signs in to PostgreSQL with an account that cannot change the audit
   log or the schema, and never receives the owner's password. A new `migrate` step prepares the
@@ -59,9 +67,7 @@ versioning follows [Semantic Versioning](https://semver.org/).
   plus testssl.sh against the running install.
 - The single-file install now runs patched images for the database (`audidash-postgres`) and the
   proxy (`audidash-proxy`): current Alpine fixes, Caddy rebuilt with current Go, both as a
-  non-root user with no capabilities and only their own secret. Upgrading a 0.7.0 install:
-  `docker compose run --rm --user root --entrypoint chown db -R 10001:10001 /var/lib/postgresql/data`
-  once before `docker compose up -d`.
+  non-root user with no capabilities and only their own secret.
 
 ## [0.7.0-alpha.1] - 2026-12-13
 

@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 
 SESSION_COOKIE = "__Host-audidash_session"
+USERNAME = "dast-admin"
 _CSRF = re.compile(r'name="csrf_token" value="([^"]+)"')
 
 
@@ -64,6 +65,33 @@ def _field(page: str, name: str) -> str:
     return match.group(1)
 
 
+def first_admin(
+    opener: urllib.request.OpenerDirector, url: str, install_code: str
+) -> tuple[str, str]:
+    """Create ``dast-admin`` through /setup and enrol TOTP; return (password, TOTP secret)."""
+    password = "Dast-" + secrets.token_urlsafe(24)
+    setup = _get(opener, f"{url}/setup")
+    form = {"csrf_token": _field(setup, "csrf_token"), "code": install_code,
+            "username": USERNAME, "password": password, "confirm": password}  # fmt: skip
+    _form(opener, f"{url}/setup", form)
+    page = _get(opener, f"{url}/totp/setup")
+    secret = re.search(r'class="totp-secret">([A-Z2-7]+)<', page)
+    if not secret:
+        raise SystemExit("dast-login: no TOTP secret on the page")
+    code = totp(secret.group(1), time.time())
+    form = {"csrf_token": _field(page, "csrf_token"),
+            "setup_token": _field(page, "setup_token"), "code": code}  # fmt: skip
+    _form(opener, f"{url}/totp/setup", form)
+    require_admin(opener, url)
+    return password, secret.group(1)
+
+
+def require_admin(opener: urllib.request.OpenerDirector, url: str) -> None:
+    """A pending (pre-TOTP) or refused session is sent elsewhere."""
+    if USERNAME not in _get(opener, f"{url}/users"):
+        raise SystemExit("dast-login: this is not a full admin session")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="CI-only first admin + session cookie.")
     parser.add_argument("--url", required=True)
@@ -73,23 +101,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args.url.startswith("https://"):
         raise SystemExit("dast-login: https only")
     opener, jar = _opener(args.ca)
-    password = "Dast-" + secrets.token_urlsafe(24)
-    setup = _get(opener, f"{args.url}/setup")
-    form = {"csrf_token": _field(setup, "csrf_token"), "code": args.code,
-            "username": "dast-admin", "password": password, "confirm": password}  # fmt: skip
-    _form(opener, f"{args.url}/setup", form)
-    page = _get(opener, f"{args.url}/totp/setup")
-    secret = re.search(r'class="totp-secret">([A-Z2-7]+)<', page)
-    if not secret:
-        raise SystemExit("dast-login: no TOTP secret on the page")
-    code = totp(secret.group(1), time.time())
-    form = {"csrf_token": _field(page, "csrf_token"),
-            "setup_token": _field(page, "setup_token"), "code": code}  # fmt: skip
-    _form(opener, f"{args.url}/totp/setup", form)
+    first_admin(opener, args.url, args.code)
     session = next((c.value for c in jar if c.name == SESSION_COOKIE), None)
-    users = _get(opener, f"{args.url}/users")  # a pending (pre-TOTP) session is sent elsewhere
-    if not session or "dast-admin" not in users:
-        raise SystemExit("dast-login: TOTP enrolment did not give a full admin session")
+    if not session:
+        raise SystemExit("dast-login: no session cookie")
     print(f"Cookie: {SESSION_COOKIE}={session}")
     return 0
 

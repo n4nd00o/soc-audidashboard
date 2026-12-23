@@ -24,7 +24,8 @@ vulneráveis.
 | 127.0.0.1:16379 | redis-open | Redis sem senha, `protected-mode no`. |
 
 Por padrão 8443/9443 também escutam só em `127.0.0.1` (`AUDIDASH_BIND_ADDRESS`). O servidor e o
-PostgreSQL não publicam portas e ficam numa rede interna sem saída para a internet.
+PostgreSQL não publicam portas. O banco fica numa rede interna sem saída; o servidor tem saída para
+webhooks, e-mail e SSO (`AUDIDASH_OFFLINE=true` fecha).
 
 > **Atenção:** os alvos de laboratório são **intencionalmente inseguros**. Eles ficam presos a
 > `127.0.0.1`; não os exponha em outra interface nem os use fora de uma demonstração.
@@ -92,13 +93,17 @@ O link das mensagens usa `AUDIDASH_PUBLIC_DASHBOARD_URL`.
    - **Entra ID:** em "Token configuration", adicione as claims opcionais `amr` e `auth_time`
      (conforme a documentação da Microsoft; ainda não testado num tenant real).
    - **Okta:** já envia `amr` e `auth_time`.
-   - **Keycloak e outros:** o ID token precisa trazer `auth_time` e um `amr` com `mfa`, ou um
+   - **Keycloak** (testado na versão 26.8): no fluxo "browser", abra a engrenagem de "Username Password
+     Form" e de "OTP Form" e dê a cada um um valor de referência (`pwd` e `otp`); depois adicione ao
+     cliente o mapper "Authentication Method Reference (AMR)". O `auth_time` já vem.
+   - **Outros:** o ID token precisa trazer `auth_time` e um `amr` com `mfa`, ou um
      `acr` que só exista com dois fatores, informado em `AUDIDASH_OIDC_MFA_ACR_VALUES`.
 
    Sem a prova do segundo fator, o login é recusado. Se o provedor já o exige mas não informa,
    `AUDIDASH_OIDC_REQUIRE_MFA=0` dispensa a prova (fica registrado em cada login). Sem `auth_time`,
    contas SSO não conseguem fazer ações críticas nem gerar códigos da CLI.
-3. Preencha `AUDIDASH_OIDC_*` no `.env`, incluindo os grupos de cada perfil.
+3. Preencha `AUDIDASH_OIDC_*` no `.env`, incluindo os grupos de cada perfil. Na instalação de um
+   arquivo só, o segredo do cliente não vai no `.env`: veja [o guia](../docs/install.md).
 4. Quem entra por SSO usa a CLI e o app desktop com um código de login gerado no dashboard
    (**Acesso pela CLI**). As contas locais continuam funcionando.
 
@@ -150,7 +155,8 @@ Membership mapper; Google sends no groups). The ID token must also carry `auth_t
 second factor: `amr` with `mfa`, or an `acr` listed in `AUDIDASH_OIDC_MFA_ACR_VALUES` (Entra ID: add
 the optional claims `amr` and `auth_time`; Okta sends both). Without that proof the sign-in is
 refused, unless `AUDIDASH_OIDC_REQUIRE_MFA=0`, which is audited at every sign-in; without
-`auth_time` an SSO account cannot do critical actions. Fill `AUDIDASH_OIDC_*` in `.env`. SSO users sign the
+`auth_time` an SSO account cannot do critical actions. Fill `AUDIDASH_OIDC_*` in `.env` (in the
+single-file install the client secret goes elsewhere: see [the guide](../docs/install.en.md)). SSO users sign the
 CLI and the desktop app in with a one-time code from the dashboard (**Acesso pela CLI**). Local
 accounts keep working.
 

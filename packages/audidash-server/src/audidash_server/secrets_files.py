@@ -20,6 +20,8 @@ SECRET_FILES = (
     "database_password",
     "database_app_password",
 )
+# Typed by the operator, only when the feature is used.
+OPTIONAL_SECRETS = ("oidc_client_secret", "smtp_password")
 MAX_SECRET_BYTES = 4096
 TOKEN_BYTES = 48  # token_urlsafe(48) -> 64 characters, above MIN_SECRET_LENGTH
 
@@ -66,13 +68,13 @@ def add_secret_key(directory: Path) -> str:
     return f"secret_key.{number}"
 
 
-def _create(directory: Path, name: str) -> None:
-    """A new random secret: complete and on disk before it gets its name, never overwriting."""
+def _create(directory: Path, name: str, value: str = "") -> None:
+    """A new secret (random by default): on disk before it gets its name, never overwriting."""
     temp = directory / f".{name}.{secrets.token_hex(8)}.tmp"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(secrets.token_urlsafe(TOKEN_BYTES))
+            handle.write(value or secrets.token_urlsafe(TOKEN_BYTES))
             handle.flush()
             os.fsync(handle.fileno())
         os.link(temp, directory / name)
@@ -129,8 +131,30 @@ def share_secret(directory: Path, name: str, dest_dir: Path, dest_name: str = ""
     return True
 
 
+def set_optional(directory: Path, name: str, value: str) -> None:
+    """Keep a secret the operator typed, or forget it when empty."""
+    if name not in OPTIONAL_SECRETS:
+        raise SecretFileError(f"{name} is not set by hand")
+    if value and (len(value.encode()) > MAX_SECRET_BYTES or value != value.strip("\r\n")):
+        raise SecretFileError(f"{name} is too long or has a line break at the end")
+    _remove(directory / name)
+    if value:
+        _create(directory, name, value)
+
+
+def _remove(path: Path) -> None:
+    if path.exists():
+        path.chmod(0o600)  # Windows refuses to delete a read-only file
+        path.unlink()
+
+
 def share_server(directory: Path, server_dir: Path) -> bool:
     """What the running server needs, and no more: the current key and its own database account."""
+    for name in OPTIONAL_SECRETS:
+        if (directory / name).is_file():
+            share_secret(directory, name, server_dir)
+        else:
+            _remove(server_dir / name)
     copies = (
         (secret_key_files(directory)[0], "secret_key"),
         ("proxy_secret", "proxy_secret"),
