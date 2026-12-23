@@ -1,0 +1,7 @@
+# The analyst's computer of the lab: the server image already has the CLI; this adds the sandbox.
+ARG AUDIDASH_IMAGE
+FROM ${AUDIDASH_IMAGE}
+USER 0
+RUN apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends bubblewrap
+USER 10001:10001

@@ -9,21 +9,33 @@ uv run python -m lab down     stop and delete the lab, and only the lab
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess  # nosec B404
 import sys
 import tempfile
 from collections.abc import Sequence
+from typing import Any
 
 import httpx
 import pyotp
 
-from lab import checks, keycloak, web
-from lab.state import FILE, HOME, STATE, Lab, certificates_are_good, load, make_certificates
+from lab import checks, cloud_checks, keycloak, web
+from lab.state import (
+    FILE,
+    HOME,
+    STATE,
+    Lab,
+    certificates_are_good,
+    copy_scripts,
+    load,
+    make_certificates,
+)
 
 ROOT = HOME.parent
 PROJECT = "audidash-lab"
+ANALYST_IMAGE = "audidash-analyst:lab"
 PEOPLE = STATE / "pessoas.txt"
 FILES = (ROOT / "deploy" / "install" / "docker-compose.yml", HOME / "docker-compose.yml")
 IMAGES = {
@@ -58,6 +70,8 @@ def environment(lab: Lab) -> dict[str, str]:
         **SETTINGS,
         **{name: tag for name, (tag, _file) in IMAGES.items()},
         "LAB_STATE": STATE.as_posix(),
+        "LAB_ROOT": ROOT.as_posix(),
+        "LAB_ANALYST_IMAGE": ANALYST_IMAGE,
         "LAB_KEYCLOAK_PASSWORD": lab.keycloak_password,
         "MSYS_NO_PATHCONV": "1",
     }
@@ -93,13 +107,19 @@ def require_docker() -> None:
 
 def build() -> None:
     for tag, file in IMAGES.values():
-        print(f"  imagem {tag}")
-        done = subprocess.run(  # nosec B603 B607
-            ["docker", "build", "-q", "-f", file, "-t", tag, "."],
-            cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", check=False,
-        )  # fmt: skip
-        if done.returncode != 0:
-            raise LabError(f"a imagem {tag} não foi criada: {done.stderr.strip()[-300:]}")
+        _build(tag, file)
+    _build(ANALYST_IMAGE, "lab/Dockerfile.analyst", "--build-arg",
+           f"AUDIDASH_IMAGE={IMAGES['AUDIDASH_IMAGE'][0]}")  # fmt: skip
+
+
+def _build(tag: str, file: str, *extra: str) -> None:
+    print(f"  imagem {tag}")
+    done = subprocess.run(  # nosec B603 B607
+        ["docker", "build", "-q", "-f", file, "-t", tag, *extra, "."],
+        cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", check=False,
+    )  # fmt: skip
+    if done.returncode != 0:
+        raise LabError(f"a imagem {tag} não foi criada: {done.stderr.strip()[-300:]}")
 
 
 def store_secret(lab: Lab, name: str, value: str) -> None:
@@ -115,13 +135,14 @@ def up() -> int:
         lab.save()
     renewed = not certificates_are_good()
     if renewed:
-        make_certificates()
+        make_certificates(lab)
+    copy_scripts()
     print("1/5 Imagens (a primeira vez leva alguns minutos)")
     build()
     print("2/5 Keycloak, e-mail e webhook")
     # New certificates are only read at the start.
     again = ("--force-recreate",) if renewed else ()
-    compose(lab, "up", "-d", *again, "keycloak", "mail", "webhook")
+    compose(lab, "up", "-d", *again, "keycloak", "mail", "webhook", "clouds")
     http = checks.client()
     web.wait_for(f"{web.IDP}/realms/master", http)
     keycloak.configure(http, lab)
@@ -196,7 +217,21 @@ def check() -> int:
         compose(lab, "restart", "server")
         web.wait_for(f"{web.PANEL}/healthz", checks.client())
 
-    return checks.run(lab, forget_attempts)
+    def analyst(order: dict[str, Any]) -> str:
+        return compose(lab, "run", "-T", "--rm", "analyst", typed=json.dumps(order)).stdout
+
+    def writes() -> str:
+        ask = (
+            "import ssl, urllib.request as u; c = ssl._create_unverified_context(); "
+            "print(u.urlopen('https://127.0.0.1/writes', context=c).read().decode())"
+        )
+        return compose(lab, "exec", "-T", "clouds", "python", "-c", ask).stdout
+
+    clouds = (
+        "Nuvens: 7 plugins acham os problemas da Azure e do Google, sem escrever nada",
+        lambda current: cloud_checks.check_clouds(current, analyst, writes),
+    )
+    return checks.run(lab, forget_attempts, (clouds,))
 
 
 def down() -> int:

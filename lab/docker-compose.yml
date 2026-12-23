@@ -70,5 +70,53 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Azure and Google, simulated. On a network of its own: only the analyst's computer sees it, and
+  # only there do these names mean the lab.
+  clouds:
+    image: ${AUDIDASH_IMAGE:?}
+    entrypoint: ["python", "/tls/clouds.py"]
+    healthcheck:
+      disable: true
+    volumes:
+      - ${LAB_STATE:?}/tls:/tls:ro
+      - ${LAB_ROOT:?}/plugins/tests/fixtures:/fixtures:ro
+    networks:
+      cloud:
+        aliases:
+          - management.azure.com
+          - graph.microsoft.com
+          - login.microsoftonline.com
+          - oauth2.googleapis.com
+          - cloudresourcemanager.googleapis.com
+          - storage.googleapis.com
+          - compute.googleapis.com
+          - iam.googleapis.com
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # The analyst's computer, started by `check` for one order at a time.
+  analyst:
+    image: ${LAB_ANALYST_IMAGE:?}
+    profiles: [analyst]
+    entrypoint: ["python", "/tls/analyst.py"]
+    healthcheck:
+      disable: true
+    environment:
+      HOME: /tmp
+    extra_hosts: ["panel.localhost:127.0.0.1"]
+    volumes:
+      - ${LAB_STATE:?}/tls/ca.pem:/usr/lib/ssl/cert.pem:ro
+      - ${LAB_STATE:?}/tls/analyst.py:/tls/analyst.py:ro
+      - ${LAB_ROOT:?}/plugins:/plugins:ro
+    networks: [edge, cloud]
+    tmpfs: [/tmp]
+    read_only: true
+    cap_drop: [ALL]
+    # Docker's own filter forbids the user namespaces the plugin sandbox is made of.
+    security_opt: ["seccomp=unconfined"]
+
 networks:
   lab: {}
+  cloud:
+    internal: true

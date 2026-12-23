@@ -53,11 +53,12 @@ def test_every_port_is_on_loopback_and_every_image_is_pinned() -> None:
     assert len(ports) == 5
     assert all(port.startswith("127.0.0.1:28") or port.startswith("127.0.0.1:29") for port in ports)
     for name, service in services.items():
-        if "image" in service and "AUDIDASH_IMAGE" not in service["image"]:
+        if "image" in service and "_IMAGE" not in service["image"]:
             assert re.search(r":[\w.]+@sha256:[0-9a-f]{64}$", service["image"]), name
         if "image" in service:
             assert service["cap_drop"] == ["ALL"], name
-            assert "no-new-privileges:true" in service["security_opt"], name
+            if name != "analyst":
+                assert "no-new-privileges:true" in service["security_opt"], name
 
 
 def test_the_lab_never_loosens_the_install_it_tests() -> None:
@@ -99,18 +100,33 @@ def test_each_run_invents_its_secrets_and_keeps_them_private(home: Path) -> None
     assert "lab/.state/" in ignored
 
 
-def test_the_ca_key_is_not_kept_and_the_certificate_is_only_for_lab_names(home: Path) -> None:
+def test_the_ca_key_is_not_kept_and_each_certificate_is_only_for_its_names(home: Path) -> None:
     from cryptography import x509
 
-    state.make_certificates()
+    lab = state.Lab()
+    state.make_certificates(lab)
     assert sorted(p.name for p in (home / "tls").iterdir()) == [
-        "ca.pem", "server.key", "server.pem", "webhook_sink.py",
+        "analyst.py", "ca.pem", "clouds.json", "clouds.key", "clouds.pem", "clouds.py",
+        "server.key", "server.pem", "webhook_sink.py",
     ]  # fmt: skip
-    cert = x509.load_pem_x509_certificate((home / "tls" / "server.pem").read_bytes())
-    names = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    assert all(
-        n.endswith((".localhost", ".lab.test")) for n in names.get_values_for_type(x509.DNSName)
-    )
+    for name, expected in (("server", state.NAMES), ("clouds", state.CLOUD_NAMES)):
+        cert = x509.load_pem_x509_certificate((home / "tls" / f"{name}.pem").read_bytes())
+        found = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        assert tuple(found.get_values_for_type(x509.DNSName)) == expected
+    # The clouds check the analyst's key; they never hold it.
+    assert "PRIVATE KEY" not in (home / "tls" / "clouds.json").read_text(encoding="utf-8")
+
+
+def test_the_real_cloud_names_mean_the_lab_only_for_the_analyst() -> None:
+    stack = _stack()
+    clouds, analyst = stack["services"]["clouds"], stack["services"]["analyst"]
+    assert tuple(clouds["networks"]["cloud"]["aliases"]) == state.CLOUD_NAMES
+    assert stack["networks"]["cloud"] == {"internal": True}
+    assert "ports" not in clouds and "ports" not in analyst
+    on_it = {n for n, s in stack["services"].items() if "cloud" in (s.get("networks") or [])}
+    assert on_it == {"clouds", "analyst"}
+    # Only the analyst lets go of Docker's own filter: the plugin sandbox needs it.
+    assert analyst["security_opt"] == ["seccomp=unconfined"] and analyst["cap_drop"] == ["ALL"]
 
 
 def test_only_the_person_without_a_second_factor_has_none() -> None:
@@ -163,12 +179,12 @@ def test_certificates_are_made_again_when_missing_or_about_to_expire(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert not state.certificates_are_good()
-    state.make_certificates()
+    state.make_certificates(state.Lab())
     assert state.certificates_are_good()
     (home / "tls" / "ca.pem").unlink()
     assert not state.certificates_are_good()
     monkeypatch.setattr(state, "VALID_DAYS", 6)
-    state.make_certificates()
+    state.make_certificates(state.Lab())
     assert not state.certificates_are_good()
 
 

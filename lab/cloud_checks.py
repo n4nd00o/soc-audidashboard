@@ -1,0 +1,96 @@
+"""The cloud plugins against the simulated clouds, through the real CLI and up to the dashboard."""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import secrets
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+
+from lab import checks, web
+from lab.state import Lab
+
+AZURE = ("azure-defender-plans", "azure-nsg-open", "azure-storage-public",
+         "azure-users-without-mfa")  # fmt: skip
+GCP = ("gcp-buckets-public", "gcp-firewall-open", "gcp-service-account-keys")
+Order = Callable[[dict[str, Any]], str]
+
+
+def _critical(http: httpx.Client, lab: Lab, path: str, data: dict[str, str], page: str) -> str:
+    """Send a form that may ask for the administrator's code again, as a person would answer."""
+    for _ in range(3):
+        answer = web.post(http, path, data, page)
+        if not answer.headers.get("location", "").startswith("/confirm"):
+            checks._expect(answer.status_code == 200, f"{path} respondeu {answer.status_code}")
+            return answer.text
+        code = {"totp": web.code(lab.admin_totp_secret), "next": page}
+        web.post(http, "/confirm", code, f"/confirm?next={page}")
+    raise checks.Failed(f"o painel não aceitou a confirmação para {path}")
+
+
+def _jobs(lab: Lab) -> list[dict[str, Any]]:
+    jobs = []
+    for name, customer in lab.clouds["azure"].items():
+        given = {f"azure_{k}": customer[v] for k, v in
+                 (("tenant_id", "tenant"), ("client_id", "client_id"),
+                  ("client_secret", "client_secret"))}  # fmt: skip
+        jobs.append({"asset": f"lab-azure-{name}", "type": "azure", "plugins": AZURE,
+                     "address": customer["subscription"], "credentials": given})  # fmt: skip
+    for name, customer in lab.clouds["gcp"].items():
+        key = {
+            "type": "service_account",
+            "client_email": customer["client_email"],
+            "private_key_id": "lab",
+            "private_key": customer["private_key"],
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }
+        jobs.append({"asset": f"lab-gcp-{name}", "type": "gcp", "plugins": GCP,
+                     "address": customer["project"],
+                     "credentials": {"gcp_service_account_key": json.dumps(key)}})  # fmt: skip
+    return jobs
+
+
+def _order(lab: Lab, jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    http = checks.local_admin(lab)
+    known = http.get(f"{web.PANEL}/assets").text
+    for job in jobs:
+        if job["asset"] not in known:
+            data = {"name": job["asset"], "address": job["address"], "asset_type": job["type"],
+                    "criticality": "medium", "tags": "lab"}  # fmt: skip
+            made = web.post(http, "/assets", data, "/assets")
+            checks._expect(made.status_code == 303, f"o ativo {job['asset']} não foi criado")
+    device = f"analista-{secrets.token_hex(3)}"
+    page = _critical(http, lab, "/devices/tokens", {"name": device}, "/devices")
+    invite = re.search(r'id="enroll-invite">([^<]+)<', page)
+    page = _critical(http, lab, "/cli-access/code", {}, "/cli-access")
+    code = re.search(r'data-login-code="([^"]+)"', page)
+    if invite is None or code is None:
+        raise checks.Failed("o painel não mostrou o convite ou o código da CLI")
+    return {"device": device, "invite": html.unescape(invite.group(1)).strip(),
+            "code": code.group(1), "jobs": jobs}  # fmt: skip
+
+
+def check_clouds(lab: Lab, analyst: Order, writes: Callable[[], str]) -> None:
+    jobs = _jobs(lab)
+    lines = [
+        json.loads(line) for line in analyst(_order(lab, jobs)).splitlines() if line.startswith("{")
+    ]
+    checks._expect(lines and "bubblewrap" in lines[0].get("sandbox", ""), "sem isolamento completo")
+    runs = {(r["asset"], r["plugin"]): r for r in lines[1:]}
+    checks._expect(len(runs) == 2 * (len(AZURE) + len(GCP)), f"só {len(runs)} execuções")
+    problems = []
+    for (asset, plugin), run in sorted(runs.items()):
+        found, weak = run["found"], asset.endswith("-weak")
+        if run["code"] != 0 or any("PARTIAL" in f for f in found):
+            problems.append(f"{plugin} em {asset}: {run['status']} {run['error'] or found}")
+        elif bool(found) is not weak:
+            problems.append(f"{plugin} em {asset}: achados {found}")
+    checks._expect(not problems, "; ".join(problems)[:600])
+    checks._expect(json.loads(writes()) == [], "um plugin tentou escrever na nuvem")
+    http = checks.local_admin(lab)
+    page = http.get(f"{web.PANEL}/findings").text
+    checks._expect("lab-azure-weak" in page or "lab-gcp-weak" in page, "nada chegou ao painel")
