@@ -106,7 +106,9 @@ server-side session ids in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=S
 30 min and absolute timeout 12 h; CSRF token on every state-changing request; role-based access
 control (RBAC) on every route; strict CSP/security headers (no inline scripts, no third-party
 JavaScript: charts are server-rendered SVG, htmx is vendored); every security-relevant action goes
-to a hash-chained audit log (`audidash-server audit verify`).
+to a hash-chained audit log (`audidash-server audit verify`). Each entry also has an HMAC seal with a
+key derived from `AUDIDASH_SECRET_KEY`, and a daily anchor file outside the database shows entries cut
+from the end. Entries newer than the last anchor can still be cut unnoticed.
 
 **Account page.** Changing the password asks for the current one and an unused TOTP code, and
 is rate limited and audited like a login; three wrong answers end that session, so a stolen one can

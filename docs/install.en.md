@@ -51,6 +51,7 @@ The installation code stops working as soon as the first administrator exists.
 | Start again | `docker compose up -d` |
 | Watch the logs | `docker compose logs -f server` |
 | Update to a new release | download the new `docker-compose.yml` and run `docker compose up -d` |
+| Back up and restore | see [Backup and restore](backup.en.md) |
 | Delete everything (data included) | `docker compose down -v` |
 
 Do not delete the `secrets` volume alone: the database password would be recreated and no

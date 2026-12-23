@@ -1,0 +1,79 @@
+# Backup e restauração
+
+[English](backup.en.md)
+
+Os comandos valem para a instalação do guia [Instalar em 10 minutos](install.md), rodados na pasta
+do `docker-compose.yml`, tanto no PowerShell quanto no terminal do Linux e do macOS.
+
+## Fazer o backup
+
+O servidor fica fora do ar por alguns segundos, para o banco e os arquivos saírem do mesmo instante.
+
+```bash
+docker compose stop
+```
+
+```bash
+docker run --rm --user 0 --network none --entrypoint sh -v audidash_db_data:/v/db_data:ro -v audidash_server_data:/v/server_data:ro -v audidash_secrets:/v/secrets:ro -v "${PWD}:/backup" $(docker compose images -q db) -c "umask 077 && tar -czf /backup/audidash-backup.tmp -C /v . && tar -tzf /backup/audidash-backup.tmp > /dev/null && mv /backup/audidash-backup.tmp /backup/audidash-backup.tar.gz"
+```
+
+```bash
+docker compose up -d
+```
+
+No Linux, o arquivo fica em nome do root. Para poder copiá-lo:
+
+```bash
+sudo chown "$USER" audidash-backup.tar.gz
+```
+
+Guarde o `audidash-backup.tar.gz` (e o `.env`, se você criou um) em outro lugar, **cifrado**: ele
+traz o banco inteiro e as chaves do servidor. Quem tiver esse arquivo tem o sistema todo.
+
+## Restaurar
+
+Em uma máquina nova, ponha o `docker-compose.yml` da **mesma versão** e o backup na mesma pasta. Na
+máquina antiga, apague antes a instalação atual com `docker compose down -v` (isso apaga os dados
+dela, então confira que o backup está aí).
+
+```bash
+docker compose create
+```
+
+```bash
+docker run --rm --user 0 --network none --entrypoint sh -v audidash_db_data:/v/db_data -v audidash_server_data:/v/server_data -v audidash_secrets:/v/secrets -v "${PWD}:/backup" $(docker compose images -q db) -c "if [ -e /v/db_data/PG_VERSION ]; then echo 'ja existe um banco aqui: nada foi restaurado'; exit 1; fi; tar -xzf /backup/audidash-backup.tar.gz -C /v"
+```
+
+```bash
+docker compose up -d
+```
+
+Depois confira a auditoria:
+
+```bash
+docker compose exec server audidash-server audit verify
+```
+
+## Se só o banco foi restaurado
+
+O servidor guarda, fora do banco, uma marca do último registro conferido da auditoria. Se você
+voltar só o banco para um momento anterior, a conferência avisa que registros foram apagados do fim,
+porque foram mesmo. Se foi você quem restaurou, aceite o banco restaurado:
+
+```bash
+docker compose exec server audidash-server audit accept-restore
+```
+
+O comando recusa uma auditoria alterada e deixa o aceite registrado na auditoria. Se você **não**
+restaurou nada, não aceite: trate como um possível ataque.
+
+A chave do servidor (`AUDIDASH_SECRET_KEY`) também sela a auditoria. Se ela for trocada à mão, a
+conferência passa a falhar desde o primeiro registro selado.
+
+## Levar a auditoria para fora
+
+```bash
+docker compose exec -T server audidash-server audit export
+```
+
+Escreve um registro por linha, em JSON. Com `--after-seq N`, só os registros depois do número `N`.

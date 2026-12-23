@@ -8,8 +8,10 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session as DbSession
 
-from audidash_server import clock
+from audidash_server import audit, clock
 from audidash_server.models import AlertDelivery, FindingEvent, FindingRecord, Run
+
+PURGE_ACTION = "retention.purge"
 
 
 @dataclass(frozen=True)
@@ -74,3 +76,25 @@ def purge(db: DbSession, retention_days: int, *, dry_run: bool = False) -> Purge
     return PurgeResult(
         cutoff=cutoff, runs=runs, findings=findings, events=events, alert_deliveries=alerts
     )
+
+
+def purge_and_record(db: DbSession, retention_days: int, *, automatic: bool) -> PurgeResult:
+    """Purge and audit it in the same transaction (caller commits)."""
+    result = purge(db, retention_days)
+    audit.record(
+        db,
+        action=PURGE_ACTION,
+        actor_user_id=None,
+        actor_device_id=None,
+        target="retention",
+        details={
+            "cutoff": result.cutoff.isoformat(),
+            "retention_days": retention_days,
+            "runs": result.runs,
+            "findings": result.findings,
+            "events": result.events,
+            "alert_deliveries": result.alert_deliveries,
+            "automatic": automatic,
+        },
+    )
+    return result

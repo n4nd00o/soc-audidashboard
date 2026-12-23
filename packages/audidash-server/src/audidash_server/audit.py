@@ -3,18 +3,21 @@
 `record()` only adds the entry to the caller's transaction (it never commits), so the audited
 action and its audit row become durable atomically. Chain order is the `seq` order.
 
-Limits, by design: the chain detects modified, deleted (except trailing) and reordered rows.
-Truncating the tail, or rewriting the whole table consistently, needs an external anchor.
+The chain alone detects modified, deleted (except trailing) and reordered rows. The seal and the
+anchor of audit_guard.py cover a rewrite of the whole table and a cut at the end.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session as DbSession
 
@@ -24,6 +27,7 @@ from audidash_server.models import AuditEntry
 GENESIS_HASH = "0" * 64
 # Arbitrary application-wide key for the PostgreSQL advisory lock that serializes writers.
 _CHAIN_LOCK_KEY = 0x41554449  # "AUDI"
+SEAL_KEY_OPTION = "audidash_audit_key"  # engine option set by db.open_engine
 _FORBIDDEN_KEY_PARTS = ("password", "secret", "token", "totp", "code", "evidence")
 
 
@@ -62,6 +66,21 @@ def _canonical(
 
 def _row_hash(prev_hash: str, canonical: str) -> str:
     return hashlib.sha256((prev_hash + canonical).encode()).hexdigest()
+
+
+def seal_key(secret_key: str) -> bytes:
+    """HKDF-SHA256(secret_key): the audit key, independent from every other use of it."""
+    kdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"audidash-audit-seal")
+    return kdf.derive(secret_key.encode("utf-8"))
+
+
+def seal(key: bytes, row_hash: str) -> str:
+    return hmac.new(key, row_hash.encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def _seal_for(db: DbSession, row_hash: str) -> str | None:
+    key = db.get_bind().get_execution_options().get(SEAL_KEY_OPTION)
+    return seal(key, row_hash) if isinstance(key, bytes) else None
 
 
 def _entry_hash(entry: AuditEntry) -> str:
@@ -112,6 +131,7 @@ def record(
         target=target,
         details=details,
     )
+    row_hash = _row_hash(prev_hash, canonical)
     entry = AuditEntry(
         at=at,
         actor_user_id=actor_user_id,
@@ -120,19 +140,39 @@ def record(
         target=target,
         details=details,
         prev_hash=prev_hash,
-        row_hash=_row_hash(prev_hash, canonical),
+        row_hash=row_hash,
+        seal=_seal_for(db, row_hash),
     )
     db.add(entry)
     db.flush()
     return entry
 
 
-def verify_chain(db: DbSession) -> int | None:
-    """Return the first `seq` whose link or content is wrong, or None if the chain is intact."""
+def _seal_ok(entry: AuditEntry, key: bytes) -> bool:
+    # Bytes: compare_digest refuses text outside ASCII, and this comes from the database.
+    expected = seal(key, entry.row_hash).encode()
+    return entry.seal is not None and hmac.compare_digest(entry.seal.encode(), expected)
+
+
+def verify_chain(
+    db: DbSession, *, key: bytes | None = None, legacy_hash: str = GENESIS_HASH
+) -> int | None:
+    """The first `seq` whose link, content or (with `key`) seal is wrong, None when intact.
+
+    `legacy_hash` is the hash of the last entry written before seals existed. Entries may lack a
+    seal only up to exactly that one: its number would prove nothing, since whoever writes to the
+    database chooses it, but its hash commits to everything before it.
+    """
     expected_prev = GENESIS_HASH
+    legacy = key is not None and legacy_hash != GENESIS_HASH
+    seq = 0
     rows = db.scalars(select(AuditEntry).order_by(AuditEntry.seq).execution_options(yield_per=1000))
     for entry in rows:
-        if entry.prev_hash != expected_prev or entry.row_hash != _entry_hash(entry):
-            return int(entry.seq)
+        seq = int(entry.seq)
+        if seq <= 0 or entry.prev_hash != expected_prev or entry.row_hash != _entry_hash(entry):
+            return seq
+        if key is not None and (entry.seal is not None if legacy else not _seal_ok(entry, key)):
+            return seq
         expected_prev = entry.row_hash
-    return None
+        legacy = legacy and entry.row_hash != legacy_hash
+    return seq if legacy else None  # the old entries we know about are not there

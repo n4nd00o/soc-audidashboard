@@ -12,13 +12,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 from starlette.responses import Response
 
-from audidash_server import audit
+from audidash_server import audit_guard
 from audidash_server.auth.csrf import csrf_protect
 from audidash_server.auth.rbac import require_role
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
 from audidash_server.db import get_session
 from audidash_server.models import AuditEntry, Device, Role, Session, User
+from audidash_server.settings import Settings
 from audidash_server.web.layout import page_context
 from audidash_server.web.paging import PAGE_SIZE, page_count, parse_page
 
@@ -95,5 +96,6 @@ def list_page(request: Request, db: Db, user: CurrentUser, sess: CurrentSession)
 
 @router.post("/verify")
 def verify(request: Request, db: Db, user: CurrentUser, sess: CurrentSession) -> Response:
-    bad_seq = audit.verify_chain(db)
-    return _render_page(request, db, user, sess, 1, verified=True, bad_seq=bad_seq)
+    settings: Settings = request.app.state.settings
+    verdict = audit_guard.check(db, settings)
+    return _render_page(request, db, user, sess, 1, verdict=verdict)
