@@ -1,19 +1,19 @@
 """Replacing the server key keeps authenticators, alert channels and the audit log working."""
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 from audidash_server import audit, audit_guard, cli, clock
-from audidash_server.alerts.secrets import decrypt_target, encrypt_target
+from audidash_server.alerts.secrets import TargetUnreadable, decrypt_target, encrypt_target
 from audidash_server.auth.totp import decrypt_totp_secret, encrypt_totp_secret
 from audidash_server.db import init_db, open_engine
 from audidash_server.models import AlertChannel, AlertChannelKind, AuditEntry, Role, User
 from audidash_server.secrets_files import add_secret_key, init_secrets
 from audidash_server.services import key_rotation
 from audidash_server.settings import Settings
-from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session as DbSession
@@ -30,7 +30,7 @@ def _with_key(settings: Settings, key: str, previous: str = "") -> Settings:
 
 
 @pytest.fixture
-def old(settings: Settings, app_client: TestClient) -> Settings:
+def old(settings: Settings) -> Settings:
     return _with_key(settings, OLD)
 
 
@@ -39,10 +39,20 @@ def new(settings: Settings) -> Settings:
     return _with_key(settings, NEW, OLD)
 
 
-def _open(settings: Settings) -> DbSession:
+@contextmanager
+def _open(settings: Settings) -> Iterator[DbSession]:
     engine = open_engine(settings)
     init_db(engine)
-    return DbSession(engine)
+    with DbSession(engine) as db:
+        yield db
+    engine.dispose()  # the command refuses to run while anyone else is connected
+
+
+def _rotate(db: DbSession, settings: Settings, **kwargs: bool) -> key_rotation.Rotation:
+    result = key_rotation.rotate(db, settings, **kwargs)
+    db.commit()
+    key_rotation.finish(settings)
+    return result
 
 
 @pytest.fixture
@@ -81,8 +91,7 @@ def _readable(db: DbSession, key: str) -> tuple[str, str]:
 @pytest.mark.usefixtures("filled")
 def test_everything_moves_to_the_new_key(new: Settings) -> None:
     with _open(new) as db:
-        result = key_rotation.rotate(db, new)
-        db.commit()
+        result = _rotate(db, new)
         assert (result.authenticators, result.channels, result.entries) == (1, 1, 3)
         assert _readable(db, NEW) == ("JBSWY3DPEHPK3PXP", WEBHOOK)
         with pytest.raises(ValueError):
@@ -97,10 +106,8 @@ def test_everything_moves_to_the_new_key(new: Settings) -> None:
 @pytest.mark.usefixtures("filled")
 def test_a_second_run_changes_nothing(new: Settings) -> None:
     with _open(new) as db:
-        key_rotation.rotate(db, new)
-        db.commit()
-        again = key_rotation.rotate(db, new)
-        db.commit()
+        _rotate(db, new)
+        again = _rotate(db, new)
         assert not again.changed
         assert audit_guard.check(db, new).total == 4
 
@@ -121,8 +128,7 @@ def test_a_forged_entry_is_not_given_a_good_seal(new: Settings) -> None:
     with _open(new) as db:
         db.execute(update(AuditEntry).where(AuditEntry.seq == 2).values(target="forjado"))
         db.commit()
-        key_rotation.rotate(db, new)
-        db.commit()
+        _rotate(db, new)
         assert audit_guard.check(db, new).bad_seq == 2
 
 
@@ -137,8 +143,7 @@ def test_a_rewritten_log_is_not_given_good_seals(new: Settings) -> None:
             entry.prev_hash = previous
             entry.row_hash = previous = audit._entry_hash(entry)
         db.commit()
-        key_rotation.rotate(db, new)
-        db.commit()
+        _rotate(db, new)
         assert audit_guard.check(db, new).bad_seq == 2
 
 
@@ -148,8 +153,7 @@ def test_one_unreadable_channel_does_not_block_the_change(new: Settings) -> None
         db.add(AlertChannel(name="quebrado", kind=AlertChannelKind.webhook,
                             target_enc=encrypt_target("https://x.example", OTHER)))  # fmt: skip
         db.commit()
-        result = key_rotation.rotate(db, new)
-        db.commit()
+        result = _rotate(db, new)
         assert (result.channels, result.unreadable) == (1, 1)
 
 
@@ -228,3 +232,116 @@ def test_a_wrong_previous_key_is_a_clear_error(
         monkeypatch.setenv(f"AUDIDASH_{name}", value)
     assert cli.main(["rotate-secret-key"]) == 2
     assert OTHER not in capsys.readouterr().err
+
+
+# --- found in review ----------------------------------------------------------------------
+
+
+def _seal_with(db: DbSession, key: str, target: str) -> None:
+    """Append an entry the way a program holding `key` would."""
+    entry = audit.record(db, action="asset.create", actor_user_id=None, actor_device_id=None,
+                         target=target, details={})  # fmt: skip
+    entry.seal = audit.seal(audit.seal_key(key), entry.row_hash)
+    db.commit()
+
+
+@pytest.mark.usefixtures("filled")
+def test_a_leaked_old_key_is_worth_nothing_after_the_change(new: Settings) -> None:
+    with _open(new) as db:
+        _rotate(db, new)
+        _seal_with(db, OLD, "forjado")
+        first = db.scalars(select(AuditEntry).order_by(AuditEntry.seq)).first()
+        assert first is not None
+        good = first.seal
+        first.seal = audit.seal(audit.seal_key(OLD), first.row_hash)
+        channel = db.scalars(select(AlertChannel)).one()
+        channel.target_enc = encrypt_target("https://evil.example", OLD)
+        db.commit()
+        assert not _rotate(db, new).changed  # the next restart
+        first.seal = good
+        db.commit()
+        assert audit_guard.check(db, new).bad_seq == 5
+        with pytest.raises(TargetUnreadable):
+            decrypt_target(channel.target_enc, NEW)
+
+
+@pytest.mark.usefixtures("filled")
+def test_only_the_key_in_use_is_accepted_not_every_older_one(new: Settings) -> None:
+    with _open(new) as db:
+        _rotate(db, new)
+        third = _with_key(new, "t" * 64)
+        third._older_keys = (SecretStr(NEW), SecretStr(OLD))
+        _seal_with(db, OLD, "forjado")
+        _rotate(db, third)
+        assert audit_guard.check(db, third).bad_seq == 5
+
+
+@pytest.mark.usefixtures("filled")
+def test_a_restored_older_database_moves_only_when_asked(new: Settings) -> None:
+    key_rotation.finish(new)  # this server already uses the new key; its database went back
+    with _open(new) as db:
+        assert not _rotate(db, new).changed
+        assert _rotate(db, new, after_restore=True).changed
+        assert audit_guard.check(db, new).ok
+
+
+@pytest.mark.usefixtures("filled")
+def test_forgetting_the_previous_key_is_an_error(old: Settings, new: Settings) -> None:
+    key_rotation.finish(old)
+    alone = _with_key(new, NEW)
+    with _open(alone) as db, pytest.raises(key_rotation.WrongKeyError):
+        key_rotation.rotate(db, alone)
+
+
+@pytest.mark.usefixtures("filled")
+def test_until_the_data_moves_the_commands_use_the_key_it_is_under(
+    old: Settings, new: Settings
+) -> None:
+    assert key_rotation.in_use(new).secret_key.get_secret_value() == NEW  # nothing recorded yet
+    key_rotation.finish(old)
+    assert key_rotation.in_use(new).secret_key.get_secret_value() == OLD
+    with _open(new) as db:
+        _rotate(db, new)
+    assert key_rotation.in_use(new).secret_key.get_secret_value() == NEW
+
+
+@pytest.mark.usefixtures("filled")
+def test_a_failure_halfway_changes_nothing(new: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_args: Any) -> Any:
+        raise RuntimeError("power")
+
+    monkeypatch.setattr(key_rotation, "_seals", broken)
+    with _open(new) as db, pytest.raises(RuntimeError):
+        key_rotation.rotate(db, new)
+    with _open(new) as db:
+        assert _readable(db, OLD) == ("JBSWY3DPEHPK3PXP", WEBHOOK)
+
+
+def test_a_key_file_is_never_left_half_written(
+    key_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(_fd: int) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("os.fsync", full)
+    with pytest.raises(OSError):
+        add_secret_key(key_dir)
+    assert sorted(p.name for p in key_dir.iterdir() if p.name.startswith("secret_key")) == [
+        "secret_key"
+    ]
+
+
+def test_the_command_refuses_while_the_server_is_connected(
+    filled: None, new: Settings, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    for name, value in (("DATABASE_URL", new.database_url), ("DATA_DIR", str(new.data_dir)),
+                        ("DEV_MODE", "1"), ("CA_PASSPHRASE", "x" * 32), ("SECRET_KEY", NEW),
+                        ("SECRET_KEY_PREVIOUS", OLD)):  # fmt: skip
+        monkeypatch.setenv(f"AUDIDASH_{name}", value)
+    monkeypatch.setattr(key_rotation, "WAIT_SECONDS", 0.0)
+    monkeypatch.setattr(key_rotation, "_others_connected", lambda _db: 1)
+    assert cli.main(["rotate-secret-key"]) == 2
+    assert "pare o servidor" in capsys.readouterr().err
+    monkeypatch.setattr(key_rotation, "_others_connected", lambda _db: 0)
+    assert cli.main(["rotate-secret-key"]) == 0
+    assert "1 autenticadores" in capsys.readouterr().out
