@@ -46,7 +46,7 @@ def _jobs(lab: Lab) -> list[dict[str, Any]]:
             "client_email": customer["client_email"],
             "private_key_id": "lab",
             "private_key": customer["private_key"],
-            "token_uri": "https://oauth2.googleapis.com/token",
+            "token_uri": "https://oauth2.googleapis.com/token",  # nosec B105
         }
         jobs.append({"asset": f"lab-gcp-{name}", "type": "gcp", "plugins": GCP,
                      "address": customer["project"],

@@ -50,7 +50,8 @@ def _recorded(name: str) -> Any:
 def _give(audience: str, customer: str) -> Answer:
     token = secrets.token_urlsafe(32)
     TOKENS[token] = (audience, customer)
-    return 200, {"access_token": token, "token_type": "Bearer", "expires_in": 3600}
+    answer = {"access_token": token, "token_type": "Bearer", "expires_in": 3600}  # nosec B105
+    return 200, answer
 
 
 def _azure_login(path: str, form: dict[str, str]) -> Answer:
