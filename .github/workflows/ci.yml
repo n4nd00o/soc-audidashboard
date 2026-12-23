@@ -475,12 +475,35 @@ jobs:
       - name: Replace the server key with the commands of docs/backup.md
         run: |
           eval "$(grep -F -- "--new-secret-key" ../../docs/backup.md)"
-          eval "$(grep -F -- "--force-recreate server" ../../docs/backup.md)"
+          docker compose stop server
+          docker compose up -d
           curl -fsS --cacert "$RUNNER_TEMP/ca.crt" --retry 60 --retry-all-errors \
             --retry-delay 2 https://localhost:8443/healthz
-          docker compose logs --no-color server | grep -c "chave do servidor trocada"
+          docker compose logs --no-color migrate | grep -c "chave do servidor trocada"
           docker compose exec -T server audidash-server audit verify
           docker compose exec -T server audidash-server audit export | grep -c server.key_change
+
+      - name: The server's database account cannot rewrite the audit log, nor find the owner's password
+        run: |
+          docker compose exec -T server python - <<'PY'
+          from pathlib import Path
+          from sqlalchemy import text
+          from sqlalchemy.exc import ProgrammingError
+          from audidash_server.db import make_engine
+          from audidash_server.settings import Settings
+
+          engine = make_engine(Settings().database_url)
+          for statement in ("DELETE FROM audit_log", "CREATE TABLE extra (id int)"):
+              with engine.connect() as connection:
+                  assert connection.scalar(text("SELECT current_user")) == "audidash_app"
+                  try:
+                      connection.execute(text(statement))
+                  except ProgrammingError:
+                      continue
+                  raise SystemExit(f"allowed: {statement}")
+          names = sorted(path.name for path in Path("/secrets").iterdir())
+          assert names == ["ca_passphrase", "database_password", "proxy_secret", "secret_key"], names
+          PY
 
       - name: Logs on failure
         if: failure()

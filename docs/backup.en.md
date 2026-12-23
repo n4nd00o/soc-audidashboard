@@ -58,21 +58,27 @@ docker compose exec server audidash-server audit verify
 
 The server keeps, outside the database, a mark of the last audit entry it checked. If you take only
 the database back in time, the check says that entries were removed from the end, because they were.
-If you did the restore, accept the restored database:
+If you did the restore, follow the steps below.
 
-```bash
-docker compose exec server audidash-server audit accept-restore
-```
-
-If the server key was replaced after that backup, first move the data to the current key, with the server
-stopped:
+First move the data to the server's current key, with the server stopped. If the key was never
+replaced, the command only says there is nothing to do:
 
 ```bash
 docker compose stop server
 ```
 
 ```bash
-docker compose run --rm server audidash-server rotate-secret-key --after-restore
+docker compose run --rm migrate rotate-secret-key --after-restore
+```
+
+```bash
+docker compose up -d
+```
+
+Then accept the restored audit log:
+
+```bash
+docker compose exec server audidash-server audit accept-restore
 ```
 
 `accept-restore` refuses an altered log and records the acceptance in it. If you did **not** restore
@@ -81,7 +87,7 @@ anything, do not accept it: treat it as a possible attack.
 ## Replace the server key
 
 The key encrypts authenticators and alert channels and seals the audit log. **Back up first** and run
-the two commands one after the other, with nothing in between. Passwords, sessions and devices do not
+the three commands one after the other, with nothing in between. Passwords, sessions and devices do not
 change.
 
 ```bash
@@ -89,11 +95,16 @@ docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets
 ```
 
 ```bash
-docker compose up -d --force-recreate server
+docker compose stop server
 ```
 
-When it starts, the server moves everything to the new key at once: all of it or none of it. To
-check, run `docker compose exec server audidash-server audit verify`. The old keys stay in the private
+```bash
+docker compose up -d
+```
+
+Before the server starts, the `migrate` step moves everything to the new key at once: all of it or none
+of it. If it fails, the server does not start and `docker compose logs migrate` says why. To check,
+run `docker compose exec server audidash-server audit verify`. The old keys stay in the private
 volume only to open old backups: the running server no longer accepts them.
 
 **If somebody saw the server's files, replacing the key is not enough.** They may already have copied

@@ -58,21 +58,28 @@ docker compose exec server audidash-server audit verify
 
 O servidor guarda, fora do banco, uma marca do último registro conferido da auditoria. Se você
 voltar só o banco para um momento anterior, a conferência avisa que registros foram apagados do fim,
-porque foram mesmo. Se foi você quem restaurou, aceite o banco restaurado:
+porque foram mesmo. Se foi você quem
+restaurou, siga os passos abaixo.
 
-```bash
-docker compose exec server audidash-server audit accept-restore
-```
-
-Se a chave do servidor foi trocada depois desse backup, passe antes os dados para a chave atual, com o
-servidor parado:
+Primeiro, passe os dados para a chave atual do servidor, com ele parado. Se a chave nunca foi
+trocada, o comando só diz que não há nada a fazer:
 
 ```bash
 docker compose stop server
 ```
 
 ```bash
-docker compose run --rm server audidash-server rotate-secret-key --after-restore
+docker compose run --rm migrate rotate-secret-key --after-restore
+```
+
+```bash
+docker compose up -d
+```
+
+Depois, aceite a auditoria restaurada:
+
+```bash
+docker compose exec server audidash-server audit accept-restore
 ```
 
 O `accept-restore` recusa uma auditoria alterada e deixa o aceite registrado na auditoria. Se você **não**
@@ -81,17 +88,22 @@ restaurou nada, não aceite: trate como um possível ataque.
 ## Trocar a chave do servidor
 
 A chave cifra os autenticadores e os canais de alerta e sela a auditoria. **Faça um backup antes** e
-rode os dois comandos em seguida, sem nada entre eles. Senhas, sessões e dispositivos não mudam.
+rode os três comandos em seguida, sem nada entre eles. Senhas, sessões e dispositivos não mudam.
 
 ```bash
 docker compose run --rm --no-deps --entrypoint audidash-server init init-secrets --dir /secrets --new-secret-key
 ```
 
 ```bash
-docker compose up -d --force-recreate server
+docker compose stop server
 ```
 
-Ao iniciar, o servidor passa tudo para a chave nova de uma vez: ou tudo muda, ou nada muda. Para
+```bash
+docker compose up -d
+```
+
+Antes de o servidor subir, a etapa `migrate` passa tudo para a chave nova de uma vez: ou tudo muda, ou
+nada muda. Se ela falhar, o servidor não sobe, e `docker compose logs migrate` mostra o motivo. Para
 conferir, rode `docker compose exec server audidash-server audit verify`. As chaves antigas continuam
 no volume privado só para abrir backups antigos: o servidor em uso não as aceita mais.
 

@@ -9,11 +9,15 @@ SHARED_DIR="${DATA_DIR}/proxy"
 API_HOSTS="${AUDIDASH_API_HOSTS:-localhost,127.0.0.1}"
 DASHBOARD_HOSTS="${AUDIDASH_DASHBOARD_HOSTS:-localhost,127.0.0.1}"
 
-echo "entrypoint: applying database migrations"
-python -c 'from audidash_server.db import run_migrations; from audidash_server.settings import Settings; run_migrations(Settings().database_url)'
+# The single-file install prepares the database in its own container, with the owner's account
+# (audidash-server prepare-database); here the server has only its own.
+if [ "${AUDIDASH_DATABASE_PREPARED:-0}" != 1 ]; then
+    echo "entrypoint: applying database migrations"
+    python -c 'from audidash_server.db import run_migrations; from audidash_server.settings import Settings; run_migrations(Settings().database_url)'
 
-# Does nothing unless the server key was replaced (docs/backup.md).
-audidash-server rotate-secret-key
+    # Does nothing unless the server key was replaced (docs/backup.md).
+    audidash-server rotate-secret-key
+fi
 
 echo "entrypoint: ensuring the internal CA exists"
 audidash-server init-ca

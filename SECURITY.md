@@ -198,6 +198,14 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
   undo a leak: `docs/backup.md` says what else to replace. / A chave do servidor pode ser
   trocada sem perder autenticadores, canais nem a auditoria.
 
+### Database accounts / Contas do banco
+In the single-file install the database owner's password goes only to `migrate`, a container that
+updates the tables, sets the server's rights and ends. The server signs in as `audidash_app`: it adds
+audit entries but cannot change or delete them, and cannot touch the schema, roles, files or programs
+of the database. Its secrets volume holds only what it uses. The source install (`deploy/.env`) keeps
+one account and is meant for development. / O servidor usa uma conta do banco que não altera a
+auditoria nem a estrutura, e não recebe a senha da conta dona.
+
 ### Critical actions / Ações críticas
 - **Fresh second factor.** Creating, changing, disabling or resetting an account, issuing a device
   invite or a CLI code, revoking a device, approving a plugin and changing the alerts need a

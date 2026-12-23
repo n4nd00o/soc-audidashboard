@@ -127,7 +127,7 @@ def test_init_secrets_prints_only_fixed_names(
 ) -> None:
     assert cli.main(["init-secrets", "--dir", str(tmp_path / "s")]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines == [f"init-secrets: created {name}" for name in NAMES]
+    assert lines == [f"init-secrets: created {name}" for name in (*NAMES, "database_app_password")]
     from audidash_server import secrets_files
 
     assert secrets_files.init_secrets(tmp_path / "s") == set()  # names created this time

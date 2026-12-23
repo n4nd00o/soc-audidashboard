@@ -13,7 +13,13 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
 # File name -> what it protects. Names only: values are never printed.
-SECRET_FILES = ("secret_key", "proxy_secret", "ca_passphrase", "database_password")
+SECRET_FILES = (
+    "secret_key",
+    "proxy_secret",
+    "ca_passphrase",
+    "database_password",
+    "database_app_password",
+)
 MAX_SECRET_BYTES = 4096
 TOKEN_BYTES = 48  # token_urlsafe(48) -> 64 characters, above MIN_SECRET_LENGTH
 
@@ -97,23 +103,41 @@ def with_password(url: str, password: str) -> str:
     return urlunsplit(parts._replace(netloc=netloc))
 
 
-def share_secret(directory: Path, name: str, dest_dir: Path) -> bool:
-    """Copy the secret ``name`` alone into ``dest_dir`` (one service's volume); True if written."""
+def share_secret(directory: Path, name: str, dest_dir: Path, dest_name: str = "") -> bool:
+    """Copy the secret ``name`` alone into ``dest_dir`` (one service's volume); True if written.
+
+    ``dest_name`` is the name the service knows it by, when it is another one.
+    """
+    dest_name = dest_name or name
     value = read_secret(directory, name)
     if value is None:
         raise SecretFileError(f"secret file {name} is missing")
     dest_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
-        if read_secret(dest_dir, name) == value:
+        if read_secret(dest_dir, dest_name) == value:
             return False
     except SecretFileError:
         pass  # empty or broken copy: replaced below
-    temp = dest_dir / f".{name}.{secrets.token_hex(8)}.tmp"
+    temp = dest_dir / f".{dest_name}.{secrets.token_hex(8)}.tmp"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(value)
-    os.replace(temp, dest_dir / name)
+    target = dest_dir / dest_name
+    if target.exists():
+        target.chmod(0o600)  # Windows refuses to replace a read-only file
+    os.replace(temp, target)
     return True
+
+
+def share_server(directory: Path, server_dir: Path) -> bool:
+    """What the running server needs, and no more: the current key and its own database account."""
+    copies = (
+        (secret_key_files(directory)[0], "secret_key"),
+        ("proxy_secret", "proxy_secret"),
+        ("ca_passphrase", "ca_passphrase"),
+        ("database_app_password", "database_password"),
+    )
+    return any([share_secret(directory, name, server_dir, known) for name, known in copies])
 
 
 def share_proxy_secret(directory: Path, proxy_dir: Path) -> bool:

@@ -71,8 +71,13 @@ services:
       retries: 20
     networks: [backend]
 
-  server:
+  # Uses the database owner's account to update the tables and set what the server may do, then
+  # ends. The server itself never sees that password.
+  migrate:
     <<: [*hardening, *image]
+    restart: "no"
+    entrypoint: ["audidash-server"]
+    command: ["prepare-database", "--server-dir", "/server-secret"]
     depends_on:
       init:
         condition: service_completed_successfully
@@ -81,6 +86,28 @@ services:
     environment:
       AUDIDASH_SECRETS_DIR: /secrets
       AUDIDASH_DATABASE_URL: postgresql+psycopg://audidash@db:5432/audidash
+      AUDIDASH_DATA_DIR: /data
+    volumes:
+      - server_data:/data
+      - secrets:/secrets:ro
+      - server_secret:/server-secret
+    tmpfs:
+      - /tmp
+    networks: [backend]
+
+  server:
+    <<: [*hardening, *image]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      AUDIDASH_SECRETS_DIR: /secrets
+      AUDIDASH_DATABASE_URL: postgresql+psycopg://audidash_app@db:5432/audidash
+      AUDIDASH_DATABASE_PREPARED: "1"
       AUDIDASH_DATA_DIR: /data
       AUDIDASH_PUBLIC_DASHBOARD_URL: ${AUDIDASH_PUBLIC_DASHBOARD_URL:-https://localhost:8443}
       AUDIDASH_RETENTION_DAYS: ${AUDIDASH_RETENTION_DAYS:-365}
@@ -91,7 +118,7 @@ services:
     volumes:
       - server_data:/data
       - proxy_shared:/data/proxy
-      - secrets:/secrets:ro
+      - server_secret:/secrets:ro
     tmpfs:
       - /tmp
     networks: [backend]
@@ -140,3 +167,4 @@ volumes:
   secrets:
   proxy_secret:
   db_secret:
+  server_secret:

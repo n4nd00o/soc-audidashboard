@@ -36,9 +36,9 @@ from audidash_server.ca import (
     replace_ca,
     server_cert_problem,
 )
-from audidash_server.db import init_db, open_engine
+from audidash_server.db import init_db, open_engine, run_migrations
 from audidash_server.models import Role, User
-from audidash_server.services import audit_export, key_rotation, retention
+from audidash_server.services import audit_export, db_access, key_rotation, retention
 from audidash_server.services.enrollment import create_enrollment_token
 from audidash_server.settings import Settings
 from audidash_server.web import device_queries as dq
@@ -541,6 +541,12 @@ def build_parser() -> argparse.ArgumentParser:
     secrets_cmd.add_argument(
         "--db-dir", type=Path, help="also copy database_password alone here (the database's volume)"
     )
+    prepare_cmd = sub.add_parser(
+        "prepare-database", help="migrate, move to a new key, set the server's account"
+    )
+    prepare_cmd.add_argument(
+        "--server-dir", type=Path, required=True, help="then copy the server's own secrets here"
+    )
     secrets_cmd.add_argument(
         "--new-secret-key", action="store_true", help="only create the next server key"
     )
@@ -648,6 +654,34 @@ def rotate_secret_key(*, after_restore: bool = False) -> int:
     return 0
 
 
+def prepare_database(server_dir: Path) -> int:
+    """Everything that needs the database owner, before the server starts with its own account."""
+    try:
+        settings = _production_settings()
+        if settings.secrets_dir is None:
+            raise ValueError("AUDIDASH_SECRETS_DIR is missing")
+        password = secrets_files.read_secret(settings.secrets_dir, "database_app_password")
+        if password is None:
+            raise ValueError("secret file database_app_password is missing")
+        run_migrations(settings.database_url)
+        moved = rotate_secret_key()
+        if moved != 0:
+            return moved
+        with _db(settings) as db:
+            db_access.grant(db, password)
+            db.commit()
+        # Last: a server that restarts meanwhile must not find a key its data is not under yet.
+        secrets_files.share_server(settings.secrets_dir, server_dir)
+    except OSError as exc:
+        return _fail(f"não foi possível gravar os segredos do servidor ({type(exc).__name__})")
+    except ValueError as exc:
+        return _fail(str(exc))
+    except SQLAlchemyError as exc:
+        return _fail(f"não foi possível preparar o banco ({type(exc).__name__})")
+    print("banco preparado")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "create-admin":
@@ -676,6 +710,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.new_secret_key:
             return new_secret_key(args.dir)
         return init_secrets(args.dir, args.proxy_dir, args.db_dir)
+    if args.command == "prepare-database":
+        return prepare_database(args.server_dir)
     if args.command == "rotate-secret-key":
         return rotate_secret_key(after_restore=args.after_restore)
     if args.command == "create-enrollment-token":
