@@ -113,7 +113,9 @@ def _run(job: dict[str, Any], plugin: str, plugins: str) -> dict[str, Any]:
     except ValueError:
         result = {}
     found = [[f["id"], f.get("item_key") or ""] for f in (result.get("findings") or [])]
+    evidence = " ".join(str(f.get("evidence") or "") for f in (result.get("findings") or []))
     return {"asset": job["asset"], "plugin": plugin, "code": code, "found": found,
+            "evidence": evidence,
             "status": result.get("status"), "error": err.strip()[-300:]}  # fmt: skip
 
 

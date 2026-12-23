@@ -133,7 +133,7 @@ def up() -> int:
     lab = load()
     if lab is None:
         lab = Lab()
-        lab.save()
+    lab.save()  # also what a lab from an older version did not have yet
     renewed = not certificates_are_good()
     if renewed:
         make_certificates(lab)

@@ -1,7 +1,8 @@
 """The Windows plugins against a disposable Windows (Windows Sandbox), over WinRM with HTTPS.
 
-The CLI runs on this computer, as an analyst's would, but in a process of its own with its own
-settings folder and a keyring in memory: nothing of the person who runs the lab is read or changed.
+The CLI runs on this computer, as an analyst's would, but in a process of its own, with its own
+settings folder and a keyring in memory. Like any plugin run on Windows, it leaves AudiDashboard's
+AppContainer profile and Python copy in %LOCALAPPDATA%; nothing else of this computer changes.
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ def start() -> None:
     program = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "WindowsSandbox.exe"
     if sys.platform != "win32" or not program.is_file():
         raise RuntimeError("esta parte precisa do Windows Sandbox (Windows 10 ou 11 Pro)")
+    if reachable():
+        return  # already open: a second one is refused, and this one's password would be lost
     TARGET.parent.mkdir(parents=True, exist_ok=True)
     TARGET.unlink(missing_ok=True)
     file = STATE / "windows" / "lab.wsb"
@@ -124,14 +127,18 @@ def check_windows(lab: Lab) -> None:
         "winrm": {"user": machine["user"], "certificate": machine["certificate"]},
         "plugins": PLUGINS,
     }
-    runs = {r["plugin"]: r for r in _analyst(cloud_checks._order(lab, [job]))[1:]}
+    lines = _analyst(cloud_checks._order(lab, [job]))
+    sandbox = lines[0].get("sandbox", "") if lines else ""
+    checks._expect("isolamento: ativo" in sandbox, f"os plugins rodaram sem isolamento: {sandbox}")
+    runs = {r["plugin"]: r for r in lines[1:]}
     checks._expect(set(runs) == set(PLUGINS), f"só {len(runs)} execuções")
     bad = [f"{p}: {r['status']} {r['error']}" for p, r in runs.items() if r["code"] != 0]
     checks._expect(not bad, "; ".join(bad)[:600])
     found = {p: {i for i, _item in r["found"]} for p, r in runs.items()}
     # What is true of every Windows Sandbox prepared by setup.ps1.
-    checks._expect(
-        "WIN-ADM-MEMBERS" in found["windows-local-admins"], "faltou o administrador novo"
-    )
+    evidence = runs["windows-local-admins"]["evidence"]
+    checks._expect(machine["user"] in evidence, "faltou o administrador que o laboratório criou")
     checks._expect("WIN-RDP-ENABLED" in found["windows-smbv1-rdp-nla"], "faltou o acesso remoto")
     checks._expect(not found["windows-defender-firewall"], "o firewall dele está ligado")
+    rows = cloud_checks.findings_on_the_dashboard(lab, str(job["asset"]))
+    checks._expect(rows > 0, "nenhum achado chegou ao painel")

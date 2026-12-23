@@ -59,8 +59,7 @@ def test_every_port_is_on_loopback_and_every_image_is_pinned() -> None:
             assert re.search(r":[\w.]+@sha256:[0-9a-f]{64}$", service["image"]), name
         if "image" in service:
             assert service["cap_drop"] == ["ALL"], name
-            if name != "analyst":
-                assert "no-new-privileges:true" in service["security_opt"], name
+            assert "no-new-privileges:true" in service["security_opt"], name
 
 
 def test_the_lab_never_loosens_the_install_it_tests() -> None:
@@ -134,7 +133,7 @@ def test_the_real_cloud_names_mean_the_lab_only_for_the_analyst() -> None:
     assert on_it == {"clouds", "aws", "analyst"}
     assert tuple(stack["services"]["aws"]["networks"]["cloud"]["aliases"]) == state.AWS_NAMES
     # Only the analyst lets go of Docker's own filter: the plugin sandbox needs it.
-    assert analyst["security_opt"] == ["seccomp=unconfined"] and analyst["cap_drop"] == ["ALL"]
+    assert analyst["security_opt"][1:] == ["seccomp=unconfined"] and analyst["cap_drop"] == ["ALL"]
 
 
 def test_only_the_person_without_a_second_factor_has_none() -> None:

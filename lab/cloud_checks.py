@@ -116,6 +116,17 @@ def check_clouds(
             problems.append(f"{plugin} em {asset}: achados {found}")
     checks._expect(not problems, "; ".join(problems)[:600])
     checks._expect(json.loads(writes()) == [], "um plugin tentou escrever na Azure ou no Google")
+    for job in jobs:
+        weak, rows = job["asset"].endswith("-weak"), findings_on_the_dashboard(lab, job["asset"])
+        checks._expect(bool(rows) is weak, f"o painel mostra {rows} achados de {job['asset']}")
+
+
+def findings_on_the_dashboard(lab: Lab, asset: str) -> int:
+    """How many findings of this asset a person sees: its name alone proves nothing."""
     http = checks.local_admin(lab)
-    page = http.get(f"{web.PANEL}/findings").text
-    checks._expect("lab-azure-weak" in page or "lab-gcp-weak" in page, "nada chegou ao painel")
+    listed = http.get(f"{web.PANEL}/findings").text
+    option = re.search(rf'<option value="([0-9a-f-]{{36}})"[^>]*>\s*{re.escape(asset)}\s*<', listed)
+    if option is None:
+        raise checks.Failed(f"o ativo {asset} não está no filtro do painel")
+    page = http.get(f"{web.PANEL}/findings", params={"asset": option.group(1)}).text
+    return len(set(re.findall(r"/findings/([0-9a-f-]{36})", page)))

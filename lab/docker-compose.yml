@@ -136,7 +136,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     # Docker's own filter forbids the user namespaces the plugin sandbox is made of.
-    security_opt: ["seccomp=unconfined"]
+    security_opt: ["no-new-privileges:true", "seccomp=unconfined"]
 
 networks:
   lab: {}
