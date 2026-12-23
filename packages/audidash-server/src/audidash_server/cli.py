@@ -541,8 +541,12 @@ def build_parser() -> argparse.ArgumentParser:
     secrets_cmd.add_argument(
         "--db-dir", type=Path, help="also copy database_password alone here (the database's volume)"
     )
-    secrets_cmd.add_argument("--server-dir", type=Path, help="copy the server's own secrets here")
-    sub.add_parser("prepare-database", help="migrate, move to a new key, set the server's account")
+    prepare_cmd = sub.add_parser(
+        "prepare-database", help="migrate, move to a new key, set the server's account"
+    )
+    prepare_cmd.add_argument(
+        "--server-dir", type=Path, required=True, help="then copy the server's own secrets here"
+    )
     secrets_cmd.add_argument(
         "--new-secret-key", action="store_true", help="only create the next server key"
     )
@@ -590,21 +594,13 @@ def setup_code() -> int:
     return 0
 
 
-def init_secrets(
-    directory: Path,
-    proxy_dir: Path | None = None,
-    db_dir: Path | None = None,
-    server_dir: Path | None = None,
-) -> int:
+def init_secrets(directory: Path, proxy_dir: Path | None = None, db_dir: Path | None = None) -> int:
     """Create each missing secret file; names only are printed, never values."""
     copies = [(d, n, who) for d, n, who in ((proxy_dir, "proxy_secret", "proxy"),
               (db_dir, "database_password", "database")) if d is not None]  # fmt: skip
     try:
         created = secrets_files.init_secrets(directory)
         shared = [(n, who, secrets_files.share_secret(directory, n, d)) for d, n, who in copies]
-        if server_dir is not None:
-            written = secrets_files.share_server(directory, server_dir)
-            shared.append(("the server's secrets", "server", written))
     except (OSError, secrets_files.SecretFileError) as exc:
         print(f"init-secrets: {exc}", file=sys.stderr)
         return 1
@@ -658,7 +654,7 @@ def rotate_secret_key(*, after_restore: bool = False) -> int:
     return 0
 
 
-def prepare_database() -> int:
+def prepare_database(server_dir: Path) -> int:
     """Everything that needs the database owner, before the server starts with its own account."""
     try:
         settings = _production_settings()
@@ -674,6 +670,10 @@ def prepare_database() -> int:
         with _db(settings) as db:
             db_access.grant(db, password)
             db.commit()
+        # Last: a server that restarts meanwhile must not find a key its data is not under yet.
+        secrets_files.share_server(settings.secrets_dir, server_dir)
+    except OSError as exc:
+        return _fail(f"não foi possível gravar os segredos do servidor ({type(exc).__name__})")
     except ValueError as exc:
         return _fail(str(exc))
     except SQLAlchemyError as exc:
@@ -709,9 +709,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "init-secrets":
         if args.new_secret_key:
             return new_secret_key(args.dir)
-        return init_secrets(args.dir, args.proxy_dir, args.db_dir, args.server_dir)
+        return init_secrets(args.dir, args.proxy_dir, args.db_dir)
     if args.command == "prepare-database":
-        return prepare_database()
+        return prepare_database(args.server_dir)
     if args.command == "rotate-secret-key":
         return rotate_secret_key(after_restore=args.after_restore)
     if args.command == "create-enrollment-token":
