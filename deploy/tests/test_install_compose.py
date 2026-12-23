@@ -200,3 +200,4 @@ def test_both_installs_offer_the_same_alert_and_sso_settings() -> None:
     env = _compose()["services"]["server"]["environment"]
     secret = {"AUDIDASH_OIDC_CLIENT_SECRET", "AUDIDASH_SMTP_PASSWORD"}
     assert wanted - set(env) == secret  # those two live in the private volume
+    assert "AUDIDASH_SSO_SESSION_HOURS" in wanted  # documented, so it must reach the server
