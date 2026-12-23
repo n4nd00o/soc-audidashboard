@@ -6,6 +6,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- Final audit, server: a run that warned about a failed check, came with a partial result or was older than
+  the data already received no longer closes findings (a host that was down looked fixed); a finding marked
+  as resolved opens again if it is still there; request bodies are limited before sign-in; disabling
+  someone ends their sessions, and their unused invites stop working; a slow webhook cannot stall alerts.
+- Personal data: more Brazilian formats are redacted; the audit log no longer keeps what was typed as an
+  unknown user name; justifications are redacted; old alerts that never left are deleted; expired sessions
+  are deleted even with the automatic cleaning off.
+
 ### Added
 - Free test lab (`uv run python -m lab up`): a real install with Keycloak, a mailbox and a webhook
   receiver on this machine only; `check` proves sign-in, SSO and alerts end to end, also in CI. It also runs the 13 cloud
