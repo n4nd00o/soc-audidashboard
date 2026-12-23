@@ -608,11 +608,11 @@ def init_secrets(directory: Path, proxy_dir: Path | None = None, db_dir: Path | 
 def new_secret_key(directory: Path) -> int:
     """Create the next server key file; the data moves to it when the server starts."""
     try:
-        name = secrets_files.add_secret_key(directory)
+        secrets_files.add_secret_key(directory)
     except (OSError, secrets_files.SecretFileError) as exc:
         print(f"init-secrets: {exc}", file=sys.stderr)
         return 1
-    print(f"init-secrets: created {name}; restart the server to use it")
+    print("init-secrets: created the next server key; restart the server to use it")
     return 0
 
 
