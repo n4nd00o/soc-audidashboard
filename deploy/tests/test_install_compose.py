@@ -46,13 +46,17 @@ def test_secrets_live_only_in_the_private_volume() -> None:
     )
     mounts = {name: service.get("volumes", []) for name, service in services.items()}
     assert "secrets:/secrets" in mounts["init"]
-    assert "secrets:/secrets:ro" in mounts["server"]
+    assert "secrets:/secrets:ro" in mounts["migrate"]
+    assert "server_secret:/secrets:ro" in mounts["server"]
 
 
 def test_services_start_in_order_and_are_hardened() -> None:
     services = _compose()["services"]
     assert services["db"]["depends_on"]["init"]["condition"] == "service_completed_successfully"
-    assert services["server"]["depends_on"]["db"]["condition"] == "service_healthy"
+    assert services["migrate"]["depends_on"]["db"]["condition"] == "service_healthy"
+    assert (
+        services["server"]["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    )
     assert services["proxy"]["depends_on"]["server"]["condition"] == "service_healthy"
     for name, service in services.items():
         assert service["read_only"] is True, name
@@ -136,3 +140,17 @@ def test_the_proxy_runs_our_rebuilt_caddy_image() -> None:
     assert "--with " not in text
     assert re.search(r"^FROM alpine:3\.\d+\.\d+@sha256:[0-9a-f]{64}$", text, re.M)
     assert "apk upgrade --no-cache" in text and "USER 10001:10001" in text
+
+
+def test_the_server_never_sees_the_database_owner() -> None:
+    services = _compose()["services"]
+    server, migrate = services["server"], services["migrate"]
+    assert not any(m.startswith("secrets:") for m in server["volumes"])
+    assert "//audidash_app@db" in server["environment"]["AUDIDASH_DATABASE_URL"]
+    assert "//audidash@db" in migrate["environment"]["AUDIDASH_DATABASE_URL"]
+    assert server["environment"]["AUDIDASH_DATABASE_PREPARED"] == "1"
+    assert migrate["entrypoint"] == ["audidash-server"]
+    assert migrate["command"] == ["prepare-database"]
+    assert "ports" not in migrate and migrate["restart"] == "no"
+    assert "--server-dir /server-secret" in " ".join(services["init"]["entrypoint"])
+    assert "/server-secret" in DOCKERFILE.read_text(encoding="utf-8")
