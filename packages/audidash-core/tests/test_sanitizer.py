@@ -281,7 +281,7 @@ def test_redacts_brazilian_formats_and_cloud_keys(text: str, kind: str) -> None:
         "versão 1.2.3-45 em 2026-12-23 11:59:00",
         "pedido 123456789-00",  # not a CPF: wrong check digits
         "epoch 1766491200000 pid 4321",
-        "20261223115900 11222333000182",  # not CNPJs: wrong check digits
+        "20261223115900 11222333000182",  # no valid check digits
         "use --password-file /run/secret",
         "texto — com travessão — comum",
     ],

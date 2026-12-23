@@ -196,6 +196,8 @@ def change_role(
         return _see_other("/users")
     before = target.role
     target.role = role
+    if before is Role.admin:
+        end_everything(db, target.id)
     audit.record(
         db,
         action="user.role_change",
@@ -237,6 +239,7 @@ def enable(user_id: uuid.UUID, db: Db, user: CurrentUser) -> Response:
     target = _get_user(db, user_id)
     if target.disabled:
         target.disabled = False
+        end_everything(db, target.id)  # whatever was open before it was disabled
         audit.record(
             db,
             action="user.enable",

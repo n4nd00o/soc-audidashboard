@@ -37,8 +37,14 @@ def _finding(fid: str, severity: str = "high") -> dict[str, Any]:
 
 
 def _upload(
-    api: Any, ids: list[Any], *, warnings: list[str] | None = None, hour: int = 12
+    api: Any,
+    ids: list[Any],
+    *,
+    warnings: list[str] | None = None,
+    hour: int = 12,
+    at: datetime | None = None,
 ) -> dict[str, Any]:
+    end = at or datetime(2026, 11, 25, hour, 0, tzinfo=UTC)
     result = {
         "plugin_id": "linux-baseline",
         "plugin_version": "1.2.0",
@@ -47,8 +53,8 @@ def _upload(
         "reason": None,
         "findings": [f if isinstance(f, dict) else _finding(f) for f in ids],
         "warnings": warnings or [],
-        "started_at": f"2026-11-25T{hour - 1:02}:59:00Z",
-        "finished_at": f"2026-11-25T{hour:02}:00:00Z",
+        "started_at": (end - timedelta(minutes=1)).isoformat(),
+        "finished_at": end.isoformat(),
         "stderr_tail": "",
         "manifest_sha256": "a" * 64,
         "trust": "official",
@@ -116,12 +122,11 @@ def test_every_known_note_is_still_written_somewhere() -> None:
 
 
 def test_a_device_with_a_fast_clock_does_not_freeze_the_others(api: Any, frozen_clock: Any) -> None:
-    _upload(api, ["A-1"], hour=12)  # received at the server's 12:00
-    frozen_clock.current = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
-    _upload(api, ["B-2"], hour=20)  # eight hours ahead; closes A-1
-    frozen_clock.current = datetime(2026, 11, 25, 13, 0, tzinfo=UTC)
-    done = _upload(api, ["A-1"], hour=13)
-    assert done["auto_resolved"] == 1
+    _upload(api, ["A-1"], at=frozen_clock.current)
+    frozen_clock.advance(minutes=1)
+    _upload(api, ["B-2"], at=frozen_clock.current + timedelta(hours=8))  # closes A-1
+    frozen_clock.advance(minutes=1)
+    assert _upload(api, ["A-1"], at=frozen_clock.current)["auto_resolved"] == 1
     assert _record(api.client, "A-1").status is FindingStatus.open
 
 
