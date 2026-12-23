@@ -70,6 +70,8 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101"]
+# the lab runs docker with fixed arguments; its passwords are made up at each run
+"lab/**" = ["S603", "S607", "S106"]
 # test_demo reuses the in-process server fixtures of test_client (imported, then used by name)
 "packages/audidash-core/tests/test_demo.py" = ["S101", "F811"]
 # the SDK tests import the TLS fixtures (tls_fixture.py) by name and then use them as arguments
