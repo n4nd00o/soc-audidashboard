@@ -15,6 +15,10 @@
 :8443 {
 	tls /shared/dashboard.crt /shared/dashboard.key
 	header -Server
+	# Anyone can reach this listener before signing in: no large bodies.
+	request_body {
+		max_size 1MB
+	}
 
 	# Client-supplied copies of the trust headers are always discarded.
 	request_header -X-Audidash-Proxy-Secret
@@ -45,6 +49,9 @@
 		}
 	}
 	header -Server
+	request_body {
+		max_size 6MB
+	}
 
 	request_header -X-Audidash-Proxy-Secret
 	request_header -X-Client-Cert-Fingerprint

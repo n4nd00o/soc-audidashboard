@@ -19,7 +19,12 @@ from audidash_server import audit, clock
 from audidash_server.auth.csrf import csrf_protect
 from audidash_server.auth.passwords import dummy_hash
 from audidash_server.auth.rbac import require_role
-from audidash_server.auth.recovery import TEMPORARY_TTL, reset_access, set_temporary_password
+from audidash_server.auth.recovery import (
+    TEMPORARY_TTL,
+    end_everything,
+    reset_access,
+    set_temporary_password,
+)
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
 from audidash_server.auth.stepup import recent_confirmation
@@ -214,6 +219,7 @@ def disable(
         return _render_page(request, db, user, sess, status_code=409, error=LAST_ADMIN_MESSAGE)
     if not target.disabled:
         target.disabled = True
+        end_everything(db, target.id)
         audit.record(
             db,
             action="user.disable",

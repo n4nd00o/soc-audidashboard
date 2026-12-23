@@ -7,6 +7,7 @@ import uuid
 from typing import Annotated, Any
 
 from audidash_core.findings import FindingStatus, Severity
+from audidash_core.sanitizer import redact
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session as DbSession
 from starlette.responses import RedirectResponse, Response
@@ -68,7 +69,7 @@ def _clean_justification(raw: str) -> str | None:
     for ch in text:
         if ch not in "\n\t" and unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Zl", "Zp"):
             return None
-    return text
+    return redact(text)[:MAX_JUSTIFICATION]
 
 
 def _actions_for(status: FindingStatus) -> list[tuple[FindingStatus, str]]:

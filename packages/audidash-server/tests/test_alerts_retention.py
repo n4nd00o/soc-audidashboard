@@ -1,4 +1,4 @@
-"""Retention also purges old finished alert deliveries; pending ones are kept."""
+"""Retention also purges old alert deliveries, sent or not: they carry finding titles."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -23,7 +23,7 @@ def _delivery(channel: AlertChannel, status: str, age_days: int) -> AlertDeliver
     )
 
 
-def test_old_sent_and_failed_deliveries_are_purged(db_session: Any, monkeypatch: Any) -> None:
+def test_old_deliveries_are_purged(db_session: Any, monkeypatch: Any) -> None:
     monkeypatch.setattr(clock, "now", lambda: NOW)
     channel = AlertChannel(name="ops", kind=AlertChannelKind.slack, target_enc="x", enabled=True)
     db_session.add(channel)
@@ -38,11 +38,11 @@ def test_old_sent_and_failed_deliveries_are_purged(db_session: Any, monkeypatch:
     db_session.commit()
 
     preview = retention.purge(db_session, 365, dry_run=True)
-    assert preview.alert_deliveries == 2
+    assert preview.alert_deliveries == 3
     assert len(db_session.scalars(select(AlertDelivery)).all()) == 4
 
     result = retention.purge(db_session, 365)
     db_session.commit()
-    assert result.alert_deliveries == 2
+    assert result.alert_deliveries == 3
     kept = {row.id for row in db_session.scalars(select(AlertDelivery))}
-    assert kept == {rows["old-pending"].id, rows["new-sent"].id}
+    assert kept == {rows["new-sent"].id}

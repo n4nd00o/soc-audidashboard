@@ -15,12 +15,13 @@ from starlette.concurrency import run_in_threadpool
 
 from audidash_server.api.deps import Db, Writer
 from audidash_server.api.errors import sanitized_errors
+from audidash_server.body_limit import UPLOAD_LIMIT
 from audidash_server.services.ingest import IngestError, ingest_run
 from audidash_server.textguard import nul_path
 
 router = APIRouter(prefix="/api/v1")
 
-MAX_BODY_BYTES = 5 * 1024 * 1024
+MAX_BODY_BYTES = UPLOAD_LIMIT
 
 
 def _redacted_finding(finding: Finding) -> Finding:

@@ -63,7 +63,9 @@ def _db(client: TestClient) -> Any:
 
 def _record(client: TestClient, fid: str) -> FindingRecord:
     with _db(client) as db:
-        return db.scalars(select(FindingRecord).where(FindingRecord.finding_id == fid)).one()
+        query = select(FindingRecord).where(FindingRecord.finding_id == fid)
+        rec: FindingRecord = db.scalars(query).one()
+        return rec
 
 
 @pytest.fixture
@@ -73,7 +75,7 @@ def api(make_api_user: Any) -> Any:
     return user
 
 
-# --- a check that failed is not good news ---------------------------------------------------------
+# --- a check that failed is not good news ---
 
 
 def test_a_run_with_a_warning_closes_nothing(api: Any) -> None:
@@ -115,7 +117,7 @@ def test_a_finding_marked_resolved_opens_again_when_it_is_still_there(api: Any) 
     assert _record(api.client, "A-1").status is FindingStatus.open
 
 
-# --- access ends when it should ---------------------------------------------------------------------
+# --- access ends when it should ---
 
 
 def _csrf(client: TestClient) -> str:
@@ -176,7 +178,7 @@ def test_a_reset_cancels_the_unused_invites(app_client: TestClient, root: Any, m
     assert app_client.post("/enroll", json=body).status_code == 410
 
 
-# --- limits -----------------------------------------------------------------------------------------
+# --- limits ---
 
 
 @pytest.mark.parametrize("path", ["/enroll", "/login", "/api/v1/auth/token", "/setup"])
@@ -184,14 +186,15 @@ def test_a_reset_cancels_the_unused_invites(app_client: TestClient, root: Any, m
 def test_nobody_can_send_a_huge_body_before_signing_in(
     app_client: TestClient, path: str, chunked: bool
 ) -> None:
-    kind = "application/json" if "login" not in path else "application/x-www-form-urlencoded"
+    form = path in ("/login", "/setup")
+    kind = "application/x-www-form-urlencoded" if form else "application/json"
     block = b"a" * 65536
     body: Any = (block for _ in range(40)) if chunked else block * 40
     answer = app_client.post(path, content=body, headers={"Content-Type": kind})
     assert answer.status_code == 413
 
 
-# --- personal data ----------------------------------------------------------------------------------
+# --- personal data ---
 
 
 def test_what_was_typed_as_an_unknown_user_is_not_kept(app_client: TestClient, login: Any) -> None:

@@ -43,7 +43,7 @@ def _due(db: DbSession) -> bool:
     return db.scalars(query.limit(1)).first() is None
 
 
-def _drop_expired_sign_ins(db: DbSession, settings: Settings) -> None:
+def drop_expired_sign_ins(db: DbSession, settings: Settings) -> None:
     """Sessions (with their IP and browser), API tokens and CLI codes nobody can use any more."""
     now = clock.now()
     oldest = now - timedelta(hours=settings.session_absolute_hours)
@@ -88,11 +88,14 @@ def run_once(maker: sessionmaker[DbSession], settings: Settings) -> int:
     except Exception:  # noqa: BLE001 - a problem with the anchor must not stop the cleaning
         logger.exception("the audit anchor could not be moved")
     if not settings.retention_auto:
+        with maker() as db:
+            drop_expired_sign_ins(db, settings)  # not history: nobody can use them any more
+            db.commit()
         return 0
     with maker() as db:
         if not _alone(db) or not _due(db) or not _settled(db):
             return 0
-        _drop_expired_sign_ins(db, settings)
+        drop_expired_sign_ins(db, settings)
         retention.purge_and_record(db, settings.retention_days, automatic=True)
         db.commit()
     return 1
