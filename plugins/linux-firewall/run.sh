@@ -102,7 +102,7 @@ if [ -z "$TOOLS" ]; then
 fi
 
 if [ "$AD_IS_ROOT" != 1 ]; then
-  ad_partial LNX-FW-PARTIAL "regras do firewall exigem root; ferramentas encontradas:$TOOLS" "$REFS"
+  ad_partial LNX-FW-PARTIAL-CHECK "regras do firewall exigem root; ferramentas encontradas:$TOOLS" "$REFS"
   ad_done
 fi
 

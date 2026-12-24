@@ -11,7 +11,7 @@ If it runs unprivileged and a firewall tool is installed, the rules cannot be re
 | `LNX-FW-NONE` | medium | none of ufw, nft, iptables or firewall-cmd is installed |
 | `LNX-FW-INACTIVE` | medium | tools exist, but no rule set blocks incoming traffic (INPUT policy DROP/REJECT or a DROP/REJECT rule on the input path; FORWARD, NAT and Docker chains do not count) |
 | `LNX-FW-DEFAULT-ALLOW` | medium | ufw is active with an `allow (incoming)` default |
-| `LNX-FW-PARTIAL` | info | the run was unprivileged |
+| `LNX-FW-PARTIAL-CHECK` | info | the run was unprivileged |
 
 ## References
 

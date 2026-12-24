@@ -1,6 +1,6 @@
 id: linux-listening-services
 name: Linux listening services
-version: 0.1.0
+version: 0.1.1
 author: SOC AudiDashboard contributors
 license: Apache-2.0
 description: Lists TCP/UDP services listening beyond loopback and flags risky ones (telnet, FTP, databases...).
@@ -8,7 +8,7 @@ runtime: bash
 execution: remote
 entrypoint: run.sh
 files:
-  run.sh: "2bf90ced51d18dbd93e4793df4c8b5e187337d3309e7105df670619ae34b661f"
+  run.sh: "bba2d1b681799d50381de9a8753212c24415df43e1997f3a23a3e0eb9a495942"
 targets: [linux]
 connection: ssh
 privilege: user

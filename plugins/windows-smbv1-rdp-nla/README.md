@@ -13,7 +13,8 @@ Without administrator rights `Get-SmbServerConfiguration` is refused: the SMB ch
 | `WIN-RDP-NO-NLA` | high | RDP is enabled without Network Level Authentication |
 | `WIN-RDP-WEAK-SECURITY-LAYER` | medium | RDP uses the native security layer (not TLS) |
 | `WIN-RDP-ENABLED` | info | RDP is enabled with NLA |
-| `WIN-SMB-PARTIAL` | info | the SMB configuration could not be read |
+| `WIN-SMB-PARTIAL-CHECK` | info | the SMB configuration could not be read |
+| `WIN-RDP-PARTIAL-CHECK` | info | the Remote Desktop registry keys could not be read |
 
 ## References
 

@@ -1,6 +1,6 @@
 id: linux-accounts-sudoers
 name: Linux accounts and sudoers
-version: 0.1.0
+version: 0.1.1
 author: SOC AudiDashboard contributors
 license: Apache-2.0
 description: Finds extra UID 0 accounts, empty passwords and passwordless sudo rules (NOPASSWD ALL).
@@ -8,7 +8,7 @@ runtime: bash
 execution: remote
 entrypoint: run.sh
 files:
-  run.sh: "3048a105bd582d423f452ffcb45a4d73a72b61d0713e6191c20b061b2c7d68db"
+  run.sh: "281ab2f7a65c4968bec36579774c72ae430fe0b0c74dd413005d99ae221416a7"
 targets: [linux]
 connection: ssh
 privilege: root

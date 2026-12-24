@@ -133,7 +133,7 @@ def test_lockout_policy_evidence_says_it_is_the_local_policy() -> None:
 def test_hotfix_fallback_evidence_says_that_qfe_omits_cumulative_updates() -> None:
     evidence = _evidence("windows-pending-updates", "hotfix-stale", "WIN-UPD-STALE")
     assert "QFE omits cumulative updates" in evidence
-    partial = _evidence("windows-pending-updates", "hotfix-stale", "WIN-UPD-PARTIAL")
+    partial = _evidence("windows-pending-updates", "hotfix-stale", "WIN-UPD-PARTIAL-CHECK")
     assert "administrator" not in partial
 
 

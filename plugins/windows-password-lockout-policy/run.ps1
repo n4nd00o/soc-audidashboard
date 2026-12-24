@@ -124,7 +124,7 @@ function Test-PasswordPolicy {
     $Data = ConvertFrom-NetAccounts @($Raw.NetAccounts)
     if ($null -eq $Data) {
         Add-Warning 'net accounts printed an unexpected output; the password policy was not evaluated.'
-        Add-Finding -Id 'WIN-PWD-PARTIAL' -Severity 'info' -Category 'compliance' `
+        Add-Finding -Id 'WIN-PWD-PARTIAL-CHECK' -Severity 'info' -Category 'compliance' `
             -Title 'Verificação parcial: saída inesperada de net accounts' `
             -Evidence "net accounts did not print the expected $ExpectedNetAccountsLines policy lines (access denied, truncated or changed output), so no value was guessed." `
             -Recommendation 'Execute net accounts na máquina de destino e verifique o acesso e o formato da saída.' -References $Refs

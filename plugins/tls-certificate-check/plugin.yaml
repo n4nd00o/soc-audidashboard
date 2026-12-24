@@ -1,6 +1,6 @@
 id: tls-certificate-check
 name: TLS certificate check
-version: 0.1.0
+version: 0.1.1
 author: SOC AudiDashboard contributors
 license: Apache-2.0
 description: Checks certificate expiry, trust, host name match and deprecated TLS versions.
@@ -8,7 +8,7 @@ runtime: python
 execution: local
 entrypoint: run.py
 files:
-  run.py: "158f83170ef849bae3b6c492864512c1bf3f349caa645a96d32b42e3f23dc742"
+  run.py: "50475363c2c0ec8ebf04f061e57e6b28e7d666e3012ba6c570e621c39729798c"
 targets: [web, network]
 connection: network
 permissions:

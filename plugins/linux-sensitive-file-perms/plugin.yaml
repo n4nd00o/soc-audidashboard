@@ -1,6 +1,6 @@
 id: linux-sensitive-file-perms
 name: Linux sensitive file permissions
-version: 0.1.0
+version: 0.1.1
 author: SOC AudiDashboard contributors
 license: Apache-2.0
 description: Checks mode and owner of passwd, group, shadow, gshadow, sshd_config and looks for world-writable files in /etc.
@@ -8,7 +8,7 @@ runtime: bash
 execution: remote
 entrypoint: run.sh
 files:
-  run.sh: "664b0622298ff155380b5c0c1a1ed0d73a925d7979f8fa12c372b78de46da3e2"
+  run.sh: "a5bb759c9325231ee1e901eb6605dd7340944bb6750fd1c6e1fc242bbbcfb324"
 targets: [linux]
 connection: ssh
 privilege: user

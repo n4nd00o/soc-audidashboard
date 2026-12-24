@@ -100,7 +100,7 @@ def test_ssh_weak_effective_config_from_sshd_t(tmp_path: Path) -> None:
     assert found["LNX-SSH-MAX-AUTH-TRIES"] == ["low"]
     assert found["LNX-SSH-WEAK-CIPHERS"] == ["medium"]
     assert found["LNX-SSH-WEAK-MACS"] == ["low"]
-    assert "LNX-SSH-PARTIAL" not in found
+    assert "LNX-SSH-PARTIAL-CHECK" not in found
     ciphers = next(f for f in out.findings if f.id == "LNX-SSH-WEAK-CIPHERS")
     assert "aes128-cbc" in ciphers.evidence and "aes256-ctr" not in ciphers.evidence
 
@@ -120,7 +120,7 @@ def test_ssh_weak_file_config_first_value_wins_and_match_is_ignored(tmp_path: Pa
     assert found["LNX-SSH-ROOT-LOGIN"] == ["high"]  # the Match block does not override it
     assert "LNX-SSH-PASSWORD-AUTH" not in found  # sshd_config.d is read first and wins
     assert found["LNX-SSH-WEAK-MACS"] == ["low"]
-    assert found["LNX-SSH-PARTIAL"] == ["info"]
+    assert found["LNX-SSH-PARTIAL-CHECK"] == ["info"]
 
 
 @requires_bash
@@ -135,7 +135,7 @@ def test_ssh_hardened_has_no_findings_above_info(tmp_path: Path) -> None:
         files={"/etc/ssh/sshd_config": fx("linux/sshd_config_hardened")},
     )
     assert effective.findings == []
-    assert ids(from_file) == ["LNX-SSH-PARTIAL"]
+    assert ids(from_file) == ["LNX-SSH-PARTIAL-CHECK"]
 
 
 @requires_bash
@@ -159,7 +159,7 @@ def test_ssh_unreadable_config_without_root_is_partial_not_a_warning(tmp_path: P
         uid=1000,
         commands={"sshd": [Cmd("", "-T", status=255)]},
     )
-    assert ids(out) == ["LNX-SSH-PARTIAL"]
+    assert ids(out) == ["LNX-SSH-PARTIAL-CHECK"]
     assert out.warnings == []
 
 
@@ -205,7 +205,7 @@ def test_accounts_weak_as_root(tmp_path: Path) -> None:
     assert found["LNX-ACC-SUDO-NOPASSWD-ALL"] == ["medium"]
     keys = {f.item_key for f in out.findings}
     assert {"toor", "bob", "audit ALL=(ALL) NOPASSWD: ALL"} <= keys
-    assert "LNX-ACC-PARTIAL" not in found
+    assert "LNX-ACC-PARTIAL-CHECK" not in found
     assert "locked" not in " ".join(f.evidence for f in out.findings)
 
 
@@ -227,7 +227,7 @@ def test_accounts_clean_target_has_no_findings(tmp_path: Path) -> None:
 @requires_bash
 def test_accounts_without_root_degrades_to_partial(tmp_path: Path) -> None:
     out = run_bash_plugin(tmp_path, ACC, uid=1000, files={"/etc/passwd": ACCOUNT_LIST})
-    assert ids(out) == ["LNX-ACC-UID0-EXTRA", "LNX-ACC-PARTIAL"]
+    assert ids(out) == ["LNX-ACC-UID0-EXTRA", "LNX-ACC-PARTIAL-CHECK"]
     assert out.findings[-1].severity.value == "info"
     assert out.findings[-1].title.startswith("Verificação parcial (sem privilégio)")
 
@@ -284,8 +284,14 @@ def test_updates_dnf_uses_cache_and_security_listing(tmp_path: Path) -> None:
 
 @requires_bash
 def test_updates_up_to_date_and_unprivileged(tmp_path: Path) -> None:
-    out = run_bash_plugin(tmp_path, UPD, uid=1000, commands={"apt-get": [Cmd("")]})
-    assert ids(out) == ["LNX-UPD-PARTIAL"]
+    out = run_bash_plugin(
+        tmp_path,
+        UPD,
+        uid=1000,
+        commands={"apt-get": [Cmd("")]},
+        files={"/var/lib/apt/lists/deb.debian.org_dists_stable_main_binary-amd64_Packages": "x\n"},
+    )
+    assert ids(out) == ["LNX-UPD-LOCAL-CACHE"]
 
 
 @requires_bash
@@ -307,7 +313,7 @@ def test_listening_weak_reports_risky_and_inventory(tmp_path: Path) -> None:
     inventory = next(f for f in out.findings if f.id == "LNX-SVC-INVENTORY")
     assert "tcp/22(sshd)" in inventory.evidence
     assert "631" not in inventory.evidence  # loopback listeners are not exposed
-    assert "LNX-SVC-PARTIAL" not in ids(out)
+    assert "LNX-SVC-NO-PROCESS-NAMES" not in ids(out)
 
 
 @requires_bash
@@ -315,7 +321,7 @@ def test_listening_hardened_has_only_inventory(tmp_path: Path) -> None:
     out = run_bash_plugin(
         tmp_path, SVC, uid=1000, commands={"ss": [Cmd(fx("linux/ss_hardened.txt"))]}
     )
-    assert ids(out) == ["LNX-SVC-INVENTORY", "LNX-SVC-PARTIAL"]
+    assert ids(out) == ["LNX-SVC-INVENTORY", "LNX-SVC-NO-PROCESS-NAMES"]
     assert {f.severity.value for f in out.findings} == {"info"}
 
 
@@ -394,7 +400,7 @@ def test_perms_missing_files_are_skipped_and_unprivileged_is_partial(tmp_path: P
         uid=1000,
         commands={"stat": stat_rules({"etc/passwd": "644 0 0"}), "find": [Cmd("")]},
     )
-    assert ids(out) == ["LNX-PERM-PARTIAL"]
+    assert ids(out) == ["LNX-PERM-PARTIAL-CHECK"]
 
 
 # ---- linux-firewall ----
@@ -411,7 +417,7 @@ def test_firewall_not_installed(tmp_path: Path) -> None:
 @requires_bash
 def test_firewall_unprivileged_with_tools_is_partial(tmp_path: Path) -> None:
     out = run_bash_plugin(tmp_path, FW, uid=1000, commands={"iptables": [Cmd("")]})
-    assert ids(out) == ["LNX-FW-PARTIAL"]
+    assert ids(out) == ["LNX-FW-PARTIAL-CHECK"]
 
 
 @requires_bash

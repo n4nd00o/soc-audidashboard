@@ -1,6 +1,6 @@
 id: linux-firewall
 name: Linux host firewall
-version: 0.1.0
+version: 0.1.1
 author: SOC AudiDashboard contributors
 license: Apache-2.0
 description: Checks that a host firewall (ufw, firewalld, nftables or iptables) filters incoming traffic.
@@ -8,7 +8,7 @@ runtime: bash
 execution: remote
 entrypoint: run.sh
 files:
-  run.sh: "2c661483942d94483d295dbacd353e987b9860f5bc3195827751270d2c8e65e2"
+  run.sh: "0d4c8fb13381845316cc0ccd1599af48ddcc8a9bb1ee64672e5612c5f1211853"
 targets: [linux]
 connection: ssh
 privilege: root

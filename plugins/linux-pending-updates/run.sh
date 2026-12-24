@@ -74,10 +74,16 @@ ad_check_update_names() { # stdin: check-update output -> package names
 
 if ad_has apt-get; then
   MANAGER="apt"
-  SIM=$(apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null)
+  # Simulated (-s). dist-upgrade also lists updates that need new packages, such as a new kernel.
+  SIM=$(apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null)
   APT_RC=$?
-  if [ "$APT_RC" != 0 ]; then FAILURE="apt-get -s upgrade exited with status $APT_RC"; fi
+  if [ "$APT_RC" != 0 ]; then FAILURE="apt-get -s dist-upgrade exited with status $APT_RC"; fi
   SIM=$(printf '%s\n' "$SIM" | grep '^Inst ')
+  if [ -z "$SIM" ] && [ -z "$FAILURE" ]; then
+    # Nothing to do is only good news if the target has a package index to compare with.
+    set -- "$AD_ROOT"/var/lib/apt/lists/*Packages*
+    if [ ! -e "$1" ]; then FAILURE="the local package index is empty (apt-get update never ran)"; fi
+  fi
   TOTAL_LIST=$(printf '%s\n' "$SIM" | awk 'NF { print $2 }')
   # Security = the origin segment (the last parenthesis of the Inst line), never the package name.
   SECURITY_LIST=$(printf '%s\n' "$SIM" | awk '
@@ -105,7 +111,7 @@ fi
 if [ -n "$FAILURE" ]; then
   # Never report "0 updates" when the query itself failed.
   ad_warn "$FAILURE; the pending-update count is unknown."
-  ad_finding LNX-UPD-PARTIAL info compliance "Verificação parcial: a consulta de atualizações pendentes falhou ($MANAGER)" \
+  ad_finding LNX-UPD-PARTIAL-CHECK info compliance "Verificação parcial: a consulta de atualizações pendentes falhou ($MANAGER)" \
     "$FAILURE; no update count could be determined." \
     "Verifique o gerenciador de pacotes (cache de metadados, rede, repositórios) e execute o plugin novamente." "$REFS"
   ad_done
@@ -119,7 +125,7 @@ SECURITY=$(count "$SECURITY_LIST")
 if [ "$SECURITY" -gt 0 ]; then
   ad_finding LNX-UPD-SECURITY medium vulnerability "Há atualizações de segurança pendentes" \
     "$SECURITY security update(s) pending ($MANAGER): $(names "$SECURITY_LIST")" \
-    "Aplique as atualizações de segurança (por exemplo apt-get upgrade ou dnf upgrade --security)." "$REFS"
+    "Aplique as atualizações de segurança (por exemplo apt-get dist-upgrade ou dnf upgrade --security)." "$REFS"
 fi
 OTHER=$((TOTAL - SECURITY))
 if [ "$OTHER" -gt 0 ]; then
@@ -128,6 +134,8 @@ if [ "$OTHER" -gt 0 ]; then
     "Mantenha os pacotes atualizados dentro da janela de manutenção." "$REFS"
 fi
 if [ "$AD_IS_ROOT" != 1 ]; then
-  ad_partial LNX-UPD-PARTIAL "índice de pacotes não atualizado; resultado do cache local" "$REFS"
+  ad_finding LNX-UPD-LOCAL-CACHE info compliance "Contagem feita com o índice local de pacotes" \
+    "The package index was not refreshed; the count uses what the target already had." \
+    "Atualize o índice (por exemplo apt-get update) antes de rodar o plugin." "$REFS"
 fi
 ad_done

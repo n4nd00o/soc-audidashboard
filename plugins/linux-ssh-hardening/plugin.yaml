@@ -1,6 +1,6 @@
 id: linux-ssh-hardening
 name: Linux SSH server hardening
-version: 0.1.0
+version: 0.1.1
 author: SOC AudiDashboard contributors
 license: Apache-2.0
 description: Checks the effective OpenSSH server settings (root login, passwords, forwarding, ciphers, MACs).
@@ -8,7 +8,7 @@ runtime: bash
 execution: remote
 entrypoint: run.sh
 files:
-  run.sh: "652f1fc1312eedae0b6231ed972631c6ec6fc0f28a8b572e7ba5fc6641236d87"
+  run.sh: "c1192bf729f5c548c1c6ef83f3fdb6f0441086fd04d483ab6ed7499cd45e2813"
 targets: [linux]
 connection: ssh
 privilege: user

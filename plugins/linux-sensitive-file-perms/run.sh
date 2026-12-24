@@ -111,6 +111,6 @@ else
 fi
 
 if [ "$AD_IS_ROOT" != 1 ]; then
-  ad_partial LNX-PERM-PARTIAL "diretórios ilegíveis de /etc podem ter sido ignorados na busca" "$REFS"
+  ad_partial LNX-PERM-PARTIAL-CHECK "diretórios ilegíveis de /etc podem ter sido ignorados na busca" "$REFS"
 fi
 ad_done

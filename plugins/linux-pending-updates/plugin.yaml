@@ -1,6 +1,6 @@
 id: linux-pending-updates
 name: Linux pending updates
-version: 0.1.0
+version: 0.1.1
 author: SOC AudiDashboard contributors
 license: Apache-2.0
 description: Counts pending package updates (apt, dnf or yum) and separates the security ones where possible.
@@ -8,7 +8,7 @@ runtime: bash
 execution: remote
 entrypoint: run.sh
 files:
-  run.sh: "d74e741397b91a2c946ab29b5d35878263004875134d786dae8a216fd6ecabe0"
+  run.sh: "49bd9b587c22e365a11298b9bf8d0204627ec9bad9d33c3fccc0735095b7d156"
 targets: [linux]
 connection: ssh
 privilege: user
