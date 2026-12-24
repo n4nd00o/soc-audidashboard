@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github" / "workflows"
 
 
 def _load(name: str) -> dict[str, Any]:
@@ -157,3 +160,24 @@ def test_dependabot_groups_its_updates() -> None:
     config = yaml.safe_load((WORKFLOWS.parent / "dependabot.yml").read_text(encoding="utf-8"))
     for update in config["updates"]:
         assert update["groups"], update["package-ecosystem"]
+
+
+def test_containers_install_python_packages_by_hash_and_at_the_locked_version() -> None:
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    locked = {package["name"]: package.get("version") for package in lock["package"]}
+    for dockerfile in [*ROOT.glob("lab/**/Dockerfile*"), *ROOT.glob("deploy/**/Dockerfile*")]:
+        for line in dockerfile.read_text(encoding="utf-8").splitlines():
+            if "pip install" in line:
+                assert "--require-hashes" in line, f"{dockerfile}: {line}"
+    pinned = (ROOT / "lab" / "tls-expired" / "requirements.txt").read_text(encoding="utf-8")
+    found = dict(re.findall(r"^([a-z]+)==(\S+)", pinned, flags=re.MULTILINE))
+    assert found == {name: locked[name] for name in ("cffi", "cryptography", "pycparser")}
+
+
+def test_every_scorecard_check_below_the_mark_has_a_reason() -> None:
+    notes = yaml.safe_load((ROOT / ".github" / "scorecard.yml").read_text(encoding="utf-8"))
+    checks = {check for entry in notes["annotations"] for check in entry["checks"]}
+    model = (ROOT / "docs" / "security" / "threat-model.md").read_text(encoding="utf-8").lower()
+    assert {"fuzzing", "pinned-dependencies"} <= checks
+    for check in {"code-review", "maintained", "cii-best-practices"} | checks:
+        assert check in model, check

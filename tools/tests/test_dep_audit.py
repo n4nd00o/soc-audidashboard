@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -55,6 +55,7 @@ VERSIONS: dict[str, dict[str, Any]] = {
     "gpl-thing": {"licenses": ["GPL-3.0-only"], "advisoryKeys": [], "repo": None},
 }  # fmt: skip
 SCORES = {"github.com/fastapi/fastapi": 7.5, "github.com/bad/lib": 2.0}
+COPIES: dict[str, dict[str, Any]] = {}  # the Scorecard results deps.dev keeps
 
 
 def _tool() -> ModuleType:
@@ -69,6 +70,9 @@ def _tool() -> ModuleType:
 def _transport() -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        if "api.deps.dev/v3/projects/" in url:
+            copy = COPIES.get(request.url.path.removeprefix("/v3/projects/"))
+            return httpx.Response(200, json={"scorecard": copy}) if copy else httpx.Response(404)
         if "api.deps.dev" in url:
             name = request.url.path.split("/packages/")[1].split("/")[0]
             info = VERSIONS[name]
@@ -309,3 +313,22 @@ def test_only_a_github_owner_repo_is_looked_up_on_scorecard(repo: str) -> None:
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         assert _tool()._scorecard(client, repo) is None
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("score", "age_days", "expected"),
+    [(5.8, 120, None), (3.0, 120, "Scorecard 3.0 below"), (5.8, 400, "no OpenSSF Scorecard")],
+)
+def test_the_copy_of_deps_dev_counts_when_the_scorecard_api_lost_the_project(
+    files: tuple[Path, Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    score: float,
+    age_days: int,
+    expected: str | None,
+) -> None:
+    repo = "github.com/fastapi/fastapi"
+    monkeypatch.delitem(SCORES, repo)
+    when = f"{date.today() - timedelta(days=age_days)}T00:00:00Z"
+    monkeypatch.setitem(COPIES, repo, {"overallScore": score, "date": when})
+    found = [p for p in _audit(files, direct={"fastapi"}) if p.startswith("fastapi")]
+    assert (expected is None and found == []) or (expected and expected in found[0])

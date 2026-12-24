@@ -20,7 +20,7 @@ import sys
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -31,6 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PYPI = "https://pypi.org/simple"
 DEPS_DEV = "https://api.deps.dev/v3/systems/pypi/packages/{name}/versions/{version}"
 SCORECARD = "https://api.securityscorecards.dev/projects/{repo}"
+SCORECARD_COPY = "https://api.deps.dev/v3/projects/{repo}"
+COPY_MAX_AGE = timedelta(days=365)
 TIMEOUT_S = 20.0
 WORKERS = 8
 RETRIES = 3
@@ -144,10 +146,23 @@ def _scorecard(client: httpx.Client, repo: str | None) -> float | None:
         return None
     response = client.get(SCORECARD.format(repo=repo), timeout=TIMEOUT_S)
     if response.status_code == 404:
-        return None  # not (yet) evaluated by the Scorecard project
+        return _scorecard_copy(client, repo)  # not evaluated, or dropped by the API for now
     response.raise_for_status()
     score = response.json().get("score")
     return float(score) if isinstance(score, int | float) else None
+
+
+def _scorecard_copy(client: httpx.Client, repo: str) -> float | None:
+    """The last Scorecard result deps.dev keeps for `repo`, unless it is too old to mean much."""
+    response = client.get(SCORECARD_COPY.format(repo=quote(repo, safe="")), timeout=TIMEOUT_S)
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    result = response.json().get("scorecard") or {}
+    score, when = result.get("overallScore"), str(result.get("date", ""))[:10]
+    if not isinstance(score, int | float) or not when:
+        return None
+    return float(score) if date.today() - date.fromisoformat(when) <= COPY_MAX_AGE else None
 
 
 def _repo(data: dict[str, Any]) -> str | None:
