@@ -23,7 +23,7 @@ from audidash_server.api.enroll import router as enroll_router
 from audidash_server.api.errors import validation_error_handler
 from audidash_server.api.ingest import router as ingest_router
 from audidash_server.api.verified import router as verified_router
-from audidash_server.auth.denied import denied_limiter
+from audidash_server.auth.denied import denied_limiter, view_limiter
 from audidash_server.auth.oidc import OidcClient, OidcConfig, OidcError
 from audidash_server.auth.passwords import dummy_hash
 from audidash_server.auth.ratelimit import LoginRateLimiter
@@ -39,7 +39,7 @@ from audidash_server.auth.stepup import ConfirmationRequired, confirmation_handl
 from audidash_server.body_limit import BodyLimitMiddleware
 from audidash_server.db import init_db, make_sessionmaker, open_engine
 from audidash_server.security_headers import SecurityHeadersMiddleware
-from audidash_server.services import key_rotation, maintenance
+from audidash_server.services import key_rotation, maintenance, watch
 from audidash_server.settings import Settings
 from audidash_server.web.routes_account import router as web_account_router
 from audidash_server.web.routes_alerts import router as web_alerts_router
@@ -72,15 +72,20 @@ class _OutermostHeadersFastAPI(FastAPI):
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Run the alert delivery worker while serving; on shutdown stop it and close the pool."""
+    """Run the background workers while serving; on shutdown stop it and close the pool."""
     settings: Settings = app.state.settings
-    worker = None
+    workers: list[AlertWorker] = []
     if settings.alerts_poll_seconds > 0:
-        worker = AlertWorker(
-            app.state.sessionmaker, settings, interval_s=settings.alerts_poll_seconds
+        maker, pause = app.state.sessionmaker, settings.alerts_poll_seconds
+        workers.append(AlertWorker(maker, settings, interval_s=pause))
+        workers.append(
+            AlertWorker(
+                maker, settings, interval_s=watch.POLL_SECONDS, run=watch.run_once, name="watch"
+            )
         )
+    for worker in workers:
         worker.start()
-    app.state.alert_worker = worker
+    app.state.alert_worker = workers[0] if workers else None
     cleaner = AlertWorker(
         app.state.sessionmaker,
         settings,
@@ -93,7 +98,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        if worker is not None:
+        for worker in workers:
             await asyncio.to_thread(worker.stop)  # never block the event loop on the join
         await asyncio.to_thread(cleaner.stop)
         if app.state.oidc is not None:
@@ -154,6 +159,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.templates = Jinja2Templates(env=env)
     app.state.login_limiter = LoginRateLimiter()
     app.state.denied_limiter = denied_limiter()
+    app.state.view_limiter = view_limiter()
     app.state.oidc = _oidc_client(settings)
     dummy_hash()  # precompute so the first unknown-user login is not measurably slower
     app.add_exception_handler(NotAuthenticated, not_authenticated_handler)

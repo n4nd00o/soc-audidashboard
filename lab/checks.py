@@ -9,7 +9,7 @@ import secrets
 import sys
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
 from urllib.parse import parse_qs, urlsplit
 
@@ -151,10 +151,10 @@ def _send_test(lab: Lab, kind: str, target: str) -> Callable[[], None]:
     return remove
 
 
-def _wait(arrived: Callable[[], bool], what: str) -> None:
-    deadline = time.monotonic() + 60
+def _wait(arrived: Callable[[], bool], what: str, seconds: int = 60) -> None:
+    deadline = time.monotonic() + seconds
     while not arrived():
-        _expect(time.monotonic() < deadline, f"{what} não chegou em 60 s")
+        _expect(time.monotonic() < deadline, f"{what} não chegou em {seconds} s")
         time.sleep(1)
 
 
@@ -190,6 +190,44 @@ def check_webhook(lab: Lab) -> None:
             remove()
 
 
+FORBIDDEN_TO_AN_ANALYST = ("/users", "/alerts", "/audit")
+FORMS_FORBIDDEN_TO_AN_ANALYST = ("/users", "/devices/tokens", "/audit/verify")
+
+
+def _attack_notices(http: httpx.Client) -> list[tuple[datetime, str]]:
+    """When each message about refused accesses arrived, and what it says; newest first."""
+    search = http.get(f"{web.MAIL}/api/v1/search", params={"query": 'subject:"sob ataque"'})
+    found = []
+    for item in search.json()["messages"]:
+        text = str(http.get(f"{web.MAIL}/api/v1/message/{item['ID']}").json()["Text"])
+        if "acessos negados" in text:
+            found.append((datetime.fromisoformat(item["Created"]), text))
+    return sorted(found, reverse=True)
+
+
+def check_attack(lab: Lab) -> None:
+    """An analyst trying the administrator's pages is told by e-mail, without saying who it was."""
+    http, started = web.browser(), datetime.now(UTC)
+    remove = _send_test(lab, "email", f"soc-{secrets.token_hex(4)}@lab.test")
+    try:
+        analyst = client()
+        sign_in_at_the_provider(analyst, "/login/sso", lab.person("bruno"))
+        tried = [analyst.get(f"{web.PANEL}{path}") for path in FORBIDDEN_TO_AN_ANALYST]
+        for path in FORMS_FORBIDDEN_TO_AN_ANALYST:
+            tried.append(web.post(analyst, path, {}, "/account"))
+        _expect({r.status_code for r in tried} == {403}, "uma página de administrador abriu")
+
+        def told() -> bool:
+            # At most once an hour: a second run finds the message of the first one.
+            notices = _attack_notices(http)
+            return bool(notices) and notices[0][0] > started - timedelta(hours=1)
+
+        _wait(told, "o aviso de ataque", 150)  # the server looks once a minute
+        _expect("bruno" not in _attack_notices(http)[0][1].lower(), "o aviso disse quem foi")
+    finally:
+        remove()
+
+
 Check = tuple[str, Callable[[Lab], None]]
 CHECKS: tuple[Check, ...] = (
     ("Administrador local entra com senha e código", check_local_login),
@@ -200,6 +238,7 @@ CHECKS: tuple[Check, ...] = (
     ("SSO: ação crítica pede um login novo no provedor", check_sso_confirmation),
     ("Alerta por e-mail chega, com STARTTLS e senha", check_email),
     ("Alerta por webhook chega, e só a um certificado válido", check_webhook),
+    ("Aviso de ataque ao painel chega por e-mail, sem dizer quem foi", check_attack),
 )
 
 

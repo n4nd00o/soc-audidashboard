@@ -16,7 +16,7 @@ from sqlalchemy.orm import sessionmaker
 
 from audidash_server import audit_guard, clock
 from audidash_server.models import ApiToken, AuditEntry, LoginCode, Session
-from audidash_server.services import retention
+from audidash_server.services import retention, watch
 from audidash_server.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -55,8 +55,11 @@ def drop_expired_sign_ins(db: DbSession, settings: Settings) -> None:
 def _advance_anchor(db: DbSession, settings: Settings) -> None:
     """Once a day by the file's own age; a log that fails the check is reported every hour."""
     age = audit_guard.anchor_age(settings.data_dir)
-    if age is None or age >= INTERVAL.total_seconds():
-        audit_guard.advance(db, settings)
+    if age is not None and age < INTERVAL.total_seconds():
+        return
+    if not audit_guard.advance(db, settings):
+        watch.report_broken_audit_log(db)
+        db.commit()
 
 
 def uptime() -> float:

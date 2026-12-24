@@ -38,6 +38,11 @@ class LoginRateLimiter:
             hits.append(now)
             return True
 
+    def forget(self, key: str) -> None:
+        """Undo the hits of `key`: what they stood for did not happen."""
+        with self._lock:
+            self._hits.pop(key, None)
+
     def _prune(self, cutoff: float) -> None:
         for key in list(self._hits):
             hits = self._hits[key]

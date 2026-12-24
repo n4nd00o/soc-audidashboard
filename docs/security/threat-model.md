@@ -95,7 +95,7 @@ outra ameaça.
 
 | Ameaça | Controle | O que sobra |
 |---|---|---|
-| Negar uma ação | Auditoria com usuário, dispositivo e horário, inclusive acessos negados | Leituras comuns não são registradas |
+| Negar uma ação | Auditoria com usuário, dispositivo e horário, inclusive acessos negados e quem abriu cada achado | A lista de achados e as outras páginas não são registradas |
 | Apagar rastros no banco | Entradas encadeadas por hash, seladas com chave fora do banco; âncora diária em arquivo | Registros feitos depois da última âncora podem ser cortados do fim |
 
 ### Expor informação
@@ -131,7 +131,7 @@ outra ameaça.
 
 As lacunas estão numeradas em [asvs.md](asvs.md), na seção "O que falta". As mais importantes:
 
-1. envio da auditoria para fora do servidor e alerta de atividade incomum;
+1. envio contínuo da auditoria para fora do servidor (hoje, só exportação por comando);
 
 ### OpenSSF Scorecard: o que fica abaixo da nota
 

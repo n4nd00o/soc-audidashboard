@@ -7,6 +7,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Alerts about the dashboard itself: many wrong passwords or codes, many refused accesses, a locked account
+  or an audit log that fails its check are told to the channels already configured, once per hour (the audit
+  log once per day) and without names or addresses. The generic webhook gets the new event `security.alert`.
+- The audit log records who opened the evidence of each finding, once per person and finding every 12 hours.
 - **Privacy** page: what is kept, why, who sees it and for how long, open before signing in and linked from
   every page.
 - **Minha conta**: download everything the server keeps about you, as a JSON file.

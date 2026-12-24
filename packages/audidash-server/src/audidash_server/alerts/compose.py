@@ -18,6 +18,8 @@ from audidash_server.models import AlertChannelKind
 
 MAX_TITLE = 200
 EVENT = "findings.opened"
+SECURITY_EVENT = "security.alert"  # about the dashboard itself (services/watch.py)
+CHECK_AUDIT = "Veja quem tentou, e de onde, na página Auditoria do painel."
 UNVERIFIED = "Títulos vêm dos plugins e não verificados: confira no dashboard."
 _HIDDEN = frozenset({"Cc", "Cf", "Zl", "Zp", "Co", "Cs"})  # control, format (bidi), separators
 _SCHEME = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*)://")
@@ -44,14 +46,23 @@ def _clean(text: object, limit: int = MAX_TITLE) -> str:
     return value if len(value) <= limit else value[: limit - 1] + "…"
 
 
+def _about_the_dashboard(payload: dict[str, Any]) -> bool:
+    return payload.get("event") == SECURITY_EVENT
+
+
 def dashboard_link(payload: dict[str, Any], dashboard_url: str) -> str | None:
-    """The asset's findings page, or None when the public dashboard URL is not configured."""
+    """The asset's findings page, or the audit page; None without a public dashboard URL."""
     if not dashboard_url:
         return None
-    return f"{dashboard_url.rstrip('/')}/findings?asset={payload['asset_id']}"
+    base = dashboard_url.rstrip("/")
+    if _about_the_dashboard(payload):
+        return f"{base}/audit"
+    return f"{base}/findings?asset={payload['asset_id']}"
 
 
 def _headline(payload: dict[str, Any]) -> str:
+    if _about_the_dashboard(payload):
+        return "o painel pode estar sob ataque"
     total = int(payload["total"])
     noun = "achado novo" if total == 1 else "achados novos"
     return f"{total} {noun} em {_clean(payload['asset'], 128)}"
@@ -65,12 +76,20 @@ def _lines(payload: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _source_and_closing(payload: dict[str, Any]) -> tuple[str, str]:
+    """Which plugin found it, if one did, and what to do about the message."""
+    if _about_the_dashboard(payload):
+        return "", CHECK_AUDIT
+    return f"plugin {_clean(payload['plugin'], 128)}", UNVERIFIED
+
+
 def _text(payload: dict[str, Any], link: str | None) -> str:
+    source, closing = _source_and_closing(payload)
     parts = [
-        f"AudiDashboard: {_headline(payload)} (plugin {_clean(payload['plugin'], 128)})",
+        f"AudiDashboard: {_headline(payload)}" + (f" ({source})" if source else ""),
         *(f"• {line}" for line in _lines(payload)),
     ]
-    parts.append(UNVERIFIED)
+    parts.append(closing)
     if link:
         parts.append(link)
     return "\n".join(parts)
@@ -81,12 +100,13 @@ def _slack_escape(text: str) -> str:
 
 
 def _teams_card(payload: dict[str, Any], link: str | None) -> dict[str, Any]:
+    source, closing = _source_and_closing(payload)
+    origin = [source[0].upper() + source[1:]] if source else []
     body: list[dict[str, Any]] = [
         {"type": "TextBlock", "text": f"AudiDashboard: {_headline(payload)}", "weight": "Bolder",
          "wrap": True},
-        {"type": "TextBlock", "text": f"Plugin {_clean(payload['plugin'], 128)}", "wrap": True},
-        *({"type": "TextBlock", "text": line, "wrap": True} for line in _lines(payload)),
-        {"type": "TextBlock", "text": UNVERIFIED, "wrap": True, "isSubtle": True},
+        *({"type": "TextBlock", "text": line, "wrap": True} for line in origin + _lines(payload)),
+        {"type": "TextBlock", "text": closing, "wrap": True, "isSubtle": True},
     ]  # fmt: skip
     card: dict[str, Any] = {
         "type": "AdaptiveCard",
@@ -118,7 +138,7 @@ def render_webhook(
         return _teams_card(payload, link)
     if kind is AlertChannelKind.webhook:
         return {
-            "event": EVENT,
+            "event": SECURITY_EVENT if _about_the_dashboard(payload) else EVENT,
             "asset": _clean(payload["asset"], 128),
             "plugin": _clean(payload["plugin"], 128),
             "run_id": payload["run_id"],

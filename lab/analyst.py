@@ -116,7 +116,8 @@ def _run(job: dict[str, Any], plugin: str, plugins: str) -> dict[str, Any]:
     evidence = " ".join(str(f.get("evidence") or "") for f in (result.get("findings") or []))
     return {"asset": job["asset"], "plugin": plugin, "code": code, "found": found,
             "evidence": evidence,
-            "status": result.get("status"), "error": err.strip()[-300:]}  # fmt: skip
+            "status": result.get("status"),
+            "error": str(result.get("reason") or err.strip()[-300:])[:300]}  # fmt: skip
 
 
 def main() -> None:

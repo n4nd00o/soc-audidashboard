@@ -13,10 +13,17 @@ import socket
 import subprocess  # nosec B404
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape  # nosec B406 - writes, never parses
+
+from audidash_core.manifest import Runtime
+from audidash_core.remote import RemoteRequest
+from audidash_core.remote.target import RemoteTarget
+from audidash_core.remote.winrm import WinrmTransport
+from pydantic import SecretStr
 
 from lab import checks, cloud_checks
 from lab.state import HOME, STATE, Lab
@@ -142,3 +149,42 @@ def check_windows(lab: Lab) -> None:
     checks._expect(not found["windows-defender-firewall"], "o firewall dele está ligado")
     rows = cloud_checks.findings_on_the_dashboard(lab, str(job["asset"]))
     checks._expect(rows > 0, "nenhum achado chegou ao painel")
+
+
+LIMIT_S = 5.0
+SLOWEST_S = LIMIT_S + 25  # connecting, the last request and the grace of remote/winrm.py
+STUCK = {
+    "que nunca responde": "param($PayloadJson) Start-Sleep -Seconds 600",
+    "que não para de falar": "param($PayloadJson) while ($true) { 'x' * 4096 }",
+    "que não para de reclamar": "param($PayloadJson) while ($true) { Write-Error ('x' * 4096) }",
+}
+
+
+def _run_stuck(machine: dict[str, Any], script: str, cancel: threading.Event | None) -> float:
+    """Seconds until a script that never ends was given up."""
+    target = RemoteTarget(host=machine["address"], user=machine["user"], connection="winrm",
+                          winrm_ca_pem=machine["certificate"])  # fmt: skip
+    transport = WinrmTransport(target, {"winrm_password": SecretStr(machine["password"])})
+    request = RemoteRequest(Runtime.powershell, "user", script.encode(), b"{}")
+    limit = 300.0 if cancel else LIMIT_S
+    before = time.monotonic()
+    done = transport.run_script(request, timeout_s=limit, cancel_event=cancel,
+                                max_stdout_bytes=65536, max_stderr_bytes=65536)  # fmt: skip
+    cut = done.timed_out or done.stdout_truncated or done.stderr_truncated
+    ended = done.cancelled if cancel else cut
+    checks._expect(ended, "a execução acabou sem dizer que foi interrompida")
+    return time.monotonic() - before
+
+
+def check_stuck(_lab: Lab) -> None:
+    """A Windows that hangs or floods cannot hold a run past its limit, nor a cancel."""
+    machine = target()
+    if machine is None:
+        raise checks.Failed("o Windows Sandbox do laboratório não está pronto")
+    for what, script in STUCK.items():
+        took = _run_stuck(machine, script, None)
+        checks._expect(took < SLOWEST_S, f"um script {what} prendeu a execução por {took:.0f} s")
+    cancel = threading.Event()
+    threading.Timer(LIMIT_S, cancel.set).start()
+    took = _run_stuck(machine, STUCK["que nunca responde"], cancel)
+    checks._expect(took < SLOWEST_S, f"o cancelamento levou {took:.0f} s")

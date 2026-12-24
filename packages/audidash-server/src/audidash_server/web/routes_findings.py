@@ -14,6 +14,7 @@ from starlette.responses import RedirectResponse, Response
 
 from audidash_server import audit
 from audidash_server.auth.csrf import csrf_protect
+from audidash_server.auth.denied import record_view
 from audidash_server.auth.rbac import require_role
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
@@ -148,6 +149,7 @@ def detail_page(
     finding_id: uuid.UUID, request: Request, db: Db, user: CurrentUser, sess: CurrentSession
 ) -> Response:
     rec = _get_finding(db, finding_id)
+    record_view(request, db, user, rec.id)
     return render(request, "findings/detail.html", _detail_context(db, rec, user, sess))
 
 
@@ -162,6 +164,7 @@ def _error_response(
     message: str,
     justification: str,
 ) -> Response:
+    record_view(request, db, user, rec.id)  # the whole page comes back, with the evidence
     context = _detail_context(db, rec, user, sess, error=message, justification_value=justification)
     template = "findings/_lifecycle.html" if _is_htmx(request) else "findings/detail.html"
     return render(request, template, context, status_code=status_code)
