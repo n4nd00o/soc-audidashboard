@@ -240,6 +240,8 @@ def check() -> int:
     if windows_checks.reachable():
         name = "Windows: 5 plugins por WinRM, com HTTPS, no Windows Sandbox"
         more += ((name, windows_checks.check_windows),)
+        stuck = "Windows: um alvo que trava ou despeja texto não prende a execução"
+        more += ((stuck, windows_checks.check_stuck),)
     result = checks.run(lab, forget_attempts, more)
     if len(more) == 1:
         print("Sem os plugins de Windows: rode `uv run python -m lab windows` e confira de novo.")
