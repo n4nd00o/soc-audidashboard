@@ -69,7 +69,7 @@
           {% if u.disabled %}
           <details>
             <summary>Remover de vez</summary>
-            <p class="hint">Apaga nome, senha, autenticador, vínculo corporativo e acessos. <strong>Não tem volta.</strong> O registro de auditoria continua com o nome antigo.{% if u.auth_source == "sso" %} Tire a pessoa dos grupos no provedor antes: se continuar neles, ela entra de novo como uma conta nova.{% endif %}</p>
+            <p class="hint">Apaga nome, senha, autenticador, vínculo corporativo e acessos. <strong>Não tem volta.</strong> O registro de auditoria continua com o nome antigo. Se os computadores dela não forem mais usados, revogue-os em Dispositivos: eles continuam cadastrados, com o nome que receberam.{% if u.auth_source == "sso" %} Tire a pessoa dos grupos no provedor antes: se continuar neles, ela entra de novo como uma conta nova.{% endif %}</p>
             <form class="inline-form" method="post" action="/users/{{ u.id }}/remove" autocomplete="off">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <label for="remove-{{ u.id }}">Digite {{ u.username }}</label>

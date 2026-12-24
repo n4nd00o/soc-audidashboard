@@ -32,6 +32,8 @@ tratamento de dados pessoais.
 - **Último acesso (horário e IP): até a conta ser removida.** Ele é mostrado à pessoa quando ela entra.
 - **Dispositivos:** o nome dado ao computador continua depois de revogado e depois que a conta é removida.
   Evite pôr o nome da pessoa nele.
+- **Login corporativo:** a remoção apaga também o vínculo com o provedor. Quem continuar em um grupo
+  mapeado entra de novo, como uma conta nova: para impedir a entrada, tire a pessoa do grupo.
 - **Backups:** mantêm o que já foi apagado no painel, inclusive contas removidas, e restaurar um traz tudo
   de volta. Defina por quanto tempo guardá-los (veja [backup](../backup.md)).
 - **Arquivos exportados** (resultados, auditoria, dados de uma pessoa): ficam onde quem exportou salvou.

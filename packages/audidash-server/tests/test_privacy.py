@@ -147,7 +147,7 @@ def test_actions_on_an_account_lock_it_before_looking_at_it(
         original = db.scalars
 
         def spy(statement: Any, *args: Any, **kwargs: Any) -> Any:
-            asked.append(str(statement.compile(dialect=postgresql.dialect())))
+            asked.append(str(statement.compile(dialect=postgresql.dialect())))  # type: ignore[no-untyped-call]
             return original(statement, *args, **kwargs)
 
         db.scalars = spy

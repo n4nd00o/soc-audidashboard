@@ -10,7 +10,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 from starlette.responses import RedirectResponse, Response
@@ -104,7 +104,14 @@ def _active_admins(db: DbSession) -> int:
 
 
 def _get_user(db: DbSession, user_id: uuid.UUID) -> User:
-    target = db.get(User, user_id)
+    """The account to act on, locked and read again: another administrator may be changing it.
+
+    Every administrator is locked with it, always in the same order, because the last-admin guard
+    locks them next: two administrators acting on each other cannot end up waiting for each other.
+    """
+    query = select(User).where(or_(User.id == user_id, User.role == Role.admin))
+    query = query.order_by(User.id).with_for_update().execution_options(populate_existing=True)
+    target = next((row for row in db.scalars(query).all() if row.id == user_id), None)
     if target is None or target.auth_source == REMOVED:
         raise HTTPException(status_code=404, detail="Usuário não encontrado")
     return target
@@ -298,7 +305,7 @@ def remove(
     form: Form,
 ) -> Response:
     target = _get_user(db, user_id)
-    if form_text(form, "username").strip() != target.username:
+    if form_text(form, "username").strip() != target.username.strip():
         return _render_page(request, db, user, sess, status_code=422, error=REMOVE_NAME_MESSAGE)
     try:
         remove_account(db, target)

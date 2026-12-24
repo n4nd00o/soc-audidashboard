@@ -12,8 +12,9 @@ from audidash_server.models import Asset, AuditEntry, Device, FindingEvent, Run,
 MAX_ROWS = 10_000  # of each list, newest first
 NOTE = (
     "Senhas, códigos e chaves não aparecem. Nas atividades, o alvo e os detalhes ficam de fora "
-    "porque podem ser dados de outra pessoa. Cada lista traz no máximo os "
-    f"{MAX_ROWS} registros mais recentes."
+    "porque podem ser dados de outra pessoa. As tentativas de entrada que falharam e o que um "
+    "administrador fez com a sua conta estão só no registro de auditoria: peça a ele. Cada lista "
+    f"traz no máximo os {MAX_ROWS} registros mais recentes."
 )
 
 
