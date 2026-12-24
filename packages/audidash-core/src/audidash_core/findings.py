@@ -9,6 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field
 MAX_ITEM_KEY_CHARS = 255
 # Finding ids with this suffix say that part of the audit did not run (see audidash_sdk.checks).
 PARTIAL_CHECK_SUFFIX = "-PARTIAL-CHECK"
+_PARTIAL_SUFFIXES = (PARTIAL_CHECK_SUFFIX, "-PARTIAL")  # the second one: older bundled plugins
+
+
+def is_partial_check(finding_id: str) -> bool:
+    """Whether the finding says that something could not be checked."""
+    return finding_id.endswith(_PARTIAL_SUFFIXES)
+
+
 MAX_REFERENCE_CHARS = 200
 MAX_REFERENCES = 50
 

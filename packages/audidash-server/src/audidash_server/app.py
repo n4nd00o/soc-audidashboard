@@ -36,6 +36,7 @@ from audidash_server.auth.sessions import (
 )
 from audidash_server.auth.sso_routes import router as sso_router
 from audidash_server.auth.stepup import ConfirmationRequired, confirmation_handler
+from audidash_server.body_limit import BodyLimitMiddleware
 from audidash_server.db import init_db, make_sessionmaker, open_engine
 from audidash_server.security_headers import SecurityHeadersMiddleware
 from audidash_server.services import key_rotation, maintenance
@@ -138,6 +139,7 @@ def create_app(settings: Settings) -> FastAPI:
         redoc_url="/redoc" if docs else None,
         openapi_url="/openapi.json" if docs else None,
     )
+    app.add_middleware(BodyLimitMiddleware)
     app.state.settings = settings
     engine = open_engine(settings)
     if settings.dev_mode and settings.database_url.startswith("sqlite"):

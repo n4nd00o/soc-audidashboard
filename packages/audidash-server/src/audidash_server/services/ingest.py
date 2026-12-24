@@ -23,10 +23,10 @@ from typing import Any
 
 from audidash_core.catalog import Trust
 from audidash_core.findings import (
-    PARTIAL_CHECK_SUFFIX,
     Finding,
     FindingStatus,
     fingerprint,
+    is_partial_check,
 )
 from audidash_core.runner import RunResult, RunStatus
 from audidash_core.scoring import ScoredFinding, asset_score
@@ -40,6 +40,17 @@ from audidash_server.models import Asset, Device, FindingEvent, FindingRecord, R
 from audidash_server.services import lifecycle
 
 AUTO_RESOLVABLE = (FindingStatus.open, FindingStatus.acknowledged)
+# Closed because it was gone; seen again, it is a problem again. Accepted risks and false positives
+# are decisions about a finding that exists, so they stay.
+REOPENABLE = frozenset({FindingStatus.auto_resolved, FindingStatus.resolved})
+# Starts of the warnings a complete run can carry; any other means something was not checked.
+COMPLETE_RUN_NOTES = (
+    "item_key redacted for ",
+    "O bloqueio de acesso público no nível da conta (S3 Control) não foi verificado",
+    "The certificate of ",
+    "timeout reduzido para ",
+    "No OpenSSH server configuration was found",
+)
 # Same shape as the plugin manifest `id`; fullmatch (never `$`) so a trailing newline fails.
 _PLUGIN_ID = re.compile(r"[a-z0-9][a-z0-9-]{2,63}")
 _PLUGIN_VERSION = re.compile(r"[0-9A-Za-z.+-]{1,64}")
@@ -104,6 +115,27 @@ def _validate(result: RunResult, asset: Asset, now: datetime) -> Trust | None:
         raise IngestError(422, "unknown trust tier") from None
 
 
+def _checked_everything(result: RunResult) -> bool:
+    """A plugin warns when it could not check something, which proves nothing about old findings."""
+    return all(w.startswith(COMPLETE_RUN_NOTES) for w in result.warnings)
+
+
+def _is_outdated(db: DbSession, asset: Asset, result: RunResult, now: datetime) -> bool:
+    """Whether a run that finished later was already received (results can be uploaded late).
+
+    Nothing finishes after it arrives: a device with a fast clock must not make the others look old.
+    """
+    finished = min(result.finished_at, now)
+    query = select(Run.id).where(
+        Run.asset_id == asset.id,
+        Run.plugin_id == result.plugin_id,
+        Run.status == RunStatus.ok,
+        Run.finished_at > finished,
+        Run.received_at > finished,
+    )
+    return db.scalars(query.limit(1)).first() is not None
+
+
 def _apply(record: FindingRecord, finding: Finding) -> None:
     record.title = finding.title
     record.severity = finding.severity
@@ -131,6 +163,7 @@ def ingest_run(
         raise IngestError(422, f"unknown asset {asset_name[:128]!r}")
     now = clock.now()
     trust = _validate(result, asset, now)
+    outdated = _is_outdated(db, asset, result, now)
 
     db.add(
         Run(
@@ -201,24 +234,26 @@ def ingest_run(
             opened.append(rec)
             new += 1
             continue
+        updated += 1
+        if outdated:
+            continue  # newer data is already there
         _apply(rec, finding)
         rec.last_seen = now
         rec.last_run_id = run_id
-        if rec.status is FindingStatus.auto_resolved:
+        if rec.status in REOPENABLE:
             reopen.append(rec)
-        updated += 1
 
     try:
         db.flush()  # finding rows first: events reference them
     except IntegrityError:
         db.rollback()  # a concurrent run created the same fingerprint first
         raise IngestError(409, "concurrent upload for this asset; retry") from None
-    for reopened in reopen:  # guarded: only a finding still auto_resolved is re-opened
+    for reopened in reopen:  # guarded: only a finding still closed is re-opened
         if lifecycle.transition(
             db,
             reopened.id,
             to_status=FindingStatus.open,
-            allowed_from={FindingStatus.auto_resolved},
+            allowed_from=REOPENABLE,
             user_id=None,
             run_id=run_id,
             justification=None,
@@ -226,7 +261,7 @@ def ingest_run(
         ):
             opened.append(reopened)
 
-    if result.status is RunStatus.ok:
+    if result.status is RunStatus.ok and not outdated and _checked_everything(result):
         stale = db.scalars(
             select(FindingRecord).where(
                 FindingRecord.asset_id == asset.id,
@@ -234,11 +269,11 @@ def ingest_run(
                 FindingRecord.status.in_(AUTO_RESOLVABLE),
             )
         ).all()
-        partial = any(f.id.endswith(PARTIAL_CHECK_SUFFIX) for f in result.findings)
+        partial = any(is_partial_check(f.id) for f in result.findings)
         for rec in stale:
             if rec.fingerprint in reported:
                 continue
-            if partial and not rec.finding_id.endswith(PARTIAL_CHECK_SUFFIX):
+            if partial and not is_partial_check(rec.finding_id):
                 continue
             # Guarded UPDATE: an analyst's concurrent manual state is never overwritten.
             if lifecycle.transition(

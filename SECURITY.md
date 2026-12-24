@@ -288,9 +288,15 @@ auditoria nem a estrutura, e não recebe a senha da conta dona.
 ### Automated attack tests / Testes de ataque automatizados
 
 - **Server-side redaction.** Uploaded runs go through the same redaction as the client before
-  anything is stored (findings, reason, warnings, stderr), so an old or faulty client cannot put
-  credentials, CPFs, e-mail addresses, phone numbers or tokens in the database. / O servidor
-  redige de novo o que recebe.
+  anything is stored (findings, reason, warnings, stderr), so an old or faulty client does not
+  decide what is stored. The rules recognise common formats of credentials, CPFs, CNPJs, RGs, e-mail
+  addresses and phone numbers; a name, an address or an unusual format can still pass. / O servidor
+  redige de novo o que recebe, pelos formatos mais comuns; nomes e formatos incomuns podem passar.
+- **Bad news is never taken for good news.** A run closes old findings only if it checked everything:
+  one with a warning or a partial check, or one older than the data already there, closes nothing. /
+  Uma execução incompleta, com aviso ou atrasada não fecha achados.
+- **Request size.** Bodies over 256 KB (5 MB for signed-in result uploads) are refused while they
+  arrive, before any sign-in check. / Corpos grandes são recusados antes do login.
 - **Nothing stays in the browser.** Pages and API answers are `no-store`, htmx keeps no page
   history in `localStorage`, sign-out sends `Clear-Site-Data`; only the theme choice is stored. /
   Nada de sensível fica no navegador.

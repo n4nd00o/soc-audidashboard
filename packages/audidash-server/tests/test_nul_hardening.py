@@ -127,7 +127,7 @@ def test_web_login_username_with_nul_is_a_normal_failure(
     assert r.status_code == 401 and GENERIC_ERROR in r.text
     audits = _failure_audits(app_client)
     assert len(audits) == 1
-    assert audits[0].details["username"] == "alice?"
+    assert audits[0].details["username"].startswith("(desconhecido ")
 
 
 def test_api_login_username_with_nul_is_a_normal_failure(
@@ -142,7 +142,7 @@ def test_api_login_username_with_nul_is_a_normal_failure(
     )
     assert r.status_code == 401
     assert r.json() == {"detail": "invalid credentials"}
-    assert _failure_audits(app_client)[0].details["username"] == "?" * 10
+    assert _failure_audits(app_client)[0].details["username"].startswith("(desconhecido ")
 
 
 # --- dashboard filters and forms ----------------------------------------------------------

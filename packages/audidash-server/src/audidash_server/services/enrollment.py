@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import audit, clock
 from audidash_server.ca import CA, cert_fingerprint
-from audidash_server.models import Device, EnrollmentToken
+from audidash_server.models import Device, EnrollmentToken, Role, User
 
 ENROLLMENT_TOKEN_TTL = timedelta(hours=24)
 
@@ -63,6 +63,10 @@ def enroll_device(
         raise EnrollmentError(401, "invalid enrollment token")
     now = clock.now()
     if row.used_at is not None or row.expires_at <= now:
+        raise EnrollmentError(410, "enrollment token already used or expired")
+
+    creator = db.get(User, row.created_by)
+    if creator is None or creator.disabled or creator.role is not Role.admin:
         raise EnrollmentError(410, "enrollment token already used or expired")
 
     device_id = uuid.uuid4()

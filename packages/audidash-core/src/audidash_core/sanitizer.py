@@ -57,10 +57,35 @@ _RULES: list[tuple[re.Pattern[str], str]] = [
         ),
         r"\1\2[REDACTED:password]",
     ),
+    # "senha:" is ordinary prose in Portuguese, so only "senha=" and the JSON key count.
+    (
+        re.compile(
+            r"""(?<![A-Za-z0-9])(senha)(["']\s{0,8}:\s{0,8}|\s{0,8}=\s{0,8})(?!\[REDACTED:)"""
+            + _QUOTED
+            + r"""|[^;\s"']+)""",
+            re.IGNORECASE,
+        ),
+        r"\1\2[REDACTED:password]",
+    ),
+    # Command-line options: "--password value".
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9-])(--?(?:password|passwd|senha))(\s{1,8})(?!\[REDACTED:|-)\S{1,1024}",
+            re.IGNORECASE,
+        ),
+        r"\1\2[REDACTED:password]",
+    ),
+    (
+        re.compile(
+            r"\b(Authorization[\"']?\s{0,8}:\s{0,8}[\"']?)Basic\s{1,8}[A-Za-z0-9+/=_-]+",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED:basic]",
+    ),
     # Generic key=value / key: value secrets (query strings, env files, JSON).
     (
         re.compile(
-            r"(?<![A-Za-z0-9])(access[_-]?token|refresh[_-]?token|client[_-]?secret"
+            r"(?<![A-Za-z0-9])(access[_-]?token|refresh[_-]?token|session[_-]?token|secret[_-]?access[_-]?key|client[_-]?secret"
             r"|api[_-]?key|token|secret)" + _SEPARATOR + _QUOTED + r"""|[^&;\s"']+)""",
             re.IGNORECASE,
         ),
@@ -78,16 +103,31 @@ _RULES: list[tuple[re.Pattern[str], str]] = [
     # CPF: punctuated, or a standalone 11-digit token (not inside longer digit runs).
     (re.compile(r"(?<![0-9])[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}(?![0-9])"), "[REDACTED:cpf]"),
     (re.compile(r"\b[0-9]{11}\b"), "[REDACTED:cpf]"),
+    (
+        re.compile(r"(?<![0-9])[0-9]{2}\.?[0-9]{3}\.?[0-9]{3}/[0-9]{4}-?[0-9]{2}(?![0-9])"),
+        "[REDACTED:cnpj]",
+    ),
+    (
+        re.compile(
+            r"\b(RG\s{0,4}(?:n[º°o]\.?)?\s{0,4}:?\s{0,4})[0-9]{1,2}\.?[0-9]{3}\.?[0-9]{3}-?[0-9Xx]\b"
+        ),
+        r"\1[REDACTED:rg]",
+    ),
 ]
 _PHONE_RULES: list[tuple[re.Pattern[str], str]] = [
-    # Brazilian phones: "(11) 98765-4321" or "+55 11 987654321".
-    (re.compile(r"\([0-9]{2}\)\s?9?[0-9]{4}-?[0-9]{4}(?![0-9])"), "[REDACTED:phone]"),
+    # Brazilian phones: "(11) 98765-4321", "+55 11 987654321", "11 98765-4321", "5511987654321".
+    (re.compile(r"\([0-9]{2}\)\s?(?:9\s?)?[0-9]{4}[-.\s]?[0-9]{4}(?![0-9])"), "[REDACTED:phone]"),
+    (
+        re.compile(r"(?<![0-9.,:-])[1-9][1-9]\s9\s?[0-9]{4}[-\s][0-9]{4}(?![0-9])"),
+        "[REDACTED:phone]",
+    ),
+    (re.compile(r"(?<![0-9])55[1-9][1-9]9[0-9]{8}(?![0-9])"), "[REDACTED:phone]"),
     (re.compile(r"\+55\s?[0-9]{2}\s?9?[0-9]{4}-?[0-9]{4}(?![0-9])"), "[REDACTED:phone]"),
 ]
 
 # E-mail addresses: \w plus combining accents covers international ones, composed or not.
 _EMAIL_DOMAIN = re.compile(
-    r"@[\w\u0300-\u036f-]{1,63}(?:\.[\w\u0300-\u036f-]{1,63}){0,8}"
+    r"(?:@|%40)[\w\u0300-\u036f-]{1,63}(?:\.[\w\u0300-\u036f-]{1,63}){0,8}"
     r"\.(?:xn--[A-Za-z0-9-]{1,59}|[^\W\d_]{2,24})"
 )
 _EMAIL_LOCAL_REVERSED = re.compile(r"[\w\u0300-\u036f.%+-]{1,64}")
@@ -108,6 +148,48 @@ def _redact_emails(text: str) -> str:
         parts += [text[done : at - name.end()], "[REDACTED:email]"]
         done = domain.end()
     return "".join([*parts, text[done:]])
+
+
+# Loosely written CPFs count only when their check digits are right.
+_LOOSE_CPF = re.compile(r"(?<![0-9])[0-9]{3}[. ]?[0-9]{3}[. ]?[0-9]{3}[- ]?[0-9]{2}(?![0-9])")
+_PLAIN_CNPJ = re.compile(r"(?<![0-9])[0-9]{14}(?![0-9])")
+_CNPJ_WEIGHTS = (6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)
+_WIDE_DIGITS = {0xFF10 + n: str(n) for n in range(10)}
+_DASH_IN_NUMBER = re.compile(r"(?<=[0-9])[\u2010-\u2015\u2212\ufe63\uff0d](?=[0-9])")
+_DOT_IN_NUMBER = re.compile(r"(?<=[0-9])\uff0e(?=[0-9])")
+
+
+def _is_cpf(digits: str) -> bool:
+    if len(set(digits)) == 1:
+        return False
+    for size in (9, 10):
+        total = sum(int(d) * (size + 1 - i) for i, d in enumerate(digits[:size]))
+        if total * 10 % 11 % 10 != int(digits[size]):
+            return False
+    return True
+
+
+def _redact_loose_cpf(match: re.Match[str]) -> str:
+    digits = re.sub("[^0-9]", "", match.group(0))
+    return "[REDACTED:cpf]" if _is_cpf(digits) else match.group(0)
+
+
+def _redact_plain_cnpj(match: re.Match[str]) -> str:
+    digits = match.group(0)
+    for size in (12, 13):
+        weights = _CNPJ_WEIGHTS[-size:]
+        rest = sum(int(d) * w for d, w in zip(digits, weights, strict=False)) % 11
+        if int(digits[size]) != (0 if rest < 2 else 11 - rest):  # noqa: PLR2004 - CNPJ rule
+            return digits
+    return "[REDACTED:cnpj]"
+
+
+def _plain_numbers(text: str) -> str:
+    """Numbers written with full-width digits or typographic dashes, as the rules expect them."""
+    if text.isascii():
+        return text
+    text = _DOT_IN_NUMBER.sub(".", text.translate(_WIDE_DIGITS))
+    return _DASH_IN_NUMBER.sub("-", text)
 
 
 def _apply(rules: list[tuple[re.Pattern[str], str]], text: str) -> str:
@@ -133,7 +215,8 @@ def redact(text: str) -> str:
 
     Control and invisible characters are stripped first (see ``strip_controls``).
     """
-    text = _redact_emails(_apply(_RULES, strip_controls(text)))
+    text = _redact_emails(_apply(_RULES, _plain_numbers(strip_controls(text))))
+    text = _PLAIN_CNPJ.sub(_redact_plain_cnpj, _LOOSE_CPF.sub(_redact_loose_cpf, text))
     return _apply(_PHONE_RULES, text)
 
 
