@@ -5,7 +5,7 @@ bytes shown are the ones the caller already checked against the manifest hashes.
 """
 
 from audidash_core.catalog import CatalogEntry, Trust
-from audidash_core.cli_format import has_invisible_chars, render_source
+from audidash_core.cli_format import clean_line, has_invisible_chars, render_source
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -35,6 +35,10 @@ OVERSIZE_BANNER = (
     "Algum arquivo é grande demais para ser revisado por completo aqui (limite de 512 KiB "
     "por arquivo): este plugin não pode ser executado."
 )
+ADDRESS_CHANGED = (
+    "O endereço deste ativo mudou no servidor: era {before}, agora é {now}. Só execute se você "
+    "sabe o motivo da mudança."
+)
 REVIEW_CHECK_TEXT = "Revisei o código e quero executar"
 COMMUNITY_TEXT = (
     "Plugin da comunidade (não revisado pelos mantenedores). Leia todo o código abaixo "
@@ -55,6 +59,9 @@ class RunConfirmDialog(QDialog):
         files: dict[str, bytes] | None,
         tokens: ThemeTokens,
         parent: QWidget | None = None,
+        *,
+        target: str = "",
+        target_before: str | None = None,
     ) -> None:
         super().__init__(parent)
         self.entry = entry
@@ -62,6 +69,17 @@ class RunConfirmDialog(QDialog):
         self.resize(820, 620)
         self.notice_label = plain_label(ETHICAL_NOTICE)
         self.trust_label = plain_label(f"Confiança: {TRUST_LABELS[entry.trust]}")
+        self.target_label = plain_label(clean_line(f"Alvo: {target}"))
+        self.target_label.setVisible(bool(target))
+        self.address_banner = plain_label(
+            clean_line(ADDRESS_CHANGED.format(before=target_before, now=target))
+        )
+        self.address_banner.setStyleSheet(
+            _BANNER_STYLE.format(
+                bg=tokens.error_bg, fg=tokens.error_text, border=tokens.error_border
+            )
+        )
+        self.address_banner.setVisible(target_before is not None)
         self.summary_view = QPlainTextEdit()
         self.summary_view.setReadOnly(True)
         self.summary_view.setPlainText(format_details(entry))
@@ -89,6 +107,8 @@ class RunConfirmDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(self.notice_label)
         layout.addWidget(self.trust_label)
+        layout.addWidget(self.target_label)
+        layout.addWidget(self.address_banner)
         layout.addWidget(self.summary_view, 1)
         if entry.trust is Trust.community:
             self._add_review(layout, files or {}, tokens)

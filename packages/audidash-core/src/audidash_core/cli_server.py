@@ -14,7 +14,7 @@ import httpx
 
 from audidash_core.cli_format import clean_line, table
 from audidash_core.client import config as client_config
-from audidash_core.client import identity, invite, service
+from audidash_core.client import identity, invite, local_targets, service
 from audidash_core.client import remote as remote_service
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientConfig, ClientError
@@ -292,6 +292,23 @@ class UploadPlan:
     upload: bool = True  # False: the asset is only the run's subject (remote plugins)
 
 
+def _hold_the_address(directory: Path, asset: AssetInfo, target: str, *, typed: bool) -> None:
+    """Name the address and refuse one the server changed, unless the person typed it."""
+    try:
+        before = local_targets.changed_from(directory, asset.id, target)
+        if before is not None and not typed:
+            raise ServerCliError(
+                f"o endereço do ativo {asset.name!r} mudou no servidor: era {before}, agora é "
+                f"{target}. Nada foi executado. Se a mudança é esperada, rode de novo com "
+                f"--target {target}",
+                usage=True,
+            )
+        local_targets.remember(directory, asset.id, target)
+    except ClientError as exc:
+        raise ServerCliError(str(exc)) from None
+    _say(f"Alvo: {target}", stderr=True)
+
+
 def prepare_upload(args: argparse.Namespace, *, remote: bool = False) -> UploadPlan | None:
     """Validate --upload/--asset BEFORE running the plugin; None when there is no asset to use.
 
@@ -320,6 +337,8 @@ def prepare_upload(args: argparse.Namespace, *, remote: bool = False) -> UploadP
             usage=True,
         )
     target = asset.address or args.target or asset.name
+    if not remote:  # remote and cloud plugins have their own pinned address
+        _hold_the_address(directory, asset, target, typed=args.target == target)
     return UploadPlan(directory, asset, target, upload=bool(args.upload))
 
 

@@ -9,8 +9,9 @@ from pathlib import Path
 
 from audidash_core.catalog import CatalogEntry, Trust
 from audidash_core.cli_format import clean_line
+from audidash_core.client import local_targets
 from audidash_core.client.api import AssetInfo
-from audidash_core.client.config import default_config_dir
+from audidash_core.client.config import ClientError, default_config_dir
 from audidash_core.interpreter import python_for_plugins
 from audidash_core.manifest import Execution, Runtime, TargetType
 from audidash_core.messages import UNSANDBOXED_RAN
@@ -316,15 +317,48 @@ class RunPage(QWidget):
         shown = files if entry.trust is Trust.community else None
         run_input = RunInput(target=target, target_type=target_type, parameters=params)
         upload = self.upload_check.isEnabled() and self.upload_check.isChecked()
-        dialog = RunConfirmDialog(entry, shown, self._tokens, self)
+        pinned_here = asset if entry.manifest.execution is not Execution.remote else None
+        if is_cloud(entry):
+            pinned_here = None  # like remote plugins, it has its own pinned target
+        try:
+            before = self._address_before(pinned_here, target)
+        except ClientError as exc:
+            self._fail(clean_line(str(exc)))
+            return
+        dialog = RunConfirmDialog(
+            entry, shown, self._tokens, self, target=target, target_before=before
+        )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dialog.accepted.connect(lambda: self.cloud.begin(entry, run_input, asset, upload))
+        dialog.accepted.connect(
+            lambda: self._accepted(entry, run_input, asset, upload, pinned_here)
+        )
         dialog.finished.connect(self._confirm_finished)
         self.confirm_dialog = dialog
         if entry.manifest.privilege == "root":
             self._confirm_root_first(entry)
         else:
             dialog.open()
+
+    def _address_before(self, asset: AssetInfo | None, target: str) -> str | None:
+        if asset is None:
+            return None
+        return local_targets.changed_from(self._dir, asset.id, target)
+
+    def _accepted(
+        self,
+        entry: CatalogEntry,
+        run_input: RunInput,
+        asset: AssetInfo | None,
+        upload: bool,
+        pinned_here: AssetInfo | None,
+    ) -> None:
+        if pinned_here is not None:
+            try:
+                local_targets.remember(self._dir, pinned_here.id, run_input.target)
+            except ClientError as exc:
+                self._fail(clean_line(str(exc)))
+                return
+        self.cloud.begin(entry, run_input, asset, upload)
 
     def _root_accepted(self) -> None:
         self._root_ok = True

@@ -288,6 +288,41 @@ def _watch(
             time.sleep(_POLL_S)
 
 
+class _Watchdog:
+    """Closes the connection at the deadline or on cancel, for calls that wait without a limit.
+
+    paramiko waits forever for the answer to an exec request; a hostile target may never send it.
+    """
+
+    def __init__(
+        self,
+        transport: paramiko.Transport,
+        deadline: float,
+        cancel_event: threading.Event | None,
+    ) -> None:
+        self.cancelled = False
+        self.timed_out = False
+        self._transport, self._deadline, self._cancel = transport, deadline, cancel_event
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        while not self._done.wait(_POLL_S):
+            self.cancelled = self._cancel is not None and self._cancel.is_set()
+            self.timed_out = not self.cancelled and time.monotonic() >= self._deadline
+            if self.cancelled or self.timed_out:
+                self._transport.close()
+                return
+
+    def __enter__(self) -> "_Watchdog":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._done.set()
+        self._thread.join()
+
+
 def _execute(
     client: paramiko.SSHClient,
     request: RemoteRequest,
@@ -298,10 +333,16 @@ def _execute(
     transport = client.get_transport()
     if transport is None:
         raise RemoteConnectError("ssh connection failed: no transport")
+    watchdog = _Watchdog(transport, deadline, cancel_event)
     try:
-        channel = transport.open_session(timeout=max(0.1, deadline - time.monotonic()))
-        channel.exec_command(request.command)  # nosec B601 - fixed command (remote_command); the payload travels on stdin
+        with watchdog:
+            channel = transport.open_session(timeout=max(0.1, deadline - time.monotonic()))
+            channel.exec_command(request.command)  # nosec B601 - fixed command (remote_command); the payload travels on stdin
     except (paramiko.SSHException, OSError, EOFError) as exc:
+        if watchdog.cancelled or watchdog.timed_out:
+            return RemoteOutput(
+                b"", b"", None, cancelled=watchdog.cancelled, timed_out=watchdog.timed_out
+            )
         raise RemoteConnectError(f"ssh session failed: {type(exc).__name__}") from None
     writer = threading.Thread(target=_send_stdin, args=(channel, request.stdin), daemon=True)
     writer.start()
