@@ -282,7 +282,7 @@ def test_create_enrollment_token_unknown_user(
     assert cli.main(["init-ca"]) == 0
     capsys.readouterr()
     assert cli.main(["create-enrollment-token", "--created-by", "ghost"]) == 1
-    assert "usuário não encontrado" in capsys.readouterr().err
+    assert "administrador não encontrado" in capsys.readouterr().err
     assert _count(db_session, EnrollmentToken) == 0
 
 

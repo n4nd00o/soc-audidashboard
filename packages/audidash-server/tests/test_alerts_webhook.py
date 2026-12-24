@@ -257,3 +257,23 @@ def test_a_429_carries_the_retry_after(
             f"https://{HOST}:{srv.port}/x", {}, allow_private=True, ssl_context=srv.client_context()
         )
     assert caught.value.retry_after == 120
+
+
+def test_the_answers_body_is_never_read() -> None:
+    """With `Connection: close` the deadline cannot reach the socket, so a slow body would stall."""
+
+    class Answer:
+        status = 200
+
+        def read(self, *_: object) -> bytes:
+            raise AssertionError("read the body")
+
+    class Connection:
+        sock = None
+
+        def request(self, *_: object, **__: object) -> None: ...
+
+        def getresponse(self) -> Answer:
+            return Answer()
+
+    assert webhook_module._post(Connection(), "/x", b"{}").status == 200  # type: ignore[arg-type]

@@ -26,7 +26,7 @@ class PurgeResult:
 def purge(db: DbSession, retention_days: int, *, dry_run: bool = False) -> PurgeResult:
     """Delete runs received, and findings last seen, before ``now - retention_days``.
 
-    Sent and failed alert deliveries created before the cutoff go too (pending ones stay).
+    Alert deliveries created before the cutoff go too, sent or not: they carry finding titles.
 
     Runs age by the server's ``received_at``, never the client-reported ``finished_at``: a
     device with a skewed clock must not get its uploads purged early (or kept forever).
@@ -52,10 +52,7 @@ def purge(db: DbSession, retention_days: int, *, dry_run: bool = False) -> Purge
         or 0
     )
     runs = db.scalar(select(func.count()).select_from(Run).where(Run.received_at < cutoff)) or 0
-    old_alerts = (
-        AlertDelivery.status.in_(("sent", "failed")),
-        AlertDelivery.created_at < cutoff,
-    )
+    old_alerts = (AlertDelivery.created_at < cutoff,)
     alerts = db.scalar(select(func.count()).select_from(AlertDelivery).where(*old_alerts)) or 0
     if not dry_run:
         db.execute(delete(AlertDelivery).where(*old_alerts))

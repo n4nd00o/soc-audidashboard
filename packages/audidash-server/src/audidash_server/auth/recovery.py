@@ -10,13 +10,13 @@ import secrets
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlalchemy.orm import Session as DbSession
 
 from audidash_server import clock
 from audidash_server.auth.login_codes import ALPHABET
 from audidash_server.auth.passwords import hash_password
-from audidash_server.models import ApiToken, LoginCode, Session, User
+from audidash_server.models import ApiToken, EnrollmentToken, LoginCode, Session, User
 
 TEMPORARY_TTL = timedelta(hours=24)
 _GROUPS, _GROUP_CHARS = 4, 5  # about 99 bits, easy to read out and type
@@ -57,6 +57,22 @@ def end_access(db: DbSession, user_id: uuid.UUID, keep: uuid.UUID | None = None)
     db.execute(delete(LoginCode).where(LoginCode.user_id == user_id))
 
 
+def end_everything(db: DbSession, user_id: uuid.UUID) -> None:
+    """:func:`end_access`, and the invites the person made that nobody used yet."""
+    end_access(db, user_id)
+    now = clock.now()
+    db.execute(
+        update(EnrollmentToken)
+        .where(
+            EnrollmentToken.created_by == user_id,
+            EnrollmentToken.used_at.is_(None),
+            EnrollmentToken.expires_at > now,
+        )
+        .values(expires_at=now)
+        .execution_options(synchronize_session=False)
+    )
+
+
 def reset_access(db: DbSession, user: User, *, second_factor: bool) -> str:
     """Temporary password, no open access and, with `second_factor`, a new TOTP enrolment.
 
@@ -70,5 +86,5 @@ def reset_access(db: DbSession, user: User, *, second_factor: bool) -> str:
         user.totp_secret_enc = None
         user.totp_last_step = None
     db.flush()
-    end_access(db, user.id)
+    end_everything(db, user.id)
     return password

@@ -38,7 +38,7 @@ from audidash_server.ca import (
 )
 from audidash_server.db import init_db, open_engine, run_migrations
 from audidash_server.models import Role, User
-from audidash_server.services import audit_export, db_access, key_rotation, retention
+from audidash_server.services import audit_export, db_access, key_rotation, maintenance, retention
 from audidash_server.services.enrollment import create_enrollment_token
 from audidash_server.settings import Settings
 from audidash_server.web import device_queries as dq
@@ -335,6 +335,7 @@ def purge(*, dry_run: bool) -> int:
             if dry_run:
                 result = retention.purge(db, settings.retention_days, dry_run=True)
             else:
+                maintenance.drop_expired_sign_ins(db, settings)
                 result = retention.purge_and_record(db, settings.retention_days, automatic=False)
                 db.commit()
     except ValueError as exc:
@@ -344,7 +345,7 @@ def purge(*, dry_run: bool) -> int:
     prefix = "[dry-run] seriam removidos" if dry_run else "removidos"
     print(
         f"{prefix}: {result.runs} execuções, {result.findings} achados, "
-        f"{result.events} eventos, {result.alert_deliveries} alertas entregues ou com falha "
+        f"{result.events} eventos, {result.alert_deliveries} alertas "
         f"(anteriores a {result.cutoff.isoformat()})"
     )
     return 0
@@ -399,7 +400,11 @@ def create_token(*, hours: int, created_by: str | None) -> int:
         with _db(settings) as db:
             if created_by is not None:
                 owner = db.scalars(
-                    select(User).where(User.username == created_by, User.disabled.is_(False))
+                    select(User).where(
+                        User.username == created_by,
+                        User.disabled.is_(False),
+                        User.role == Role.admin,
+                    )
                 ).first()
             else:
                 admins = db.scalars(
@@ -409,7 +414,7 @@ def create_token(*, hours: int, created_by: str | None) -> int:
                     return _fail("vários administradores ativos: informe --created-by USUARIO", 1)
                 owner = admins[0] if admins else None
             if owner is None:
-                return _fail("usuário não encontrado (use --created-by USUARIO)", 1)
+                return _fail("administrador não encontrado (use --created-by USUARIO)", 1)
             token = create_enrollment_token(db, owner.id, ttl=timedelta(hours=hours))
             audit.record(
                 db,

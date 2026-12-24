@@ -10,6 +10,8 @@ nothing is committed: the caller adds its session/token row and commits once.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import re
 import uuid
@@ -59,6 +61,13 @@ class LoginResult:
 def audit_username(username: str) -> str:
     """Bounded, control-character-free copy of a submitted username for the audit log."""
     return _CONTROL_CHARS.sub("?", username[:MAX_USERNAME_CHARS])
+
+
+def _unknown_username(username: str, secret_key: str) -> str:
+    """A stand-in for a name no account has: people type passwords and e-mails there by mistake."""
+    key = b"audidash/unknown-user:" + secret_key.encode("utf-8")
+    digest = hmac.new(key, username.encode("utf-8", "replace"), hashlib.sha256).hexdigest()
+    return f"(desconhecido {digest[:12]})"
 
 
 def _totp_step(user: User, code: str, secret_key: str) -> int | None:
@@ -118,6 +127,12 @@ def authenticate(
 ) -> LoginResult:
     """Check credentials with lockout, timing equalization, TOTP replay guard and auditing."""
 
+    user: User | None = None
+
+    def shown_username() -> str:
+        known = user is not None
+        return audit_username(username) if known else _unknown_username(username, secret_key)
+
     def audit_failure(reason: str = "invalid") -> None:
         audit.record(
             db,
@@ -125,7 +140,7 @@ def authenticate(
             actor_user_id=None,
             actor_device_id=actor_device_id,
             target="login",
-            details={"username": audit_username(username), "reason": reason, "ip": ip or "unknown"},
+            details={"username": shown_username(), "reason": reason, "ip": ip or "unknown"},
         )
 
     def fail_rolled_back() -> LoginResult:
@@ -145,7 +160,6 @@ def authenticate(
         return LoginResult(LoginOutcome.invalid)
 
     now = clock.now()
-    user = None
     # A NUL-bearing name cannot exist (PostgreSQL would reject the query): plain failure.
     if len(username) <= MAX_USERNAME_CHARS and NUL not in username:
         user = db.scalars(select(User).where(User.username == username)).first()

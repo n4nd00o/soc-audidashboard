@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 from audidash_server import audit, audit_guard, cli
 from audidash_server.audit import GENESIS_HASH, record, verify_chain
+from audidash_server.auth.service import audit_username
 from audidash_server.models import AuditEntry
 from audidash_server.settings import Settings
 from fastapi.testclient import TestClient
@@ -102,11 +103,11 @@ def test_login_failure_audited_without_password(
         failures = [r for r in rows if r.action == "login.failure"]
         assert [r.details for r in failures] == [
             {"username": u.username, "reason": "invalid", "ip": "testclient"},
-            {"username": "ghost", "reason": "invalid", "ip": "testclient"},
+            {"username": failures[1].details["username"], "reason": "invalid", "ip": "testclient"},
         ]
         blob = repr([(r.details, r.target) for r in rows])
         assert "Wrong-password-123" not in blob
-        assert "Another-wrong-pass-9" not in blob
+        assert "Another-wrong-pass-9" not in blob and "ghost" not in blob
         assert verify_chain(s) is None
 
 
@@ -210,7 +211,9 @@ def test_audit_username_sanitized_and_bounded(app_client: TestClient, login: Any
     name = row.details["username"]
     assert len(name) <= 64
     assert not any(ord(c) < 32 or 0x7F <= ord(c) <= 0x9F for c in name)
-    assert name.startswith("a?b?[31m??")
+    assert name.startswith("(desconhecido ")
+    raw = audit_username("a\x00b\x1b[31m\x85\x7f" + "x" * 100)
+    assert raw.startswith("a?b?[31m??") and len(raw) <= 64
 
 
 def test_non_utc_aware_clock_roundtrips(

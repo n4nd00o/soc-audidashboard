@@ -31,7 +31,6 @@ TIMEOUT_S = 10.0
 TOTAL_DEADLINE_S = 20.0  # below the delivery lease
 DNS_TIMEOUT_S = 5.0
 MAX_RETRY_AFTER_S = 3600
-_MAX_BODY = 64 * 1024
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
 
@@ -135,9 +134,8 @@ def _post(
             body=data,
             headers={"Content-Type": "application/json", "User-Agent": "AudiDashboard-Alerts"},
         )
-        response = connection.getresponse()
-        response.read(_MAX_BODY)
-        return response
+        # The body is never read: with `Connection: close` the timer could not stop a slow one.
+        return connection.getresponse()
     finally:
         timer.cancel()
 
