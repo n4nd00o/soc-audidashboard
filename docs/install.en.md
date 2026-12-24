@@ -50,12 +50,28 @@ The installation code stops working as soon as the first administrator exists.
 | Stop | `docker compose stop` |
 | Start again | `docker compose up -d` |
 | Watch the logs | `docker compose logs -f server` |
-| Update to a new release | download the new `docker-compose.yml` and run `docker compose up -d` (your data stays) |
+| Update to a new release | see [Update](#update) (your data stays) |
 | Back up and restore | see [Backup and restore](backup.en.md) |
 | Delete everything (data included) | `docker compose down -v` |
 
 Do not delete the `secrets` volume alone: the database password would be recreated and no
 longer match the existing database. To start over, `docker compose down -v` removes both.
+
+### Update
+
+1. **Make a backup** ([steps](backup.en.md)). It is what lets you go back to the old version.
+2. **Coming from `0.7.0-alpha.1`**, check these points. The options go in an `.env` file, in the
+   folder of `docker-compose.yml`:
+   - **Old data.** `0.8.0-rc.1` deletes runs and findings older than 365 days by itself, about an
+     hour after it starts. To keep them, write `AUDIDASH_RETENTION_AUTO=0`.
+   - **Corporate sign-in (SSO).** The provider has to say that a second factor was used, or the
+     sign-in is refused. Set it up first ([how to](../deploy/README.md)).
+     `AUDIDASH_OIDC_REQUIRE_MFA=0` keeps the old, weaker behaviour.
+   - **Internet.** The server can now open connections, to send alerts and use SSO. If you use
+     neither, `AUDIDASH_OFFLINE=true` closes that way out.
+3. Replace `docker-compose.yml` with the one of the new release and run `docker compose up -d`.
+4. Update the app on every computer too: the key that signs the plugins changed, and the old app
+   shows them as "community".
 
 ### Reach it from other machines
 

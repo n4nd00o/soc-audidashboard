@@ -6,6 +6,20 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0-rc.1] - 2026-12-24
+
+Release candidate: from here to the final version, only fixes.
+
+### Before upgrading
+Read this before replacing a `0.7.0-alpha.1` install; the steps are in `docs/install.en.md`.
+- Make a backup first (`docs/backup.en.md`). Going back to the old version needs it.
+- Runs and findings older than 365 days are deleted by themselves, about an hour after the start.
+  `AUDIDASH_RETENTION_AUTO=0` before upgrading keeps them.
+- SSO sign-ins are refused until the provider proves a second factor.
+- The server can now open connections to the internet, for alerts and SSO. `AUDIDASH_OFFLINE=true` stops it.
+- Update the desktop app as well: the catalog has a new signing key, and older apps show the plugins as
+  `community`.
+
 ### Added
 - Alerts about the dashboard itself: many wrong passwords or codes, many refused accesses, a locked account
   or an audit log that fails its check are told to the channels already configured, once per hour (the audit
@@ -17,6 +31,19 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - **Usuários**: remove a disabled account for good. Its name, password, authenticator, corporate link,
   addresses and sessions are erased; the audit log keeps the old name. Until now accounts could only be
   disabled, although the ASVS page said otherwise.
+- Free test lab (`uv run python -m lab up`): a real install with Keycloak, a mailbox and a webhook
+  receiver on this machine only; `check` proves sign-in, SSO and alerts end to end, also in CI. It also runs the 13 cloud
+  plugins against simulated AWS, Azure and Google, and the 5 Windows plugins over WinRM against a
+  disposable Windows Sandbox (`lab windows`).
+- Test script (`docs/lab.md`): the whole product, step by step, for one person and for free.
+- **Data is now deleted by itself:** once a day the server removes runs and findings older than
+  `AUDIDASH_RETENTION_DAYS` (365) and expired sign-in data. Before, only `audidash-server purge`
+  did it. The first cleaning waits about an hour after the start. Set
+  `AUDIDASH_RETENTION_AUTO=0` before upgrading to keep older data.
+- The server key can be replaced without losing authenticators, alert channels or audit seals
+  (`docs/backup.md`).
+- Backup and restore guide (`docs/backup.md`), run by CI on every change.
+- `audidash-server audit export` writes the audit log as JSON Lines, hashes included.
 
 ### Changed
 - The demo stack (`deploy/docker-compose.yml`) is now the Docker project `audidash-demo`. It shared the name
@@ -24,7 +51,17 @@ versioning follows [Semantic Versioning](https://semver.org/).
   with data you want to keep,** put `COMPOSE_PROJECT_NAME=audidash` in `deploy/.env`.
 - Windows: uninstalling only deletes the app's own folders. macOS: the guide has steps that work.
 
+### Fixed
+- Alerts (webhook and e-mail) and SSO in every Docker install: the server had no way out of its
+  network, so they never worked there. It now has one, for these uses only; the database does not.
+  `AUDIDASH_OFFLINE=true` closes it. The single-file install also takes the e-mail and SSO settings,
+  and `init-secrets --set` keeps their two secrets in the private volume.
+- Upgrading a 0.7.0-alpha.1 single-file install: the database could not read its own files, which
+  belonged to another user. CI now upgrades the published release on every change.
+
 ### Security
+- The six direct dependencies without a public OpenSSF Scorecard were measured with the official tool, in
+  GitHub Actions (6.6 to 7.9, the minimum is 4.0), instead of being exempt.
 - Final audit, threat model: a test calls every route of the server without signing in, with a lower role and
   without the form token; each threat points to the test that attacks it (`security/threats.toml`).
 - Dependency audit: when the Scorecard API has lost a project, the copy kept by deps.dev counts, up to a year
@@ -47,31 +84,6 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - Personal data: more Brazilian formats are redacted; the audit log no longer keeps what was typed as an
   unknown user name; justifications are redacted; old alerts that never left are deleted; expired sessions
   are deleted even with the automatic cleaning off.
-
-### Added
-- Free test lab (`uv run python -m lab up`): a real install with Keycloak, a mailbox and a webhook
-  receiver on this machine only; `check` proves sign-in, SSO and alerts end to end, also in CI. It also runs the 13 cloud
-  plugins against simulated AWS, Azure and Google, and the 5 Windows plugins over WinRM against a
-  disposable Windows Sandbox (`lab windows`).
-- Test script (`docs/lab.md`): the whole product, step by step, for one person and for free.
-- **Data is now deleted by itself:** once a day the server removes runs and findings older than
-  `AUDIDASH_RETENTION_DAYS` (365) and expired sign-in data. Before, only `audidash-server purge`
-  did it. The first cleaning waits about an hour after the start. Set
-  `AUDIDASH_RETENTION_AUTO=0` before upgrading to keep older data.
-- The server key can be replaced without losing authenticators, alert channels or audit seals
-  (`docs/backup.md`).
-- Backup and restore guide (`docs/backup.md`), run by CI on every change.
-- `audidash-server audit export` writes the audit log as JSON Lines, hashes included.
-
-### Fixed
-- Alerts (webhook and e-mail) and SSO in every Docker install: the server had no way out of its
-  network, so they never worked there. It now has one, for these uses only; the database does not.
-  `AUDIDASH_OFFLINE=true` closes it. The single-file install also takes the e-mail and SSO settings,
-  and `init-secrets --set` keeps their two secrets in the private volume.
-- Upgrading a 0.7.0-alpha.1 single-file install: the database could not read its own files, which
-  belonged to another user. CI now upgrades the published release on every change.
-
-### Security
 - Single-file install: the server signs in to PostgreSQL with an account that cannot change the audit
   log or the schema, and never receives the owner's password. A new `migrate` step prepares the
   database; existing installs change over on the next `docker compose up -d`. The owner's password itself does

@@ -443,6 +443,6 @@ jobs:
         run: |
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
-              --title "$TAG" --notes "Server: download docker-compose.yml and run docker compose up -d. Desktop: binaries not code-signed. Verify them against SHA256SUMS.txt and with gh attestation verify <file> --repo $GITHUB_REPOSITORY."
+              --title "$TAG" --notes "Upgrading? Read docs/install.md (Atualizar) or docs/install.en.md (Update) first. Server: download docker-compose.yml and run docker compose up -d. Desktop: binaries not code-signed. Verify them against SHA256SUMS.txt and with gh attestation verify <file> --repo $GITHUB_REPOSITORY."
           fi
           gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber

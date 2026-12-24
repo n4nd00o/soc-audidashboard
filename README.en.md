@@ -66,7 +66,7 @@ More screens in [docs/img](docs/img/README.md).
    Audited targets: local (web, TLS, ports, ...) and remote (SSH/WinRM: the script runs on the target)
 ```
 
-What exists today (`0.7.0-alpha.1`):
+What exists today (`0.8.0-rc.1`):
 
 - **Server** (`packages/audidash-server`): ingestion API (`/api/v1`, with deduplication and
   auto-resolution of findings) and a FastAPI + HTMX **dashboard**: overview (SVG gauge and
@@ -311,6 +311,14 @@ Plugins are scripts in any language with a manifest and JSON output. See the gui
 - **Milestone 8**: easy installation. The server starts from one file and one command, the
   first administrator is created in the browser, a computer joins by pasting an invite and the
   app has installers with a bundled Python ([Install in 10 minutes](docs/install.en.md)).
+- **Milestone 9**: proven security. Dependencies checked against public databases, automatic
+  attacks on every change (ZAP, fuzzing, data leaks), releases with an SBOM and signatures, and
+  account security: change the password, recover access, confirm critical actions and an audit
+  log sealed with a key.
+- **Milestone 10**: free lab ([docs/lab.en.md](docs/lab.en.md)). SSO, alerts, simulated clouds and
+  a disposable Windows, with a script to test everything on your own.
+- **Milestone 11** (`0.8.0-rc.1`): final audit, privacy (see, download and remove your own data)
+  and a warning when the dashboard itself looks attacked. It is not an external audit.
 
 ## Contributing and security
 
