@@ -64,6 +64,11 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 
 ## Ameaças por categoria (STRIDE)
 
+Cada linha tem um teste que ataca o controle, ou o motivo de não haver um, em
+[threats.toml](../../security/threats.toml). O CI falha se uma ameaça ficar sem resposta ou se um teste
+citado deixar de existir. Isso prova que os controles funcionam como descrito; não prova que não haja
+outra ameaça.
+
 ### Falsificar identidade
 
 | Ameaça | Controle | O que sobra |
@@ -116,7 +121,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 
 | Ameaça | Controle | O que sobra |
 |---|---|---|
-| Usuário comum virar administrador | Perfil conferido no servidor em toda rota | Ações críticas não pedem o TOTP de novo |
+| Usuário comum virar administrador | Perfil conferido no servidor em toda rota; ações críticas pedem o código de novo | Nos 5 minutos depois de uma confirmação, quem tiver a sessão não precisa do código |
 | Conta esquecida ou senha conhecida por outro | O administrador desativa na hora; cada pessoa troca a própria senha, e a inicial é trocada no primeiro acesso | Quem confere a identidade de quem pede a reposição é o administrador |
 | Servidor comprometido atacar o analista | Endereço de cada ativo fixado localmente, também para plugins locais: se o servidor o trocar, a CLI recusa e o app avisa; texto sempre puro | O primeiro endereço e o nome exibido vêm do servidor |
 | Sair do contêiner | Sem root, sem capacidades, sistema só de leitura | Falhas do Docker ou do sistema |
@@ -127,3 +132,13 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 As lacunas estão numeradas em [asvs.md](asvs.md), na seção "O que falta". As mais importantes:
 
 1. envio da auditoria para fora do servidor e alerta de atividade incomum;
+
+### OpenSSF Scorecard: o que fica abaixo da nota
+
+| Verificação | Por que aparece | O que fazemos |
+|---|---|---|
+| Code-Review | Ninguém além do mantenedor aprova as mudanças: o projeto é de uma pessoa | CI obrigatório e análise automática (CodeQL e Semgrep) em cada PR; **não substitui** outra pessoa |
+| Maintained | O repositório tem menos de 90 dias | Só o tempo resolve |
+| CII-Best-Practices | O selo exige um cadastro do mantenedor em bestpractices.dev | Opcional; não muda a segurança do código |
+| Fuzzing | O Scorecard não reconhece o Hypothesis | Entradas aleatórias a cada mudança (`test_fuzz*.py`) |
+| Pinned-Dependencies | O contêiner de teste do laboratório parte da imagem que acabou de ser construída | As outras imagens e os pacotes Python são fixados por hash |

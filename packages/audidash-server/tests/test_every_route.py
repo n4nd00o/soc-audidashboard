@@ -88,7 +88,7 @@ def _routes(routes: Any) -> Iterator[str]:
     """`METHOD /path` of every route, descending into included routers."""
     for route in routes:
         if isinstance(route, APIRoute):
-            yield from (f"{m} {route.path}" for m in route.methods - {"HEAD"})
+            yield from (f"{m} {route.path}" for m in set(route.methods or ()) - {"HEAD"})
         nested = getattr(route, "original_router", None)
         if nested is not None:
             yield from _routes(nested.routes)

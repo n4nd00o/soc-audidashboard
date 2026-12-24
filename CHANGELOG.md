@@ -13,6 +13,8 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - Windows: uninstalling only deletes the app's own folders. macOS: the guide has steps that work.
 
 ### Security
+- Final audit, threat model: a test calls every route of the server without signing in, with a lower role and
+  without the form token; each threat points to the test that attacks it (`security/threats.toml`).
 - **New catalog signing key.** The private key issued for `0.5.0-alpha.1` could not be found, so a new one was
   created and the catalog re-signed; `keys/catalog.pub` changed. Releases `0.5.0-alpha.1` to
   `0.7.0-alpha.1` show plugins signed with it as `community`: update the app. This release no longer trusts

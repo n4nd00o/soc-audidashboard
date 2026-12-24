@@ -1,0 +1,11 @@
+# Context for the OpenSSF Scorecard checks we answer in another way. The checks that only time or
+# more people can change are explained in docs/security/threat-model.md.
+annotations:
+  - checks:
+      - fuzzing
+    reasons:
+      - reason: not-supported # Hypothesis fuzzes the inputs on every change (test_fuzz*.py)
+  - checks:
+      - pinned-dependencies
+    reasons:
+      - reason: test-data # lab/Dockerfile.analyst starts from the image the lab has just built
