@@ -8,8 +8,10 @@ licences, known advisories from OSV/GitHub Advisory, source repository) and the 
 Scorecard API (project health: maintenance, code review, signed releases, CI). The policy in
 ``security/dependency-policy.toml`` decides what fails: any known advisory (never waivable), a
 licence outside the allowed list, or a direct dependency without a Scorecard or below the
-minimum. An exception names what it waives (``license`` or ``scorecard``), why, and until
-when. Only public package names and versions leave the machine.
+minimum. A project with no public Scorecard can carry one measured by us with the official tool
+(``.github/workflows/dependency-scores.yml``), valid for a year. An exception names what it
+waives (``license`` or ``scorecard``), why, and until when. Only public package
+names and versions leave the machine.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import re
 import sys
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -56,6 +58,7 @@ class Result:
     repo: str | None
     scorecard: float | None
     error: str | None = None
+    measured: bool = False  # the score is ours, not from the public dataset
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,12 @@ class PolicyException:
 
 
 @dataclass(frozen=True)
+class MeasuredScore:
+    score: float
+    date: date
+
+
+@dataclass(frozen=True)
 class Policy:
     allowed_licenses: frozenset[str]
     min_scorecard_direct: float
@@ -73,6 +82,7 @@ class Policy:
     # deps.dev says "non-standard" (or nothing) when it cannot classify a licence: the SPDX id
     # checked by hand on PyPI or in the LICENSE file. Never replaces a licence deps.dev knows.
     license_overrides: dict[str, str] = field(default_factory=dict)
+    measured: dict[str, MeasuredScore] = field(default_factory=dict)  # by repository
 
 
 def _normalise(name: str) -> str:
@@ -120,6 +130,13 @@ def _exception(name: str, entry: dict[str, Any]) -> PolicyException:
     return PolicyException(str(entry["reason"]), date.fromisoformat(str(entry["until"])), waives)
 
 
+def _measured(repo: str, entry: dict[str, Any]) -> MeasuredScore:
+    missing = [k for k in ("score", "date", "commit", "tool") if not str(entry.get(k, "")).strip()]
+    if missing:
+        raise ValueError(f"measured scorecard {repo}: missing {', '.join(missing)}")
+    return MeasuredScore(float(entry["score"]), date.fromisoformat(str(entry["date"])))
+
+
 def parse_policy(data: dict[str, Any]) -> Policy:
     overrides: dict[str, str] = {}
     for name, entry in data.get("license_overrides", {}).items():
@@ -131,6 +148,7 @@ def parse_policy(data: dict[str, Any]) -> Policy:
         min_scorecard_direct=float(data["min_scorecard_direct"]),
         exceptions={_normalise(n): _exception(n, e) for n, e in data.get("exceptions", {}).items()},
         license_overrides=overrides,
+        measured={r: _measured(r, e) for r, e in data.get("measured_scorecards", {}).items()},
     )
 
 
@@ -249,6 +267,18 @@ def license_allowed(expression: str, allowed: frozenset[str]) -> bool:
     return ok and not tokens
 
 
+def with_measured(results: list[Result], policy: Policy, *, today: date) -> list[Result]:
+    """Fill in our own recent score where the public sources have none."""
+
+    def fill(result: Result) -> Result:
+        ours = policy.measured.get(result.repo or "")
+        if result.scorecard is not None or ours is None or today - ours.date > COPY_MAX_AGE:
+            return result
+        return replace(result, scorecard=ours.score, measured=True)
+
+    return [fill(r) for r in results]
+
+
 def _licenses(result: Result, policy: Policy) -> tuple[str, ...]:
     override = policy.license_overrides.get(result.package.name)
     if override and all(lic in UNCLASSIFIED for lic in result.licenses):
@@ -306,6 +336,7 @@ def render(results: list[Result], problems: list[str]) -> str:
     ]
     for r in sorted(results, key=lambda r: r.package.name):
         score = f"{r.scorecard:.1f}" if r.scorecard is not None else "não avaliado"
+        score += " (medido por nós / measured by us)" if r.measured else ""
         lines.append(
             f"| {r.package.name} | {r.package.version} | {', '.join(r.licenses) or '—'} | "
             f"{', '.join(r.advisories) or 'nenhum'} | {score} | {r.repo or '—'} |"
@@ -326,9 +357,9 @@ def main(argv: list[str] | None = None) -> int:
     headers = {"User-Agent": "audidash-dep-audit"}
     with httpx.Client(transport=transport, headers=headers) as client:
         results = audit(locked_packages(args.lock), client)
-    problems = violations(
-        results, load_policy(args.policy), direct=direct_dependencies(), today=date.today()
-    )
+    policy = load_policy(args.policy)
+    results = with_measured(results, policy, today=date.today())
+    problems = violations(results, policy, direct=direct_dependencies(), today=date.today())
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_bytes(render(results, problems).encode("utf-8"))
