@@ -23,9 +23,11 @@ from audidash_server.models import (
     User,
 )
 from audidash_server.services import own_data
+from audidash_server.web import routes_users
 from conftest import csrf_from
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
 
 HTML = {"Accept": "text/html"}
 
@@ -122,6 +124,37 @@ def test_removing_asks_for_the_code_again(
         assert db.get(User, carlos.id).username == "carlos"
 
 
+def test_a_corporate_name_with_spaces_around_can_be_removed(
+    app_client: TestClient, root: Any, make_user: Any
+) -> None:
+    carlos = make_user("carlos", Role.viewer)
+    with _db(app_client) as db:
+        row = db.get(User, carlos.id)
+        row.username, row.auth_source, row.disabled = " Carlos Lima ", "sso", True
+        db.commit()
+    done = _post(app_client, f"/users/{carlos.id}/remove", username="Carlos Lima")
+    assert done.status_code == 303
+
+
+def test_actions_on_an_account_lock_it_before_looking_at_it(
+    app_client: TestClient, root: Any, make_user: Any
+) -> None:
+    # Two administrators at once: whoever comes second must see the account already removed. The
+    # administrators are locked with it, in one order, so the two cannot wait for each other.
+    carlos = make_user("carlos", Role.viewer)
+    with _db(app_client) as db:
+        asked: list[str] = []
+        original = db.scalars
+
+        def spy(statement: Any, *args: Any, **kwargs: Any) -> Any:
+            asked.append(str(statement.compile(dialect=postgresql.dialect())))
+            return original(statement, *args, **kwargs)
+
+        db.scalars = spy
+        assert routes_users._get_user(db, carlos.id).username == "carlos"
+    assert re.search(r"ORDER BY users\.id\s+FOR UPDATE$", asked[0])
+
+
 # --- the own data
 
 
@@ -139,6 +172,7 @@ def test_the_own_data_is_downloaded_without_secrets_or_other_people(
     assert data["account"]["username"] == "root-admin"
     assert len(data["sessions"]) == 1
     assert "user.create" in {entry["action"] for entry in data["activity"]}
+    assert "tentativas de entrada que falharam" in data["note"]  # what is left out is said
     with _db(app_client) as db:
         me = db.get(User, root.id)
         secrets = [me.password_hash, me.totp_secret_enc]
@@ -196,7 +230,9 @@ def test_the_privacy_notice_is_open_and_linked_from_every_page(app_client: TestC
     assert 'href="/privacy"' in login_page.text
     page = app_client.get("/privacy", headers=HTML)
     assert page.status_code == 200
-    for said in ("365 dias", "auditoria", "administrador", "Baixar os meus dados", "backup"):
+    said_so = ("365 dias", "auditoria", "administrador", "Baixar os meus dados", "backup",
+               "nome do computador", "justificativa", "cada entrada")  # fmt: skip
+    for said in said_so:
         assert said in page.text, said
 
 
