@@ -16,8 +16,25 @@ tratamento de dados pessoais.
 | Art. 6º, VIII (prevenção) | Prevenir danos | Mascaramento antes de armazenar/exibir; plugins não confiáveis pedem confirmação; CI com SAST e varredura de segredos | implemented | `sanitizer.py`, `.github/workflows/` |
 | Art. 46 (medidas de segurança) | Proteção contra acessos não autorizados e situações acidentais ou ilícitas | Sanitização na origem; autenticação forte (Argon2id + TOTP obrigatório), RBAC, mTLS entre dispositivos e servidor, CA interna com chave cifrada, rede interna, trilha de auditoria; gestão de dependências (`pip-audit`, Dependabot) | implemented | ver [mapeamento ISO 27001](iso27001-mapping.md): 5.15, 5.17, 8.2, 8.3, 8.5, 8.8, 8.9, 8.11, 8.15, 8.20, 8.24. Execução remota: TOFU de chave SSH, WinRM só HTTPS e credenciais só no chaveiro local |
 | Art. 37 (registro das operações) | Manter registro das operações de tratamento | Trilha de auditoria no servidor, encadeada por hash e verificável (`audit verify`), com visualizador no dashboard | implemented | `packages/audidash-server/src/audidash_server/audit.py`, `packages/audidash-server/src/audidash_server/web/routes_audit.py` |
-| Art. 15 e 16 (término do tratamento) | Eliminar dados após o fim da finalidade | Retenção configurável (`AUDIDASH_RETENTION_DAYS`, padrão 365 dias); o servidor remove execuções, achados e dados de acesso vencidos uma vez por dia (ou `audidash-server purge`) | implemented | `packages/audidash-server/src/audidash_server/services/retention.py`, `packages/audidash-server/src/audidash_server/cli.py` (`purge`) |
+| Art. 15 e 16 (término do tratamento) | Eliminar dados após o fim da finalidade | Retenção configurável (`AUDIDASH_RETENTION_DAYS`, padrão 365 dias); o servidor remove execuções, achados, alertas e acessos vencidos uma vez por dia (ou `audidash-server purge`). O que **não** é apagado está em "O que fica guardado", abaixo | implemented | `packages/audidash-server/src/audidash_server/services/retention.py`, `packages/audidash-server/src/audidash_server/cli.py` (`purge`) |
+| Art. 9º (informação ao titular) | Dizer de forma clara o que é tratado, para quê e por quanto tempo | Página **Privacidade**, aberta mesmo sem entrar no painel e com link em todas as telas | implemented | `packages/audidash-server/src/audidash_server/templates/privacy.html` |
+| Art. 18 (direitos do titular) | Acesso, portabilidade, correção e eliminação | **Minha conta › Baixar os meus dados** gera um arquivo JSON. O administrador remove a conta em **Usuários**: nome, senha, autenticador, vínculo corporativo, IP e acessos são apagados | implemented | `packages/audidash-server/src/audidash_server/services/own_data.py`, `packages/audidash-server/src/audidash_server/auth/removal.py` |
+| Art. 33 (transferência internacional) | Só nas hipóteses da lei | O programa não envia nada aos autores. Se a organização configurar alertas, o título dos achados e o nome do ativo vão para o serviço escolhido (Slack, Teams, Discord, webhook ou e-mail), que pode estar em outro país. Avaliar esse envio cabe à organização | partial | `packages/audidash-server/src/audidash_server/alerts/outbox.py` |
 | Art. 48 (comunicação de incidentes) | Comunicar à ANPD e aos titulares incidente relevante | Processo/roteiro de incidente e relatório; é um processo organizacional, não código | planned | n/a |
+
+## O que fica guardado
+
+- **Registro de auditoria: não é apagado.** Ele traz nomes de usuário e endereços IP. Cada registro é
+  encadeado ao anterior e selado, então apagar um invalidaria a prova dos outros. Por isso o nome antigo
+  de uma conta removida continua nele. Se isso é adequado, e por quanto tempo, é uma avaliação da
+  organização (art. 16, I, e art. 37).
+- **Contas: até um administrador remover.** Desativar só impede o acesso.
+- **Último acesso (horário e IP): até a conta ser removida.** Ele é mostrado à pessoa quando ela entra.
+- **Dispositivos:** o nome dado ao computador continua depois de revogado e depois que a conta é removida.
+  Evite pôr o nome da pessoa nele.
+- **Backups:** mantêm o que já foi apagado no painel, inclusive contas removidas, e restaurar um traz tudo
+  de volta. Defina por quanto tempo guardá-los (veja [backup](../backup.md)).
+- **Arquivos exportados** (resultados, auditoria, dados de uma pessoa): ficam onde quem exportou salvou.
 
 ## Limitações
 

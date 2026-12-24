@@ -30,6 +30,10 @@ sudo chown "$USER" audidash-backup.tar.gz
 Keep `audidash-backup.tar.gz` (and `.env`, if you made one) somewhere else, **encrypted**: it holds
 the whole database and the server's keys. Whoever has that file has the whole system.
 
+**Delete old backups.** They keep findings the dashboard has already deleted and accounts that were
+removed, and restoring one brings it all back. Without a rule of your organisation, 90 days is a good
+start. After restoring, remove again the accounts removed since the date of the backup.
+
 ## Restore
 
 On a new machine, put the `docker-compose.yml` of the **same version** and the backup in one folder.

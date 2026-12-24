@@ -165,6 +165,7 @@ button.ghost:hover { background: var(--surface-2); }
   color: var(--error-text);
 }
 .hint { font-size: 0.85rem; color: var(--muted); }
+.foot { padding: 1rem 1.5rem; font-size: 0.85rem; text-align: center; }
 .stale { color: var(--band-high); }
 .qr { display: block; margin: 1rem auto; image-rendering: pixelated; background: #fff; }
 .totp-secret { word-break: break-all; font-size: 0.95rem; }

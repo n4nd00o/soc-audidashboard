@@ -22,7 +22,7 @@ from audidash_server.models import Session
 CONFIRM_URL = "/confirm"
 CONFIRM_TTL = timedelta(minutes=5)
 # The only pages /confirm returns to: a fixed list cannot become an open redirect.
-RETURN_PAGES = frozenset({"/users", "/devices", "/cli-access", "/alerts", "/plugins"})
+RETURN_PAGES = frozenset({"/users", "/devices", "/cli-access", "/alerts", "/plugins", "/account"})
 
 
 class ConfirmationRequired(Exception):

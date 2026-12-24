@@ -25,6 +25,7 @@ from audidash_server.auth.recovery import (
     reset_access,
     set_temporary_password,
 )
+from audidash_server.auth.removal import REMOVED, remove_account
 from audidash_server.auth.routes import render
 from audidash_server.auth.sessions import current_session, current_user
 from audidash_server.auth.stepup import recent_confirmation
@@ -53,6 +54,8 @@ SELF_RESET_MESSAGE = "Para a sua conta, use a página Minha conta."
 SSO_RESET_MESSAGE = "O acesso desta conta é gerido pelo provedor corporativo."
 SELF_MESSAGE = "Você não pode alterar o próprio perfil nem desativar a própria conta."
 LAST_ADMIN_MESSAGE = "Deve restar pelo menos um administrador ativo."
+REMOVE_ACTIVE_MESSAGE = "Desative a conta antes de remover."
+REMOVE_NAME_MESSAGE = "O nome digitado não é o desta conta. Nada foi removido."
 
 
 def _see_other(url: str) -> RedirectResponse:
@@ -69,7 +72,8 @@ def _render_page(
     error: str | None = None,
     **extra: Any,
 ) -> Response:
-    users = list(db.scalars(select(User).order_by(User.username)))
+    query = select(User).where(User.auth_source != REMOVED).order_by(User.username)
+    users = list(db.scalars(query))
     context = page_context(
         user,
         sess,
@@ -101,7 +105,7 @@ def _active_admins(db: DbSession) -> int:
 
 def _get_user(db: DbSession, user_id: uuid.UUID) -> User:
     target = db.get(User, user_id)
-    if target is None:
+    if target is None or target.auth_source == REMOVED:
         raise HTTPException(status_code=404, detail="Usuário não encontrado")
     return target
 
@@ -282,3 +286,32 @@ def reset(
     )
     db.commit()
     return _show_once(request, db, user, sess, target.username, password)
+
+
+@router.post("/{user_id}/remove", dependencies=CRITICAL)
+def remove(
+    user_id: uuid.UUID,
+    request: Request,
+    db: Db,
+    user: CurrentUser,
+    sess: CurrentSession,
+    form: Form,
+) -> Response:
+    target = _get_user(db, user_id)
+    if form_text(form, "username").strip() != target.username:
+        return _render_page(request, db, user, sess, status_code=422, error=REMOVE_NAME_MESSAGE)
+    try:
+        remove_account(db, target)
+    except ValueError:  # active, or enabled by someone else a moment ago
+        db.rollback()
+        return _render_page(request, db, user, sess, status_code=409, error=REMOVE_ACTIVE_MESSAGE)
+    audit.record(
+        db,
+        action="user.remove",
+        actor_user_id=user.id,
+        actor_device_id=None,
+        target=target.username,
+        details={"user_id": str(target.id)},
+    )
+    db.commit()
+    return _see_other("/users")

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Privacidade · SOC AudiDashboard{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="page-head"><h1>Privacidade</h1></div>
+  <p>Este painel serve para auditar a segurança de sistemas. A organização que o instalou decide como ele é usado e responde pelos dados. Para dúvidas ou pedidos, fale com o administrador que criou a sua conta.</p>
+
+  <h2>O que é guardado</h2>
+  <div class="table-wrap">
+  <table class="data">
+    <thead>
+      <tr><th scope="col">Dado</th><th scope="col">Para quê</th><th scope="col">Quem vê</th><th scope="col">Por quanto tempo</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td data-label="Dado">Nome de usuário, perfil e, no login corporativo, o identificador do provedor (o nome costuma ser o e-mail)</td>
+        <td data-label="Para quê">Saber quem pode entrar e o que pode fazer</td>
+        <td data-label="Quem vê">Administradores. O nome também aparece para todos, nas execuções e nos dispositivos</td>
+        <td data-label="Por quanto tempo">Até um administrador remover a conta</td>
+      </tr>
+      <tr>
+        <td data-label="Dado">Endereço IP, navegador e horário de cada acesso</td>
+        <td data-label="Para quê">Você reconhecer os próprios acessos e encerrar os estranhos</td>
+        <td data-label="Quem vê">Você, em Minha conta</td>
+        <td data-label="Por quanto tempo">Até o acesso vencer e a limpeza diária passar. O último acesso fica até a conta ser removida</td>
+      </tr>
+      <tr>
+        <td data-label="Dado">Registro de auditoria: quem fez o quê, quando e de qual endereço IP</td>
+        <td data-label="Para quê">Investigar incidentes e mostrar se alguém alterou o histórico</td>
+        <td data-label="Quem vê">Administradores</td>
+        <td data-label="Por quanto tempo">Não é apagado, nem quando a conta é removida: apagar uma parte invalidaria a prova</td>
+      </tr>
+      <tr>
+        <td data-label="Dado">Achados das auditorias. Podem citar nomes de contas e endereços dos sistemas analisados</td>
+        <td data-label="Para quê">Corrigir os problemas encontrados</td>
+        <td data-label="Quem vê">Todas as contas do painel</td>
+        <td data-label="Por quanto tempo">{% if automatic %}{{ days }} dias depois da última vez em que apareceram{% else %}Nesta instalação, não são apagados sozinhos: a limpeza automática está desligada{% endif %}</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>O que não é guardado</h2>
+  <p>A sua senha não é guardada: só um resumo dela, que não permite voltar ao original. As credenciais usadas para auditar outros sistemas ficam no computador do analista e nunca chegam aqui. Senhas, CPF, telefones e e-mails encontrados numa auditoria são mascarados antes de gravar, mas esse filtro reconhece padrões e pode deixar passar algum.</p>
+
+  <h2>Para fora deste servidor</h2>
+  <p>Se um administrador configurar alertas, o título dos achados mais graves e o nome do sistema são enviados ao serviço escolhido por ele, como Slack, Teams, Discord, um webhook ou e-mail. Esse serviço pode ficar em outro país. Quem opera o servidor também pode guardar cópias de segurança (backup): elas mantêm os dados da data em que foram feitas. Não há rastreamento, propaganda nem envio de dados aos autores do programa.</p>
+
+  <h2>O que você pode fazer</h2>
+  <ul>
+    <li><strong>Ver e levar:</strong> em Minha conta, use <em>Baixar os meus dados</em>.</li>
+    <li><strong>Corrigir ou remover:</strong> peça ao administrador. Remover a conta apaga nome, senha, autenticador, vínculo corporativo e acessos. O registro de auditoria fica.</li>
+  </ul>
+
+  <h2>Cookies</h2>
+  <p>Só os necessários para entrar e manter o acesso. O navegador também guarda a sua escolha entre tema claro e escuro.</p>
+  <p><a href="/">Voltar ao painel</a></p>
+</section>
+{% endblock %}

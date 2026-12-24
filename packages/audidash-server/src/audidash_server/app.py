@@ -51,6 +51,7 @@ from audidash_server.web.routes_devices import router as web_devices_router
 from audidash_server.web.routes_findings import router as web_findings_router
 from audidash_server.web.routes_overview import router as overview_router
 from audidash_server.web.routes_plugins import router as web_plugins_router
+from audidash_server.web.routes_privacy import router as web_privacy_router
 from audidash_server.web.routes_runs import router as web_runs_router
 from audidash_server.web.routes_setup import router as web_setup_router
 from audidash_server.web.routes_users import router as web_users_router
@@ -162,6 +163,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(sso_router)
     app.include_router(web_setup_router)
+    app.include_router(web_privacy_router)
     app.include_router(overview_router)
     app.include_router(web_assets_router)
     app.include_router(web_findings_router)

@@ -1,7 +1,8 @@
-"""Minha conta: change the own password, see and end the own sessions."""
+"""Minha conta: change the own password, see and end the own sessions, take the own data."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import timedelta
 from typing import Annotated, Any
@@ -31,9 +32,11 @@ from audidash_server.auth.sessions import (
     current_user,
     set_cookie,
 )
+from audidash_server.auth.stepup import recent_confirmation
 from audidash_server.db import get_session
 from audidash_server.models import ApiToken, Session, User
 from audidash_server.proxy import client_ip
+from audidash_server.services import own_data
 from audidash_server.settings import Settings
 from audidash_server.web.forms import Form, form_text
 from audidash_server.web.layout import page_context
@@ -182,6 +185,16 @@ def change_password(
     response = RedirectResponse(f"{ACCOUNT_URL}?changed=1", status_code=303)
     set_cookie(response, SESSION_COOKIE, token)
     return response
+
+
+@router.post("/data", dependencies=[Depends(recent_confirmation(ACCOUNT_URL))])
+def download_own_data(request: Request, db: Db, user: CurrentUser) -> Response:
+    """Everything kept about this person, as a file. A stolen session alone does not get it."""
+    _record(db, user, "account.data_export", request)
+    db.commit()
+    body = json.dumps(own_data.collect(db, user), ensure_ascii=False, indent=2)
+    headers = {"Content-Disposition": 'attachment; filename="audidash-meus-dados.json"'}
+    return Response(body, media_type="application/json", headers=headers)
 
 
 @router.post("/notice/dismiss")
