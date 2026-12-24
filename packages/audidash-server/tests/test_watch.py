@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -17,6 +19,7 @@ from audidash_server.models import (
     User,
 )
 from audidash_server.services import maintenance, watch
+from conftest import csrf_from
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from test_alerts_outbox import _finding, _result, _upload, api  # noqa: F401 - a fixture
@@ -68,7 +71,9 @@ def test_a_quiet_dashboard_alerts_nobody(watched: TestClient, make_user: Any) ->
     ("action", "count", "said"),
     [
         ("login.failure", watch.FAILED_CHECKS, "tentativas de entrada"),
-        ("user.confirm_failure", watch.FAILED_CHECKS, "tentativas de entrada"),
+        ("login.code.failure", watch.FAILED_CHECKS, "tentativas de entrada"),
+        ("login.sso.failure", watch.FAILED_CHECKS, "tentativas de entrada"),
+        ("identity.confirm_failure", watch.FAILED_CHECKS, "tentativas de entrada"),
         ("access.denied", watch.REFUSALS, "acessos negados"),
     ],
 )
@@ -94,6 +99,40 @@ def test_an_attack_that_goes_on_is_told_again_later(watched: TestClient, frozen_
     assert _look(watched) == 0  # the old attempts no longer count
     _entries(watched, "login.failure", watch.FAILED_CHECKS)
     assert _look(watched) == 1
+
+
+def test_an_attack_during_the_quiet_hour_is_told_at_the_end_of_it(
+    watched: TestClient, frozen_clock: Any
+) -> None:
+    _entries(watched, "login.failure", watch.FAILED_CHECKS)
+    assert _look(watched) == 1
+    frozen_clock.advance(minutes=20)
+    _entries(watched, "login.failure", 40)
+    assert _look(watched) == 0
+    frozen_clock.advance(minutes=41)  # more than 15 minutes after the attempts
+    assert _look(watched) == 1
+    assert _titles(watched)[-1].startswith("40 tentativas")
+
+
+def test_an_entry_from_the_future_does_not_silence_the_alerts(
+    watched: TestClient, frozen_clock: Any
+) -> None:
+    now = frozen_clock.current
+    frozen_clock.advance(days=3650)
+    with _db(watched) as db:
+        watch.report(db, "sign-in", "forged", 1)
+        db.commit()
+    frozen_clock.current = now
+    _entries(watched, "login.failure", watch.FAILED_CHECKS)
+    assert _look(watched) == 1
+
+
+def test_every_failure_the_server_records_is_counted() -> None:
+    source = Path(watch.__file__).parents[1]
+    code = "\n".join(p.read_text(encoding="utf-8") for p in source.rglob("*.py"))
+    written = set(re.findall(r'"([a-z.]+(?:\.failure|_failure))"', code))
+    written |= {f"{action}_failure" for action in ("user.password_change", "session.end")}
+    assert written == set(watch.FAILURE_ACTIONS)
 
 
 def test_a_locked_account_is_told_without_saying_which(
@@ -167,6 +206,44 @@ def test_opening_a_finding_is_on_record_once_in_a_while(
     (entry,) = views()
     assert (entry.actor_user_id, entry.target) == (user.id, str(finding))
     assert "F-1" not in str(entry.details)
+
+
+@pytest.fixture
+def opened(api: Any, login: Any, frozen_clock: Any) -> Any:  # noqa: F811
+    """Someone signed in to the dashboard, and the id of a finding nobody has opened."""
+    _upload(api, _result([_finding("F-1")]))
+    frozen_clock.advance(minutes=1)
+    login(api.user.username, api.user.password, api.user.code(clock.now()))
+    with _db(api.client) as db:
+        return api.client, db.scalars(select(FindingRecord.id)).one()
+
+
+def _views(client: TestClient) -> int:
+    with _db(client) as db:
+        query = select(AuditEntry.seq).where(AuditEntry.action == "finding.view")
+        return len(db.scalars(query).all())
+
+
+def test_a_refused_change_that_shows_the_evidence_is_on_record_too(opened: Any) -> None:
+    client, finding = opened
+    token = csrf_from(client.get("/account", headers=HTML).text)
+    form = {"csrf_token": token, "to": "no-such-status"}
+    answer = client.post(f"/findings/{finding}/status", data=form, headers=HTML)
+    assert answer.status_code == 409 and "SECRET-EVIDENCE" in answer.text
+    assert _views(client) == 1
+
+
+def test_the_evidence_is_not_shown_when_it_cannot_be_recorded(
+    opened: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, finding = opened
+    with monkeypatch.context() as broken:
+        broken.setattr(audit, "record", lambda *_a, **_k: 1 / 0)
+        for _ in range(2):  # the second try must not find the way open
+            with pytest.raises(ZeroDivisionError):
+                client.get(f"/findings/{finding}", headers=HTML)
+    assert client.get(f"/findings/{finding}", headers=HTML).status_code == 200
+    assert _views(client) == 1
 
 
 def test_api_answers_are_never_shown_as_a_page(make_api_user: Any) -> None:
