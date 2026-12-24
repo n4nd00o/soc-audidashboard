@@ -26,7 +26,7 @@ import pyotp
 import pytest
 from audidash_core import cli_server, runner_common
 from audidash_core.cli import main
-from audidash_core.client import api, identity
+from audidash_core.client import api, identity, service
 from audidash_core.client import config as client_config
 from audidash_core.client.api import ApiClient, ApiError
 from audidash_core.client.config import ClientConfig, ClientError
@@ -506,6 +506,32 @@ def test_run_upload_uses_asset_address_as_plugin_target(
     assert _run(plugins, "--upload", "--asset", "srv1", "--json", target="srv1") == 0
     result = json.loads(capsys.readouterr().out)
     assert result["target"] == "srv1.local"
+
+
+def test_an_address_the_server_changed_is_not_followed(
+    ready: Env, plugins: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A compromised server could point an asset at somebody else's machine."""
+    assert _run(plugins, "--upload", "--asset", "srv1", target="srv1") == 0
+    real = service.list_assets
+
+    def moved(**kwargs: Any) -> list[Any]:
+        return [a.model_copy(update={"address": "10.9.9.9"}) for a in real(**kwargs)]
+
+    monkeypatch.setattr(service, "list_assets", moved)
+    capsys.readouterr()
+    assert _run(plugins, "--upload", "--asset", "srv1", target="srv1") == 2
+    said = capsys.readouterr().err
+    assert "srv1.local" in said and "--target 10.9.9.9" in said
+    assert len(ready.runs()) == 1
+
+
+def test_the_target_is_named_before_the_run(
+    ready: Env, plugins: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    capsys.readouterr()
+    _run(plugins, "--upload", "--asset", "srv1", target="srv1")
+    assert "srv1.local" in capsys.readouterr().err
 
 
 def test_run_upload_target_must_match_asset(
