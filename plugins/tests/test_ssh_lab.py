@@ -118,9 +118,11 @@ def test_weak_accounts_sudoers_runs_through_sudo(weak: Runner) -> None:
     assert "LNX-ACC-PARTIAL-CHECK" not in _ids(result)
 
 
-def test_weak_pending_updates_runs(weak: Runner) -> None:
-    result = _ok(weak("linux-pending-updates"))
-    assert "LNX-UPD-LOCAL-CACHE" in _ids(result)  # unprivileged: the package index is not refreshed
+def test_an_empty_package_index_is_unknown_not_up_to_date(weak: Runner) -> None:
+    result = weak("linux-pending-updates")  # the lab image is built without apt lists
+    assert result.status is RunStatus.ok, result.reason
+    assert _ids(result) == {"LNX-UPD-PARTIAL-CHECK"}
+    assert "package index is empty" in " ".join(result.warnings)
 
 
 def test_weak_listening_services_finds_telnet(weak: Runner) -> None:
@@ -143,7 +145,10 @@ def test_weak_firewall_is_absent(weak: Runner) -> None:
 
 @pytest.mark.parametrize("plugin_id", LINUX_PLUGINS)
 def test_hardened_target_has_no_high_or_critical_finding(hardened: Runner, plugin_id: str) -> None:
-    result = _ok(hardened(plugin_id))
+    result = hardened(plugin_id)
+    if plugin_id != "linux-pending-updates":  # no apt lists in the image: that one warns
+        _ok(result)
+    assert result.status is RunStatus.ok, result.reason
     serious = [
         (f.id, f.severity.value)
         for f in result.findings
