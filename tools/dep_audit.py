@@ -70,6 +70,7 @@ class PolicyException:
 
 @dataclass(frozen=True)
 class MeasuredScore:
+    repo: str
     score: float
     date: date
 
@@ -82,7 +83,7 @@ class Policy:
     # deps.dev says "non-standard" (or nothing) when it cannot classify a licence: the SPDX id
     # checked by hand on PyPI or in the LICENSE file. Never replaces a licence deps.dev knows.
     license_overrides: dict[str, str] = field(default_factory=dict)
-    measured: dict[str, MeasuredScore] = field(default_factory=dict)  # by repository
+    measured: dict[str, MeasuredScore] = field(default_factory=dict)  # by package
 
 
 def _normalise(name: str) -> str:
@@ -130,11 +131,13 @@ def _exception(name: str, entry: dict[str, Any]) -> PolicyException:
     return PolicyException(str(entry["reason"]), date.fromisoformat(str(entry["until"])), waives)
 
 
-def _measured(repo: str, entry: dict[str, Any]) -> MeasuredScore:
-    missing = [k for k in ("score", "date", "commit", "tool") if not str(entry.get(k, "")).strip()]
+def _measured(name: str, entry: dict[str, Any]) -> MeasuredScore:
+    keys = ("repo", "score", "date", "commit", "tool")
+    missing = [key for key in keys if not str(entry.get(key, "")).strip()]
     if missing:
-        raise ValueError(f"measured scorecard {repo}: missing {', '.join(missing)}")
-    return MeasuredScore(float(entry["score"]), date.fromisoformat(str(entry["date"])))
+        raise ValueError(f"measured scorecard {name}: missing {', '.join(missing)}")
+    when = date.fromisoformat(str(entry["date"]))
+    return MeasuredScore(str(entry["repo"]), float(entry["score"]), when)
 
 
 def parse_policy(data: dict[str, Any]) -> Policy:
@@ -148,7 +151,9 @@ def parse_policy(data: dict[str, Any]) -> Policy:
         min_scorecard_direct=float(data["min_scorecard_direct"]),
         exceptions={_normalise(n): _exception(n, e) for n, e in data.get("exceptions", {}).items()},
         license_overrides=overrides,
-        measured={r: _measured(r, e) for r, e in data.get("measured_scorecards", {}).items()},
+        measured={
+            _normalise(n): _measured(n, e) for n, e in data.get("measured_scorecards", {}).items()
+        },
     )
 
 
@@ -271,10 +276,10 @@ def with_measured(results: list[Result], policy: Policy, *, today: date) -> list
     """Fill in our own recent score where the public sources have none."""
 
     def fill(result: Result) -> Result:
-        ours = policy.measured.get(result.repo or "")
+        ours = policy.measured.get(result.package.name)
         if result.scorecard is not None or ours is None or today - ours.date > COPY_MAX_AGE:
             return result
-        return replace(result, scorecard=ours.score, measured=True)
+        return replace(result, repo=ours.repo, scorecard=ours.score, measured=True)
 
     return [fill(r) for r in results]
 
