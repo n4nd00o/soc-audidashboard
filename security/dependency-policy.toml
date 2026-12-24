@@ -38,13 +38,8 @@ until = "2027-06-30"
 waives = ["scorecard"]
 
 [exceptions.pypsrp]
-reason = "Scorecard 3.6: the only maintained PowerShell Remoting client for Python (author maintains the Ansible WinRM stack); used only for WinRM targets, connections forced to HTTPS with certificate checks, pinned by hash and scanned by pip-audit and OSV."
+reason = "Scorecard 3.3: the only maintained PowerShell Remoting client for Python (author maintains the Ansible WinRM stack); used only for WinRM targets, connections forced to HTTPS with certificate checks, pinned by hash and scanned by pip-audit and OSV."
 until = "2027-06-30"
-waives = ["scorecard"]
-
-[exceptions.bandit]
-reason = "No OpenSSF Scorecard in the public dataset yet (PyCQA static analyser, dev only); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
-until = "2027-03-31"
 waives = ["scorecard"]
 
 [exceptions.fastapi]
@@ -82,7 +77,7 @@ reason = "No OpenSSF Scorecard in the public dataset yet (ASGI server (encode));
 until = "2027-03-31"
 waives = ["scorecard"]
 
-[exceptions.hypothesis]
-reason = "Test-only (property-based fuzzing of parsers); never shipped. No OpenSSF Scorecard in the public dataset yet; gated on advisories and licence, pinned by hash."
-until = "2027-03-31"
+[exceptions.pip-audit]
+reason = "Scorecard 8.4 on 2026-12-22, then dropped by the Scorecard API (HTTP 404), and deps.dev keeps no copy; development tool of the PyPA, never shipped. Short date: check whether the score is back"
+until = "2027-02-28"
 waives = ["scorecard"]
