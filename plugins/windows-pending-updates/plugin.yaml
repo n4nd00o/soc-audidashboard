@@ -1,6 +1,6 @@
 id: windows-pending-updates
 name: Windows pending updates
-version: 0.1.0
+version: 0.1.1
 author: SOC AudiDashboard contributors
 license: Apache-2.0
 description: Counts updates waiting to be installed (Windows Update Agent search, hotfix history as fallback).
@@ -8,7 +8,7 @@ runtime: powershell
 execution: remote
 entrypoint: run.ps1
 files:
-  run.ps1: "396e64768283c084ea0bb22aadc56104fba6be19a2bdab1dd6f21351671a3473"
+  run.ps1: "748180a886d4be6ba4725d9b8df1e22c63313a427b4ea9e57c3f9c7de1e0b02d"
 targets: [windows]
 connection: winrm
 privilege: user

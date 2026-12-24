@@ -149,7 +149,7 @@ def test_updates_apt_security_is_decided_by_the_origin_not_the_package_name(
 @requires_bash
 def test_updates_apt_failure_is_partial_with_a_warning_not_zero_updates(tmp_path: Path) -> None:
     out = run_bash_plugin(tmp_path, UPD, uid=0, commands={"apt-get": [Cmd("", "*", 100)]})
-    assert by_id(out) == {"LNX-UPD-PARTIAL": ["info"]}
+    assert by_id(out) == {"LNX-UPD-PARTIAL-CHECK": ["info"]}
     assert len(out.warnings) == 1 and "apt-get" in out.warnings[0]
 
 
@@ -159,7 +159,7 @@ def test_updates_dnf_unexpected_exit_status_is_partial_with_a_warning(
     tmp_path: Path, status: int
 ) -> None:
     out = run_bash_plugin(tmp_path, UPD, uid=0, commands={"dnf": [Cmd("", "*", status)]})
-    assert by_id(out) == {"LNX-UPD-PARTIAL": ["info"]}
+    assert by_id(out) == {"LNX-UPD-PARTIAL-CHECK": ["info"]}
     assert len(out.warnings) == 1 and "dnf" in out.warnings[0]
 
 

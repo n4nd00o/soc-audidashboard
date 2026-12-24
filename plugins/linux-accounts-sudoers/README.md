@@ -11,7 +11,7 @@ Finds extra UID 0 accounts, empty password fields and passwordless sudo rules on
 | `LNX-ACC-UID0-EXTRA` | high | an account other than `root` has UID 0 (one finding per account) |
 | `LNX-ACC-EMPTY-PASSWORD` | high | an account has an empty password field in `/etc/shadow` |
 | `LNX-ACC-SUDO-NOPASSWD-ALL` | medium | a sudoers rule ends with `NOPASSWD: ALL` (comments are ignored) |
-| `LNX-ACC-PARTIAL` | info | shadow or sudoers could not be read |
+| `LNX-ACC-PARTIAL-CHECK` | info | shadow or sudoers could not be read |
 
 ## References
 

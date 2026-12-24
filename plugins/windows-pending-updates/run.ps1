@@ -113,7 +113,7 @@ function Get-PendingUpdateData {
 function Test-PendingUpdates {
     param($Data)
     if ([string]$Data.Source -eq 'hotfix') {
-        Add-Finding -Id 'WIN-UPD-PARTIAL' -Severity 'info' -Category 'compliance' `
+        Add-Finding -Id 'WIN-UPD-PARTIAL-CHECK' -Severity 'info' -Category 'compliance' `
             -Title 'Verificação parcial: API do Windows Update indisponível nesta sessão; usado o histórico de hotfixes' `
             -Evidence 'The Windows Update Agent search was refused or failed in this session, so pending updates were not counted; only the Get-HotFix (QFE) history was read.' `
             -Recommendation 'Execute o plugin com uma conta administradora local ou verifique o Windows Update diretamente no host.' -References $Refs

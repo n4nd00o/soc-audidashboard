@@ -110,7 +110,12 @@ if [ -n "$SUDO_FILES" ]; then
   # shellcheck disable=SC2086
   RULES=$(awk '
     /^[ \t]*#/ || /^[ \t]*$/ { next }
-    /NOPASSWD:[ \t]*ALL[ \t]*$/ { gsub(/[ \t]+/, " "); print }
+    match($0, /NOPASSWD:/) {
+      # Everything granted without a password: up to a PASSWD: tag, if there is one.
+      granted = substr($0, RSTART + RLENGTH)
+      sub(/[ \t,]PASSWD:.*/, "", granted)
+      if (granted ~ /(^|[ \t,:])ALL[ \t]*(,|$)/) { gsub(/[ \t]+/, " "); print }
+    }
   ' $SUDO_FILES | head -n "$MAX_ITEMS")
   for rule in $RULES; do
     ad_finding LNX-ACC-SUDO-NOPASSWD-ALL medium misconfiguration "Regra sudo concede root sem senha (NOPASSWD: ALL)" \
@@ -123,6 +128,6 @@ else
 fi
 
 if [ -n "$SKIPPED" ] && [ "$AD_IS_ROOT" != 1 ]; then
-  ad_partial LNX-ACC-PARTIAL "arquivos de contas e sudoers ilegíveis ($SKIPPED )" "$REFS"
+  ad_partial LNX-ACC-PARTIAL-CHECK "arquivos de contas e sudoers ilegíveis ($SKIPPED )" "$REFS"
 fi
 ad_done

@@ -17,7 +17,7 @@ The script reads `sshd -T` when the login may run it (usually root only). Otherw
 | `LNX-SSH-WEAK-MACS` | low | MD5, RIPEMD-160 or `-96` MACs enabled |
 | `LNX-SSH-X11-FORWARDING` | low | `X11Forwarding yes` |
 | `LNX-SSH-MAX-AUTH-TRIES` | low | `MaxAuthTries` above 4 |
-| `LNX-SSH-PARTIAL` | info | effective values (`sshd -T`) could not be read |
+| `LNX-SSH-PARTIAL-CHECK` | info | effective values (`sshd -T`) could not be read |
 
 ## References
 

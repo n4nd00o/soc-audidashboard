@@ -1,6 +1,6 @@
 id: windows-smbv1-rdp-nla
 name: Windows SMBv1, SMB signing and RDP NLA
-version: 0.1.0
+version: 0.1.1
 author: SOC AudiDashboard contributors
 license: Apache-2.0
 description: Checks that the SMBv1 server is off, SMB signing is required and Remote Desktop uses NLA and TLS.
@@ -8,7 +8,7 @@ runtime: powershell
 execution: remote
 entrypoint: run.ps1
 files:
-  run.ps1: "0a1e5689f51daad3bc5b901f5c1b041efdbf91ac45284f8c3115b7a4f1a31ef1"
+  run.ps1: "9e6bc50e9856581dfd25aefdc7467de653e6ea9efcb6020690eb4407c25b9250"
 targets: [windows]
 connection: winrm
 privilege: user

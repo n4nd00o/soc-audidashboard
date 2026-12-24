@@ -3,6 +3,7 @@
     "Smb1Enabled": false,
     "SmbSigningRequired": true,
     "SmbError": "",
+    "RdpError": "",
     "RdpDenyLocal": 0,
     "RdpDenyPolicy": 1,
     "NlaLocal": 0,

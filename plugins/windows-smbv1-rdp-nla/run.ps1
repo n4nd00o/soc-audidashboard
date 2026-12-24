@@ -88,8 +88,15 @@ $Refs = @(
 
 function Get-RegistryValue {
     param([string]$Path, [string]$Name)
-    # A missing key or value is "not configured", never an error that discards the other results.
-    $item = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
+    # A missing key or value is "not configured", never an error that discards the other results;
+    # a key this account may not read is remembered, because its value is unknown.
+    $problem = $null
+    $item = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue -ErrorVariable problem
+    foreach ($entry in @($problem)) {
+        if ($entry.Exception -is [System.Security.SecurityException] -or $entry.Exception -is [System.UnauthorizedAccessException]) {
+            $script:RegistryDenied = $true
+        }
+    }
     if ($null -eq $item) { return $null }
     return $item.$Name
 }
@@ -111,7 +118,8 @@ function Get-SmbRdpData {
     $terminalServer = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
     $rdpTcp = "$terminalServer\WinStations\RDP-Tcp"
     $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
-    [pscustomobject]@{
+    $script:RegistryDenied = $false
+    $data = [pscustomobject]@{
         Smb1Enabled = $smb1
         SmbSigningRequired = $signing
         SmbError = $smbError
@@ -121,7 +129,10 @@ function Get-SmbRdpData {
         NlaPolicy = (Get-RegistryValue $policy 'UserAuthentication')
         LayerLocal = (Get-RegistryValue $rdpTcp 'SecurityLayer')
         LayerPolicy = (Get-RegistryValue $policy 'SecurityLayer')
+        RdpError = ''
     }
+    if ($script:RegistryDenied) { $data.RdpError = 'The Remote Desktop registry keys cannot be read by this account' }
+    $data
 }
 
 # The GPO value (Terminal Services policy key) overrides the local one; a missing value falls back
@@ -136,7 +147,7 @@ function Resolve-RdpSetting {
 function Test-SmbRdp {
     param($Data)
     if ([string]$Data.SmbError) {
-        Add-Partial -Id 'WIN-SMB-PARTIAL' -What 'configuração do servidor SMB ilegível' -References $Refs
+        Add-Partial -Id 'WIN-SMB-PARTIAL-CHECK' -What 'configuração do servidor SMB ilegível' -References $Refs
     }
     else {
         if ($Data.Smb1Enabled -eq $true) {
@@ -147,6 +158,10 @@ function Test-SmbRdp {
             Add-Finding -Id 'WIN-SMB-SIGNING-NOT-REQUIRED' -Severity 'low' -Title 'Assinatura SMB não é obrigatória' `
                 -Evidence 'RequireSecuritySignature is False.' -Recommendation 'Exija a assinatura SMB no servidor.' -References $Refs
         }
+    }
+    if ([string]$Data.RdpError) {
+        Add-Partial -Id 'WIN-RDP-PARTIAL-CHECK' -What 'configuração da Área de Trabalho Remota ilegível' -References $Refs
+        return
     }
     $deny = Resolve-RdpSetting $Data.RdpDenyPolicy $Data.RdpDenyLocal 1
     $nla = Resolve-RdpSetting $Data.NlaPolicy $Data.NlaLocal 0

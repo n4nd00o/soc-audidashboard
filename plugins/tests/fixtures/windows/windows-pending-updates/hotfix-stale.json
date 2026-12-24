@@ -7,11 +7,11 @@
   },
   "expect": {
     "ids": [
-      "WIN-UPD-PARTIAL",
+      "WIN-UPD-PARTIAL-CHECK",
       "WIN-UPD-STALE"
     ],
     "severities": {
-      "WIN-UPD-PARTIAL": "info",
+      "WIN-UPD-PARTIAL-CHECK": "info",
       "WIN-UPD-STALE": "low"
     },
     "warnings": 0

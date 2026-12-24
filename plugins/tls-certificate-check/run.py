@@ -120,7 +120,12 @@ def _verify_code(host: str, port: int, context: ssl.SSLContext) -> int | None:
     return 0
 
 
-def accepts_legacy(host: str, port: int, version_name: str) -> bool:
+# The local OpenSSL could not even offer the version, so nothing is known about the server.
+_NOT_OFFERED = ("NO_PROTOCOLS_AVAILABLE", "NO_CIPHERS_AVAILABLE", "UNSUPPORTED_PROTOCOL")
+
+
+def accepts_legacy(host: str, port: int, version_name: str) -> bool | None:
+    """Whether the server accepts the old version; None when that could not be tried."""
     context = _unverified_context()
     try:
         with warnings.catch_warnings():
@@ -130,7 +135,11 @@ def accepts_legacy(host: str, port: int, version_name: str) -> bool:
             context.minimum_version = version
             context.maximum_version = version
         _handshake(host, port, context)
-    except (ssl.SSLError, OSError, ValueError):
+    except (ValueError, TimeoutError):
+        return None
+    except ssl.SSLError as exc:
+        return None if any(reason in str(exc) for reason in _NOT_OFFERED) else False
+    except OSError:
         return False
     return True
 
@@ -143,6 +152,18 @@ def _add_self_signed(report: Reporter, where: str) -> None:
         category="misconfiguration",
         evidence=f"The certificate of {where} is signed by itself and not trusted.",
         recommendation="Use a certificate issued by a trusted certificate authority.",
+        references=REFERENCES,
+    )
+
+
+def _add_partial(report: Reporter, where: str, skipped: list[str]) -> None:
+    report.add(
+        id="TLS-PARTIAL-CHECK",
+        title="Part of the TLS check could not be done",
+        severity="info",
+        category="compliance",
+        evidence=f"Not checked on {where}: {'; '.join(skipped)}.",
+        recommendation="Run the plugin again; if it persists, check the server from another machine.",
         references=REFERENCES,
     )
 
@@ -193,6 +214,7 @@ def main(data: dict[str, Any], report: Reporter) -> None:
 
     code = _verify_code(host, port, _lenient(ssl.create_default_context()))
     mismatch = code in VERIFY_MISMATCH
+    skipped = [] if code is not None else ["trust and host name"]
     if code in VERIFY_UNTRUSTED:
         if not cert_self_issued(der):
             report.warn(
@@ -204,7 +226,10 @@ def main(data: dict[str, Any], report: Reporter) -> None:
         pinned = _lenient(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
         pinned.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
         pinned.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert(der))
-        mismatch = _verify_code(host, port, pinned) in VERIFY_MISMATCH
+        name_code = _verify_code(host, port, pinned)
+        mismatch = name_code in VERIFY_MISMATCH
+        if name_code is None:
+            skipped.append("host name")
     if mismatch:
         report.add(
             id="TLS-HOSTNAME-MISMATCH",
@@ -217,7 +242,11 @@ def main(data: dict[str, Any], report: Reporter) -> None:
         )
 
     legacy = (("TLSv1", "1.0"), ("TLSv1_1", "1.1"))
-    accepted = [label for name, label in legacy if accepts_legacy(host, port, name)]
+    tried = {label: accepts_legacy(host, port, name) for name, label in legacy}
+    accepted = [label for label, answer in tried.items() if answer]
+    skipped += [f"TLS {label}" for label, answer in tried.items() if answer is None]
+    if skipped:
+        _add_partial(report, where, skipped)
     if accepted:
         report.add(
             id="TLS-WEAK-PROTOCOL",

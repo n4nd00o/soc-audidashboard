@@ -7,6 +7,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Security
+- Final audit, plugins (10 plugins at 0.1.1): pending updates on Debian and Ubuntu now include the ones that
+  need new packages, such as a kernel; a failing `ss`, Remote Desktop keys that cannot be read and a TLS
+  check that could not be done are reported instead of looking clean; more sudo rules that give root
+  without a password are found. Partial checks all end in `-PARTIAL-CHECK`.
 - Final audit, server: a run that warned about a failed check, came with a partial result or was older than
   the data already received no longer closes findings (a host that was down looked fixed); a finding marked
   as resolved opens again if it is still there; request bodies are limited before sign-in; disabling

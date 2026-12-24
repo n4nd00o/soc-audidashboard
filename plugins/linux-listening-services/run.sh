@@ -62,9 +62,11 @@ ad_stat() { # path -> "mode uid gid" (GNU stat, then BSD stat); fails when the f
 REFS="CIS Distribution Independent Linux Benchmark 2.2 (Services)|ISO27002:2022 8.20|ISO27002:2022 8.9"
 
 # Normalised to "proto address port process" lines.
+TOOL_FAILED=""
 if ad_has ss; then
-  LISTEN=$(ss -H -tulnp 2>/dev/null | awk '
-    {
+  RAW=$(ss -H -tulnp 2>/dev/null) || TOOL_FAILED=ss
+  LISTEN=$(printf '%s\n' "$RAW" | awk '
+    NF {
       proto = $1; local = $5; proc = "-"
       if (match($0, /users:\(\("[^"]*"/)) { proc = substr($0, RSTART + 9, RLENGTH - 10) }
       n = split(local, parts, ":"); port = parts[n]
@@ -72,7 +74,8 @@ if ad_has ss; then
       print proto, addr, port, proc
     }')
 elif ad_has netstat; then
-  LISTEN=$(netstat -tuln 2>/dev/null | awk '
+  RAW=$(netstat -tuln 2>/dev/null) || TOOL_FAILED=netstat
+  LISTEN=$(printf '%s\n' "$RAW" | awk '
     $1 ~ /^(tcp|udp)/ && ($6 == "LISTEN" || $1 ~ /^udp/) {
       local = $4; n = split(local, parts, ":"); port = parts[n]
       addr = substr(local, 1, length(local) - length(port) - 1)
@@ -81,6 +84,11 @@ elif ad_has netstat; then
     }')
 else
   ad_warn "Neither ss nor netstat is available on the target."
+  ad_done
+fi
+
+if [ -n "$TOOL_FAILED" ]; then
+  ad_warn "$TOOL_FAILED failed on the target; the listening services are unknown."
   ad_done
 fi
 
@@ -132,6 +140,8 @@ if [ -n "$EXPOSED" ]; then
     "Listening: $SUMMARY" "Revise se cada serviço é necessário (CIS 2.x)." "$REFS"
 fi
 if [ "$AD_IS_ROOT" != 1 ]; then
-  ad_partial LNX-SVC-PARTIAL "nomes de processos podem estar incompletos" "$REFS"
+  ad_finding LNX-SVC-NO-PROCESS-NAMES info compliance "Nomes de processos podem estar incompletos" \
+    "Every listening port was checked; without root the target hides the names of other users' processes." \
+    "Use um usuário com sudo sem senha (sudo -n) para ver os nomes dos processos." "$REFS"
 fi
 ad_done

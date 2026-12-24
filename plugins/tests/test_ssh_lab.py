@@ -115,12 +115,12 @@ def test_weak_accounts_sudoers_runs_through_sudo(weak: Runner) -> None:
     assert {"LNX-ACC-UID0-EXTRA", "LNX-ACC-EMPTY-PASSWORD", "LNX-ACC-SUDO-NOPASSWD-ALL"} <= _ids(
         result
     )
-    assert "LNX-ACC-PARTIAL" not in _ids(result)
+    assert "LNX-ACC-PARTIAL-CHECK" not in _ids(result)
 
 
 def test_weak_pending_updates_runs(weak: Runner) -> None:
     result = _ok(weak("linux-pending-updates"))
-    assert "LNX-UPD-PARTIAL" in _ids(result)  # unprivileged: the package index is not refreshed
+    assert "LNX-UPD-LOCAL-CACHE" in _ids(result)  # unprivileged: the package index is not refreshed
 
 
 def test_weak_listening_services_finds_telnet(weak: Runner) -> None:
@@ -154,9 +154,9 @@ def test_hardened_target_has_no_high_or_critical_finding(hardened: Runner, plugi
 
 def test_hardened_target_has_no_false_positive_on_its_hardened_settings(hardened: Runner) -> None:
     ssh = _ids(_ok(hardened("linux-ssh-hardening")))
-    assert ssh <= {"LNX-SSH-PARTIAL"}
+    assert ssh <= {"LNX-SSH-PARTIAL-CHECK"}
     accounts = _ids(_ok(hardened("linux-accounts-sudoers")))
     # sudo is limited to bash -c (root-equivalent, not least privilege); no UID 0 or empty password
     assert accounts == set()
     perms = _ids(_ok(hardened("linux-sensitive-file-perms")))
-    assert perms == {"LNX-PERM-PARTIAL"}
+    assert perms == {"LNX-PERM-PARTIAL-CHECK"}

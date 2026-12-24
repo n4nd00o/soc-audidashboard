@@ -12,7 +12,7 @@ Without root the process names of other users are missing, which is reported as 
 | `LNX-SVC-RISKY` | medium | FTP, TFTP, VNC, memcached, common databases/caches |
 | `LNX-SVC-RISKY` | low | rpcbind, NFS, SMB, SNMP, rsync |
 | `LNX-SVC-INVENTORY` | info | one list of everything listening beyond loopback |
-| `LNX-SVC-PARTIAL` | info | the run was unprivileged |
+| `LNX-SVC-NO-PROCESS-NAMES` | info | the run was unprivileged: every port was checked, some process names are missing |
 
 ## References
 

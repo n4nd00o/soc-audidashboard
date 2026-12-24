@@ -3,6 +3,7 @@
     "Smb1Enabled": null,
     "SmbSigningRequired": null,
     "SmbError": "Get-SmbServerConfiguration is not available",
+    "RdpError": "",
     "RdpDenyLocal": 0,
     "RdpDenyPolicy": null,
     "NlaLocal": 1,
@@ -13,10 +14,10 @@
   "expect": {
     "ids": [
       "WIN-RDP-ENABLED",
-      "WIN-SMB-PARTIAL"
+      "WIN-SMB-PARTIAL-CHECK"
     ],
     "severities": {
-      "WIN-SMB-PARTIAL": "info"
+      "WIN-SMB-PARTIAL-CHECK": "info"
     },
     "warnings": 0
   }

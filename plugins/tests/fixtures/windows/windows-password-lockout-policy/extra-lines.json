@@ -16,10 +16,10 @@
   },
   "expect": {
     "ids": [
-      "WIN-PWD-PARTIAL"
+      "WIN-PWD-PARTIAL-CHECK"
     ],
     "severities": {
-      "WIN-PWD-PARTIAL": "info"
+      "WIN-PWD-PARTIAL-CHECK": "info"
     },
     "warnings": 1
   }

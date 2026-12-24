@@ -12,7 +12,7 @@ Without root unreadable directories may be skipped by the search; an info findin
 | `LNX-PERM-MODE` | low | the mode is merely looser than recommended (644 for passwd/group, 640 for shadow/gshadow, 600 for sshd_config) |
 | `LNX-PERM-OWNER` | medium | the owner is not uid 0 |
 | `LNX-PERM-WORLD-WRITABLE` | high | a regular file under `/etc` is world-writable |
-| `LNX-PERM-PARTIAL` | info | the run was unprivileged |
+| `LNX-PERM-PARTIAL-CHECK` | info | the run was unprivileged |
 
 ## References
 

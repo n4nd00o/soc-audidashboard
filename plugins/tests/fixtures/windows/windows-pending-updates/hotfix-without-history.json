@@ -6,7 +6,7 @@
   },
   "expect": {
     "ids": [
-      "WIN-UPD-PARTIAL"
+      "WIN-UPD-PARTIAL-CHECK"
     ],
     "severities": {},
     "warnings": 1

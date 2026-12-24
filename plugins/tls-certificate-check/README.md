@@ -25,6 +25,7 @@ The certificate is fetched with an unverified handshake and its validity dates a
 | `TLS-SELF-SIGNED` | medium | the chain does not lead to a trusted root (self-signed or unknown issuer) |
 | `TLS-HOSTNAME-MISMATCH` | high | the certificate is not valid for the target host name |
 | `TLS-WEAK-PROTOCOL` | high | a TLS 1.0 or 1.1 handshake succeeds |
+| `TLS-PARTIAL-CHECK` | info | part of the check could not be done (a handshake failed, or this machine's OpenSSL cannot offer TLS 1.0/1.1) |
 
 ## References
 
