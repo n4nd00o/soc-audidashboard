@@ -1,0 +1,23 @@
+{
+  "data": {
+    "Smb1Enabled": false,
+    "SmbSigningRequired": true,
+    "SmbError": "",
+    "RdpDenyLocal": null,
+    "RdpDenyPolicy": null,
+    "NlaLocal": null,
+    "NlaPolicy": null,
+    "LayerLocal": null,
+    "LayerPolicy": null,
+    "RdpError": "Access to the registry key is denied"
+  },
+  "expect": {
+    "ids": [
+      "WIN-RDP-PARTIAL-CHECK"
+    ],
+    "severities": {
+      "WIN-RDP-PARTIAL-CHECK": "info"
+    },
+    "warnings": 0
+  }
+}

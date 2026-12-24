@@ -307,3 +307,55 @@ def test_ssh_file_accepts_key_equals_value(tmp_path: Path, line: str) -> None:
 def test_ssh_file_ignores_match_blocks(tmp_path: Path) -> None:
     out = _ssh_file(tmp_path, "X11Forwarding no\nMatch User bob\n  PermitRootLogin yes\n")
     assert "LNX-SSH-ROOT-LOGIN" not in by_id(out)
+
+
+# ---- final audit: a check must not stay silent when it could not look ----
+
+
+@requires_bash
+def test_updates_apt_counts_updates_that_need_new_packages(tmp_path: Path) -> None:
+    """`upgrade` keeps back a new kernel; `dist-upgrade` (still simulated) lists it."""
+    kernel = "Inst linux-image-6.1 (6.1.9 Debian-Security:12/stable-security [amd64])\n"
+    shims = {"apt-get": [Cmd(kernel, pattern="*dist-upgrade*"), Cmd("")]}
+    out = run_bash_plugin(tmp_path, UPD, uid=0, commands=shims)
+    security = next(f for f in out.findings if f.id == "LNX-UPD-SECURITY")
+    assert "linux-image-6.1" in security.evidence
+
+
+@requires_bash
+@pytest.mark.parametrize("tool", ["ss", "netstat"])
+def test_listening_failure_warns_instead_of_looking_clean(tmp_path: Path, tool: str) -> None:
+    out = run_bash_plugin(
+        tmp_path, "linux-listening-services", uid=0, commands={tool: [Cmd("", status=1)]}
+    )
+    assert out.warnings and not out.findings
+
+
+@requires_bash
+def test_listening_without_root_checks_every_port_so_it_is_not_partial(tmp_path: Path) -> None:
+    line = "tcp LISTEN 0 128 0.0.0.0:23 0.0.0.0:*\n"
+    out = run_bash_plugin(
+        tmp_path, "linux-listening-services", uid=1000, commands={"ss": [Cmd(line)]}
+    )
+    assert "LNX-SVC-NO-PROCESS-NAMES" in by_id(out)
+    assert not any("PARTIAL" in finding for finding in by_id(out))
+
+
+@requires_bash
+@pytest.mark.parametrize(
+    ("rule", "flagged"),
+    [
+        ("ana ALL=(ALL) NOPASSWD: ALL", True),
+        ("ana ALL=(ALL) NOPASSWD: ALL, !/bin/su", True),
+        ("ana ALL=(ALL) NOPASSWD:SETENV: ALL", True),
+        ("ana ALL=(ALL) NOPASSWD: /bin/ls, ALL", True),
+        ("ana ALL=(ALL) NOPASSWD: /bin/ls, PASSWD: ALL", False),
+        ("ana ALL=(ALL) NOPASSWD: /opt/ALL-tools", False),
+    ],
+)
+def test_accounts_sudo_rules_that_give_root_without_a_password(
+    tmp_path: Path, rule: str, flagged: bool
+) -> None:
+    files = {"/etc/passwd": "root:x:0:0:root:/root:/bin/bash\n", "/etc/sudoers": f"{rule}\n"}
+    out = run_bash_plugin(tmp_path, "linux-accounts-sudoers", uid=0, files=files)
+    assert ("LNX-ACC-SUDO-NOPASSWD-ALL" in by_id(out)) is flagged

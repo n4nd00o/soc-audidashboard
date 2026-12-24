@@ -144,3 +144,51 @@ def test_der_validity_parser_reads_utctime_and_generalizedtime(
         before, after = module.cert_validity(der)
         assert before == dt.datetime(2020, 1, 2, tzinfo=dt.UTC)
         assert after == not_after
+
+
+def _module() -> Any:
+    path = Path(__file__).resolve().parents[1] / "tls-certificate-check" / "run.py"
+    spec = importlib.util.spec_from_file_location("tls_check_partial", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (ConnectionResetError(), False),
+        (ssl.SSLError(1, "[SSL: TLSV1_ALERT_PROTOCOL_VERSION] alert"), False),
+        (TimeoutError(), None),
+        (ssl.SSLError(1, "[SSL: NO_PROTOCOLS_AVAILABLE] no protocols"), None),
+    ],
+)
+def test_a_legacy_version_that_could_not_be_tried_is_unknown_not_refused(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, expected: bool | None
+) -> None:
+    module = _module()
+
+    def fail(*_: object) -> bytes:
+        raise error
+
+    monkeypatch.setattr(module, "_handshake", fail)
+    assert module.accepts_legacy("h", 443, "TLSv1") is expected
+
+
+def test_a_failed_verification_is_reported_as_partial(
+    monkeypatch: pytest.MonkeyPatch, tls_server: Callable[..., Any]
+) -> None:
+    module = _module()
+    ids: list[str] = []
+
+    class Report:
+        def add(self, **finding: Any) -> None:
+            ids.append(finding["id"])
+
+        def warn(self, _: str) -> None: ...
+
+    port = tls_server().port
+    monkeypatch.setattr(module, "_verify_code", lambda *_: None)
+    module.main({"target": "127.0.0.1", "parameters": {"port": port}}, Report())
+    assert "TLS-PARTIAL-CHECK" in ids
