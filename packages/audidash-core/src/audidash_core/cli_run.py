@@ -199,6 +199,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     ):
         err("aborted: plugin was not run")
         return EXIT_USAGE
+    if plan is not None:
+        cli_server.accept_target(plan)
     run_input = RunInput(
         target=plan.target if plan else args.target,
         target_type=target_type,

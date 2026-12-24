@@ -58,6 +58,7 @@ class ServerState:
     commands: list[str] = field(default_factory=list)
     auth_attempts: list[str] = field(default_factory=list)
     release: threading.Event = field(default_factory=threading.Event)
+    never_answer_exec: bool = False  # a hostile target: opens the session and goes silent
 
 
 class _Interface(paramiko.ServerInterface):
@@ -91,6 +92,8 @@ class _Interface(paramiko.ServerInterface):
         self.command = command.decode()
         self.state.commands.append(self.command)
         self.exec_requested.set()
+        if self.state.never_answer_exec:
+            self.state.release.wait(30)
         return True
 
 

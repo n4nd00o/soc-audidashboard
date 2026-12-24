@@ -24,9 +24,9 @@ from typing import Any
 import httpx
 import pyotp
 import pytest
-from audidash_core import cli_server, runner_common
+from audidash_core import cli_run, cli_server, runner_common
 from audidash_core.cli import main
-from audidash_core.client import api, identity
+from audidash_core.client import api, identity, local_targets, service
 from audidash_core.client import config as client_config
 from audidash_core.client.api import ApiClient, ApiError
 from audidash_core.client.config import ClientConfig, ClientError
@@ -506,6 +506,69 @@ def test_run_upload_uses_asset_address_as_plugin_target(
     assert _run(plugins, "--upload", "--asset", "srv1", "--json", target="srv1") == 0
     result = json.loads(capsys.readouterr().out)
     assert result["target"] == "srv1.local"
+
+
+def test_an_address_the_server_changed_is_not_followed(
+    ready: Env, plugins: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A compromised server could point an asset at somebody else's machine."""
+    assert _run(plugins, "--upload", "--asset", "srv1", target="srv1") == 0
+    real = service.list_assets
+
+    def moved(**kwargs: Any) -> list[Any]:
+        return [a.model_copy(update={"address": "10.9.9.9"}) for a in real(**kwargs)]
+
+    monkeypatch.setattr(service, "list_assets", moved)
+    capsys.readouterr()
+    assert _run(plugins, "--upload", "--asset", "srv1", target="srv1") == 2
+    said = capsys.readouterr().err
+    assert "srv1.local" in said and "--target 10.9.9.9" in said
+    assert len(ready.runs()) == 1
+
+
+def _move(monkeypatch: pytest.MonkeyPatch, address: str, **more: Any) -> None:
+    real = service.list_assets
+
+    def moved(**kwargs: Any) -> list[Any]:
+        return [a.model_copy(update={"address": address, **more}) for a in real(**kwargs)]
+
+    monkeypatch.setattr(service, "list_assets", moved)
+
+
+def test_a_recreated_asset_with_the_same_name_is_not_followed(
+    ready: Env, plugins: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _run(plugins, "--upload", "--asset", "srv1", target="srv1") == 0
+    _move(monkeypatch, "10.9.9.9", id=str(uuid.uuid4()))
+    assert _run(plugins, "--upload", "--asset", "srv1", target="srv1") == 2
+
+
+def test_the_advice_never_carries_a_shell_command(
+    ready: Env, plugins: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(plugins, "--upload", "--asset", "srv1", target="srv1") == 0
+    _move(monkeypatch, "10.0.0.1; calc")
+    capsys.readouterr()
+    assert _run(plugins, "--upload", "--asset", "srv1", target="srv1") == 2
+    assert "--target" not in capsys.readouterr().err
+
+
+def test_an_address_is_only_remembered_after_the_confirmation(
+    ready: Env, plugins: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli_run, "confirm_plugin", lambda *_: False)
+    assert _run(plugins, "--upload", "--asset", "srv1", target="srv1") == 2
+    monkeypatch.undo()
+    folder = client_config.default_config_dir()
+    assert not (folder / local_targets.FILE).exists()
+
+
+def test_the_target_is_named_before_the_run(
+    ready: Env, plugins: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    capsys.readouterr()
+    _run(plugins, "--upload", "--asset", "srv1", target="srv1")
+    assert "srv1.local" in capsys.readouterr().err
 
 
 def test_run_upload_target_must_match_asset(

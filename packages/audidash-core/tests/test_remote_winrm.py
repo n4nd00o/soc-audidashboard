@@ -410,3 +410,23 @@ def test_a_run_that_completed_is_not_marked_timed_out(session: Session) -> None:
 
     assert output.exit_status == 0 and not output.timed_out and not output.cancelled
     assert session.stopped == 0
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_a_target_that_never_finishes_opening_cannot_hold_the_run(
+    session: Session, monkeypatch: pytest.MonkeyPatch, cancelled: bool
+) -> None:
+    monkeypatch.setattr(winrm_module, "_ABANDON_GRACE_S", 0.3)
+    release, cancel = threading.Event(), threading.Event()
+
+    def never_opens() -> None:
+        release.wait(20)
+
+    session.on_open = never_opens
+    if cancelled:
+        threading.Timer(0.3, cancel.set).start()
+    started = time.monotonic()
+    output = _run(_transport(), cancel=cancel, timeout_s=15 if cancelled else 0.5)
+    release.set()
+    assert time.monotonic() - started < 8
+    assert (output.cancelled, output.timed_out) == (cancelled, not cancelled)

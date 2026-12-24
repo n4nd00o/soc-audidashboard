@@ -80,7 +80,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 
 | Ameaça | Controle | O que sobra |
 |---|---|---|
-| Alterar um plugin (F5) | Hash por arquivo e catálogo assinado | Plugins da comunidade dependem da revisão de quem instala |
+| Alterar um plugin (F5) | Hash por arquivo e catálogo assinado | Plugins da comunidade dependem da revisão de quem instala. Um catálogo antigo, também assinado, continua válido: atualize o app para ter os plugins corrigidos |
 | Alterar uma dependência (F8) | Versões, actions e imagens fixas por hash; varreduras a cada mudança | Uma falha ainda desconhecida |
 | Trocar o instalador (F8) | Procedência Sigstore e SHA-256 | Sem assinatura de código do Windows e da Apple |
 | Injetar SQL, HTML ou comandos | Parâmetros, escape automático, CSP, sem shell | Falhas ainda desconhecidas; ZAP, Semgrep e CodeQL a cada mudança |
@@ -118,7 +118,7 @@ O disco do servidor **não** é cifrado pelo projeto: quem opera deve usar a cif
 |---|---|---|
 | Usuário comum virar administrador | Perfil conferido no servidor em toda rota | Ações críticas não pedem o TOTP de novo |
 | Conta esquecida ou senha conhecida por outro | O administrador desativa na hora; cada pessoa troca a própria senha, e a inicial é trocada no primeiro acesso | Quem confere a identidade de quem pede a reposição é o administrador |
-| Servidor comprometido atacar o analista | Endereço de cada ativo fixado localmente; texto sempre puro | O nome exibido do ativo ainda vem do servidor |
+| Servidor comprometido atacar o analista | Endereço de cada ativo fixado localmente, também para plugins locais: se o servidor o trocar, a CLI recusa e o app avisa; texto sempre puro | O primeiro endereço e o nome exibido vêm do servidor |
 | Sair do contêiner | Sem root, sem capacidades, sistema só de leitura | Falhas do Docker ou do sistema |
 | Token de nuvem com poder demais (F6) | Tokens temporários e só chamadas de leitura | O limite real é a permissão dada à identidade |
 

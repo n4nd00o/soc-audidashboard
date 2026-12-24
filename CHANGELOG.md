@@ -13,6 +13,9 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - Windows: uninstalling only deletes the app's own folders. macOS: the guide has steps that work.
 
 ### Security
+- Final audit, CLI and desktop app: if the server gives an asset another address, local plugins no longer
+  follow it silently (the CLI stops and says so, the app shows both addresses before the run); an SSH target
+  that never answers can no longer hold a run past its time limit or a cancel.
 - Final audit, server: a run that warned about a failed check, came with a partial result or was older than
   the data already received no longer closes findings (a host that was down looked fixed); a finding marked
   as resolved opens again if it is still there; request bodies are limited before sign-in; disabling

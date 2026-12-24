@@ -289,7 +289,7 @@ Minimum permissions (dedicated, read-only accounts):
 
 | Provider | Permissions |
 |---|---|
-| AWS | managed policy `SecurityAudit` plus `sts:GetSessionToken` |
+| AWS | a role with the managed policy `SecurityAudit`, given as `aws_role_arn`. With user keys alone (`sts:GetSessionToken`) AWS refuses IAM calls: `aws-iam-mfa-and-keys` and `aws-root-account` stay incomplete |
 | Azure | `Reader` on the subscription, `Security Reader` for Defender; Graph (application): `AuditLog.Read.All` and `UserAuthenticationMethod.Read.All` |
 | GCP | `roles/viewer` and `roles/iam.securityReviewer` |
 
