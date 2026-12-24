@@ -3,6 +3,7 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -277,6 +278,26 @@ def test_timeout_flags_the_output_and_closes_the_channel(lab: Lab) -> None:
     output = _run(lab.transport(), timeout_s=2.0)
 
     assert output.timed_out and not output.cancelled and output.exit_status is None
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_a_target_that_never_answers_the_exec_request_cannot_hold_the_run(
+    lab: Lab, cancelled: bool
+) -> None:
+    lab.state.never_answer_exec = True
+    lab.start()
+    lab.trust(lab.ed_key)
+    cancel = threading.Event()
+    timer = threading.Timer(1.0, cancel.set)
+    if cancelled:
+        timer.start()
+    started = time.monotonic()
+
+    output = _run(lab.transport(), cancel=cancel, timeout_s=15 if cancelled else 2.0)
+
+    timer.cancel()
+    assert time.monotonic() - started < 10
+    assert (output.cancelled, output.timed_out) == (cancelled, not cancelled)
 
 
 def test_cancel_event_closes_the_channel(lab: Lab) -> None:

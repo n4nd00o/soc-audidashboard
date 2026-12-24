@@ -15,6 +15,7 @@ AppPublisher=SOC AudiDashboard (open source, Apache-2.0)
 DefaultDirName={localappdata}\Programs\AudiDashboard
 DefaultGroupName=SOC AudiDashboard
 DisableProgramGroupPage=yes
+DisableDirPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\out
 OutputBaseFilename=audidash-desktop-{#AppVersion}-windows-setup
@@ -39,8 +40,14 @@ Name: "{autodesktop}\SOC AudiDashboard"; Filename: "{app}\audidash-desktop.exe";
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+; Only folders this installer creates, never {app} itself: it may hold someone's files.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\runtime"
+
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\runtime"
 
 [Run]
 Filename: "{app}\audidash-desktop.exe"; Description: "{cm:LaunchProgram,SOC AudiDashboard}"; Flags: nowait postinstall skipifsilent

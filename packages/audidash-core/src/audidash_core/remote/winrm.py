@@ -33,7 +33,8 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from concurrent.futures import Future, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 from ssl import get_default_verify_paths
@@ -65,6 +66,8 @@ ALLOWED_AUTH = ("negotiate", "kerberos")
 _MAX_CONNECT_S = 30
 _OPERATION_TIMEOUT_S = 2  # one poll lasts at most this long: the cancel latency
 _READ_TIMEOUT_S = 10  # must exceed the operation timeout; bounds a stuck read
+_ABANDON_GRACE_S = _READ_TIMEOUT_S + 5.0  # one request may still be waiting for its answer
+_WAIT_S = 0.1
 _STDERR_HARD_FACTOR = 4  # past this many times the stderr cap the pipeline is stopped
 _UNAUTHORIZED = (401, 403)
 _NL = bytes([10])
@@ -152,12 +155,16 @@ class WinrmTransport:
             return RemoteOutput(b"", b"", None, cancelled=True)
         deadline = time.monotonic() + timeout_s
         caps = (max_stdout_bytes, max_stderr_bytes)
-        try:
+
+        def work() -> RemoteOutput:
             # pypsrp/requests take a CA bundle path, not an SSLContext or cadata, so a pinned
             # PEM needs a file: private per-run directory, removed on every path.
             with tempfile.TemporaryDirectory(prefix="audidash-ca-") as private_dir:
                 verify = self._ca_bundle(Path(private_dir))
                 return self._invoke(script, payload, verify, deadline, cancel_event, caps)
+
+        try:
+            return _bounded(work, deadline, cancel_event)
         except (WinRMError, SpnegoError, OSError) as exc:
             raise _map_error(exc) from None
 
@@ -207,6 +214,35 @@ class WinrmTransport:
                 pool.close()
             with contextlib.suppress(Exception):
                 wsman.close()
+
+
+def _bounded(
+    work: Callable[[], RemoteOutput], deadline: float, cancel_event: threading.Event | None
+) -> RemoteOutput:
+    """Run ``work`` in a thread and stop waiting for it soon after the deadline or a cancel.
+
+    ``work`` ends by itself in both cases, except when a hostile target keeps the library busy
+    (it waits for messages without a limit). Then the thread is left behind: it is a daemon.
+    """
+    done: Future[RemoteOutput] = Future()
+
+    def run() -> None:
+        try:
+            done.set_result(work())
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller below
+            done.set_exception(exc)
+
+    threading.Thread(target=run, daemon=True, name="winrm").start()
+    stop_at: float | None = None
+    while True:
+        if wait([done], timeout=_WAIT_S).done:
+            return done.result()  # or its exception, a timeout of the connection included
+        cancelled = cancel_event is not None and cancel_event.is_set()
+        now = time.monotonic()
+        if stop_at is None and (cancelled or now >= deadline):
+            stop_at = now + _ABANDON_GRACE_S
+        if stop_at is not None and now >= stop_at:
+            return RemoteOutput(b"", b"", None, cancelled=cancelled, timed_out=not cancelled)
 
 
 def _take_output(shell: PowerShell, got: _Collected, cap: int) -> None:

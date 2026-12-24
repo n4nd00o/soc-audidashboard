@@ -539,6 +539,36 @@ def test_run_on_asset_uploads_in_worker(
     assert "42.5" in page.upload_label.text()
 
 
+def test_an_address_the_server_changed_is_shown_before_the_run(
+    qtbot: QtBot,
+    settings: QSettings,
+    tmp_path: Path,
+    isolated: Path,
+    assets_spy: Spy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    logged_in(monkeypatch)
+    make_plugin(tmp_path)
+    page, assets = make_page(qtbot, settings, tmp_path, isolated)
+    load_assets(qtbot, assets)
+    page.asset_combo.setCurrentIndex(1)
+    first = confirm(qtbot, page)
+    assert "10.0.0.5" in first.target_label.text() and first.address_banner.isHidden()
+    run_to_end(qtbot, page, first)
+
+    moved = [a.model_copy(update={"address": "10.9.9.9"}) for a in ASSETS]
+    monkeypatch.setattr(service, "list_assets", lambda *_, **__: moved)
+    load_assets(qtbot, assets)
+    page.asset_combo.setCurrentIndex(1)
+    second = confirm(qtbot, page)
+    assert not second.address_banner.isHidden()
+    assert "10.0.0.5" in second.address_banner.text() and "10.9.9.9" in second.address_banner.text()
+    second.reject()
+    third = confirm(qtbot, page)  # saying no does not accept the new address
+    assert not third.address_banner.isHidden()
+    third.reject()
+
+
 def test_asset_without_address_uses_name_as_target(
     qtbot: QtBot,
     settings: QSettings,

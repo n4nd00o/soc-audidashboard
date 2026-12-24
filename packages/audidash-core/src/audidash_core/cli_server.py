@@ -14,7 +14,7 @@ import httpx
 
 from audidash_core.cli_format import clean_line, table
 from audidash_core.client import config as client_config
-from audidash_core.client import identity, invite, service
+from audidash_core.client import identity, invite, local_targets, service
 from audidash_core.client import remote as remote_service
 from audidash_core.client.api import AssetInfo
 from audidash_core.client.config import ClientConfig, ClientError
@@ -290,6 +290,39 @@ class UploadPlan:
     asset: AssetInfo
     target: str
     upload: bool = True  # False: the asset is only the run's subject (remote plugins)
+    local: bool = False  # the plugin runs here, against the address the server gave
+
+
+# Only what an address needs: anything else is never put in a command to copy.
+_PLAIN_ADDRESS = re.compile(r"[A-Za-z0-9\[][A-Za-z0-9._:/\[\]-]*")
+
+
+def _hold_the_address(directory: Path, asset: AssetInfo, target: str, *, typed: bool) -> None:
+    """Name the address and refuse one the server changed, unless the person typed it."""
+    try:
+        before = local_targets.changed_from(directory, asset.id, asset.name, target)
+    except ClientError as exc:
+        raise ServerCliError(str(exc)) from None
+    if before is not None and not typed:
+        advice = "Confira com quem administra o servidor antes de continuar."
+        if _PLAIN_ADDRESS.fullmatch(target):
+            advice = f"Se a mudança é esperada, rode de novo com --target {target}"
+        raise ServerCliError(
+            f"o endereço do ativo {asset.name!r} mudou no servidor: era {before!r}, agora é "
+            f"{target!r}. Nada foi executado. {advice}",
+            usage=True,
+        )
+    _say(f"Alvo: {target}", stderr=True)
+
+
+def accept_target(plan: UploadPlan) -> None:
+    """Remember the address of a local run, once the person confirmed it."""
+    if not plan.local:
+        return
+    try:
+        local_targets.remember(plan.directory, plan.asset.id, plan.asset.name, plan.target)
+    except ClientError as exc:
+        raise ServerCliError(str(exc)) from None
 
 
 def prepare_upload(args: argparse.Namespace, *, remote: bool = False) -> UploadPlan | None:
@@ -320,7 +353,9 @@ def prepare_upload(args: argparse.Namespace, *, remote: bool = False) -> UploadP
             usage=True,
         )
     target = asset.address or args.target or asset.name
-    return UploadPlan(directory, asset, target, upload=bool(args.upload))
+    if not remote:  # remote and cloud plugins have their own pinned address
+        _hold_the_address(directory, asset, target, typed=args.target == target)
+    return UploadPlan(directory, asset, target, upload=bool(args.upload), local=not remote)
 
 
 def upload_result(plan: UploadPlan, result: RunResult, *, json_mode: bool) -> int:

@@ -32,9 +32,12 @@ traz o banco inteiro e as chaves do servidor. Quem tiver esse arquivo tem o sist
 
 ## Restaurar
 
-Em uma máquina nova, ponha o `docker-compose.yml` da **mesma versão** e o backup na mesma pasta. Na
-máquina antiga, apague antes a instalação atual com `docker compose down -v` (isso apaga os dados
-dela, então confira que o backup está aí).
+Em uma máquina nova, ponha o `docker-compose.yml` da **mesma versão** e o backup na mesma pasta.
+
+Na máquina antiga, a instalação atual precisa sair antes. **Guarde uma segunda cópia dela:** renomeie o
+backup que vai restaurar para `audidash-backup-bom.tar.gz`, faça outro backup agora e renomeie-o para
+`audidash-backup-2.tar.gz`. Devolva ao primeiro o nome `audidash-backup.tar.gz` e só então rode
+`docker compose down -v`, que apaga os dados. Se a restauração falhar, você volta com o segundo.
 
 ```bash
 docker compose create

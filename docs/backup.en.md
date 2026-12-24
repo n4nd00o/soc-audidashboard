@@ -33,8 +33,11 @@ the whole database and the server's keys. Whoever has that file has the whole sy
 ## Restore
 
 On a new machine, put the `docker-compose.yml` of the **same version** and the backup in one folder.
-On the old machine, first remove the current install with `docker compose down -v` (this deletes its
-data, so check that you have the backup).
+
+On the old machine, the current install has to go first. **Keep a second copy of it:** rename the backup
+you will restore to `audidash-backup-good.tar.gz`, make another backup now and rename that one to
+`audidash-backup-2.tar.gz`. Give the first its name `audidash-backup.tar.gz` back and only then run
+`docker compose down -v`, which deletes the data. If the restore fails, the second one takes you back.
 
 ```bash
 docker compose create
