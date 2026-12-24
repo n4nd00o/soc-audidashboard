@@ -210,7 +210,8 @@ Qt do sistema.
   Alvos. Os segredos nunca são exibidos; cadastre-os de novo em Credenciais… se necessário.
 - **SmartScreen (Windows)**: "Mais informações" › "Executar assim mesmo", depois de conferir o
   hash.
-- **Gatekeeper (macOS, só Apple Silicon)**: botão direito › Abrir, ou
-  `xattr -dr com.apple.quarantine <pasta>`.
+- **Gatekeeper (macOS, só Apple Silicon)**: o app não abre de dentro do `.dmg`. Copie e libere, no
+  Terminal: `cp -R "/Volumes/SOC AudiDashboard" ~/AudiDashboard`, depois
+  `xattr -dr com.apple.quarantine ~/AudiDashboard`, e abra `~/AudiDashboard/audidash-desktop`.
 - Logs: `logs/desktop.log` na pasta de configuração (segredos são mascarados, mas revise antes de
   compartilhar).

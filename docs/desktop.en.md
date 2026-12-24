@@ -210,6 +210,7 @@ Preferences (plugins directory, Python, theme) live in the system's Qt settings 
   user, port and credential under Targets. Secrets are never shown; store them again under
   Credenciais… if needed.
 - **SmartScreen (Windows)**: "More info" › "Run anyway", after checking the hash.
-- **Gatekeeper (macOS, Apple Silicon only)**: right-click › Open, or
-  `xattr -dr com.apple.quarantine <folder>`.
+- **Gatekeeper (macOS, Apple Silicon only)**: the app does not open from inside the `.dmg`. Copy and
+  release it, in Terminal: `cp -R "/Volumes/SOC AudiDashboard" ~/AudiDashboard`, then
+  `xattr -dr com.apple.quarantine ~/AudiDashboard`, and open `~/AudiDashboard/audidash-desktop`.
 - Logs: `logs/desktop.log` in the config folder (secrets are redacted, but review before sharing).

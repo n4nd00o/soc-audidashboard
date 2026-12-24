@@ -69,6 +69,9 @@ audidash demo
   atual, se vencer em menos de 30 dias ou se os SANs diferirem de `AUDIDASH_API_HOSTS`. Depois
   de mudar a lista: `docker compose up -d --force-recreate server proxy`.
 - Parar e apagar tudo (inclusive dados e a CA): `docker compose down -v`.
+- Esta pilha se chama `audidash-demo` no Docker, para nunca se misturar com uma instalação real
+  (`audidash`). Se você já tinha dados nela antes da 0.8, ponha `COMPOSE_PROJECT_NAME=audidash` no
+  `.env` para continuar com eles.
 
 ### Alertas
 
@@ -200,3 +203,5 @@ audidash demo
   current CA, expires within 30 days, or its SANs differ from `AUDIDASH_API_HOSTS`. After
   changing the list: `docker compose up -d --force-recreate server proxy`.
 - Stop and delete everything (data and CA included): `docker compose down -v`.
+- Docker calls this stack `audidash-demo`, so it never mixes with a real install (`audidash`). If you
+  already had data in it before 0.8, put `COMPOSE_PROJECT_NAME=audidash` in `.env` to keep using it.

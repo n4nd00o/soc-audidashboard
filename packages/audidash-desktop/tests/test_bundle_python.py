@@ -120,6 +120,7 @@ def test_inno_setup_comes_from_its_release_with_a_pinned_hash() -> None:
     assert "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c" in text
 
 
-def test_the_uninstaller_removes_the_whole_app_folder() -> None:
+def test_the_uninstaller_never_deletes_the_app_folder_itself() -> None:
+    """It may hold someone's files; the folders it may clear are checked in deploy/tests."""
     iss = (ROOT / "packaging/audidash-desktop.iss").read_text(encoding="utf-8")
-    assert '[UninstallDelete]\nType: filesandordirs; Name: "{app}"' in iss
+    assert 'filesandordirs; Name: "{app}"' not in iss
