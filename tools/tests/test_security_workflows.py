@@ -181,3 +181,10 @@ def test_every_scorecard_check_below_the_mark_has_a_reason() -> None:
     assert {"fuzzing", "pinned-dependencies"} <= checks
     for check in {"code-review", "maintained", "cii-best-practices"} | checks:
         assert check in model, check
+
+
+def test_scorecards_we_measure_run_the_pinned_official_tool_with_a_read_only_token() -> None:
+    text = (ROOT / ".github" / "workflows" / "dependency-scores.yml").read_text(encoding="utf-8")
+    assert re.search(r"ghcr\.io/ossf/scorecard:v[\d.]+@sha256:[0-9a-f]{64}", text)
+    assert "contents: read" in text and "write" not in text
+    assert "secrets." not in text

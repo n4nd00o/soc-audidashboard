@@ -332,3 +332,46 @@ def test_the_copy_of_deps_dev_counts_when_the_scorecard_api_lost_the_project(
     monkeypatch.setitem(COPIES, repo, {"overallScore": score, "date": when})
     found = [p for p in _audit(files, direct={"fastapi"}) if p.startswith("fastapi")]
     assert (expected is None and found == []) or (expected and expected in found[0])
+
+
+MEASURED = """
+allowed_licenses = ["MIT"]
+min_scorecard_direct = 4.0
+[measured_scorecards."github.com/fastapi/fastapi"]
+score = {score}
+date = "{when}"
+commit = "0123456789abcdef0123456789abcdef01234567"
+tool = "scorecard v5.7.0"
+"""
+
+
+@pytest.mark.parametrize(
+    ("score", "age_days", "expected"),
+    [(6.0, 10, None), (3.0, 10, "Scorecard 3.0 below"), (6.0, 400, "no OpenSSF Scorecard")],
+)
+def test_a_score_we_measured_counts_only_while_it_is_recent(
+    score: float, age_days: int, expected: str | None
+) -> None:
+    tool = _tool()
+    policy = _policy(MEASURED.format(score=score, when=date.today() - timedelta(days=age_days)))
+    package = tool.Package("fastapi", "1.0")
+    result = tool.Result(package, ("MIT",), (), "github.com/fastapi/fastapi", None)
+    results = tool.with_measured([result], policy, today=date.today())
+    found = tool.violations(results, policy, direct={"fastapi"}, today=date.today())
+    assert (expected is None and found == []) or (expected and expected in found[0])
+
+
+def test_a_public_score_always_wins_over_a_measured_one() -> None:
+    tool = _tool()
+    policy = _policy(MEASURED.format(score=9.0, when=date.today()))
+    package = tool.Package("fastapi", "1.0")
+    result = tool.Result(package, ("MIT",), (), "github.com/fastapi/fastapi", 2.0)
+    assert tool.with_measured([result], policy, today=date.today())[0].scorecard == 2.0
+
+
+@pytest.mark.parametrize("missing", ["date", "commit", "tool"])
+def test_a_measured_score_says_when_where_and_with_what(missing: str) -> None:
+    text = MEASURED.format(score=6.0, when=date.today())
+    kept = [line for line in text.splitlines() if not line.startswith(f"{missing} =")]
+    with pytest.raises(ValueError, match="measured scorecard"):
+        _policy("\n".join(kept))
