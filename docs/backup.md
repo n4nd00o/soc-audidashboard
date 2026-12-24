@@ -30,6 +30,10 @@ sudo chown "$USER" audidash-backup.tar.gz
 Guarde o `audidash-backup.tar.gz` (e o `.env`, se você criou um) em outro lugar, **cifrado**: ele
 traz o banco inteiro e as chaves do servidor. Quem tiver esse arquivo tem o sistema todo.
 
+**Apague os backups antigos.** Eles mantêm achados que o painel já apagou e contas que foram removidas, e
+restaurar um traz tudo de volta. Se você não tem uma regra da sua organização, 90 dias é um bom começo.
+Depois de restaurar, remova de novo as contas que tinham sido removidas desde a data do backup.
+
 ## Restaurar
 
 Em uma máquina nova, ponha o `docker-compose.yml` da **mesma versão** e o backup na mesma pasta.

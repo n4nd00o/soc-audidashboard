@@ -23,6 +23,7 @@ WHO = {
     "POST /enroll": ANYONE,
     "GET /setup": ANYONE,
     "POST /setup": ANYONE,
+    "GET /privacy": ANYONE,
     "GET /login": ANYONE,
     "POST /login": ANYONE,
     "GET /login/sso": ANYONE,
@@ -38,6 +39,7 @@ WHO = {
     "GET /confirm/sso": SIGNED_IN,
     "GET /account": SIGNED_IN,
     "POST /account/password": SIGNED_IN,
+    "POST /account/data": SIGNED_IN,
     "POST /account/notice/dismiss": SIGNED_IN,
     "POST /account/sessions/end-others": SIGNED_IN,
     "POST /account/sessions/{session_id}/end": SIGNED_IN,
@@ -79,6 +81,7 @@ WHO = {
     "POST /users/{user_id}/disable": ADMIN,
     "POST /users/{user_id}/enable": ADMIN,
     "POST /users/{user_id}/reset": ADMIN,
+    "POST /users/{user_id}/remove": ADMIN,
 }
 API = "/api/v1/"
 NOBODY_HAS_THIS_ID = "999999"

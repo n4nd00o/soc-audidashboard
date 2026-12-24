@@ -11,15 +11,13 @@ existe.
 
 | Atende | Parcial | Falta | Não se aplica | Total |
 |---|---|---|---|---|
-| 178 | 39 | 12 | 30 | 259 |
+| 180 | 39 | 10 | 30 | 259 |
 
 ## O que falta
 
 - **V1.7.2** Logs enviados a um sistema remoto: A auditoria fica só no banco; não há exportação para um SIEM ou syslog.
 - **V2.4.5** Segredo adicional do servidor no hash (pepper): O hash usa só o salt; falta combinar uma chave guardada fora do banco.
 - **V6.4.2** Chaves isoladas da aplicação: As chaves são usadas na memória do processo; não há HSM nem serviço de assinatura separado.
-- **V8.3.2** Remover ou exportar os próprios dados: Só o administrador remove contas; não há exportação.
-- **V8.3.3** Aviso claro sobre o uso de dados pessoais: O painel não mostra um aviso de privacidade.
 - **V8.3.5** Leitura de dados sensíveis registrada: A auditoria registra mudanças e acessos negados, não quem leu cada achado.
 - **V8.3.6** Memória sobrescrita após o uso: O Python não garante apagar segredos da memória.
 - **V9.2.4** Revogação de certificados (OCSP): A CA privada não publica CRL nem OCSP; dispositivos revogados são recusados pelo próprio servidor.
@@ -248,8 +246,8 @@ existe.
 | V8.2.2 | Nada sensível no armazenamento do navegador | Atende | [test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_htmx_never_keeps_pages_in_local_storage` | Só a escolha do tema. |
 | V8.2.3 | Dados apagados ao sair | Parcial | [test_client_side_data.py](../../packages/audidash-server/tests/test_client_side_data.py) `test_logout_asks_the_browser_to_drop_cached_pages` | Ao sair, sim. Quando a sessão vence sozinha, a página aberta continua na tela. |
 | V8.3.1 | Nada sensível na URL | Atende | [security_headers.py](../../packages/audidash-server/src/audidash_server/security_headers.py) `no-referrer`<br>[denied.py](../../packages/audidash-server/src/audidash_server/auth/denied.py) |  |
-| V8.3.2 | Remover ou exportar os próprios dados | Falta | — | Só o administrador remove contas; não há exportação. |
-| V8.3.3 | Aviso claro sobre o uso de dados pessoais | Falta | — | O painel não mostra um aviso de privacidade. |
+| V8.3.2 | Remover ou exportar os próprios dados | Atende | [own_data.py](../../packages/audidash-server/src/audidash_server/services/own_data.py)<br>[removal.py](../../packages/audidash-server/src/audidash_server/auth/removal.py)<br>[test_privacy.py](../../packages/audidash-server/tests/test_privacy.py) `test_the_own_data_is_downloaded_without_secrets_or_other_people`<br>[test_privacy.py](../../packages/audidash-server/tests/test_privacy.py) `test_removing_an_account_erases_who_it_was` | A pessoa baixa os próprios dados; quem remove a conta é o administrador. A auditoria mantém o nome antigo. |
+| V8.3.3 | Aviso claro sobre o uso de dados pessoais | Atende | [privacy.html](../../packages/audidash-server/src/audidash_server/templates/privacy.html)<br>[test_privacy.py](../../packages/audidash-server/tests/test_privacy.py) `test_the_privacy_notice_is_open_and_linked_from_every_page` |  |
 | V8.3.4 | Dados sensíveis mapeados e com política | Atende | [lgpd.md](../../docs/compliance/lgpd.md)<br>[threat-model.md](../../docs/security/threat-model.md) `Dados e classificação` |  |
 | V8.3.5 | Leitura de dados sensíveis registrada | Falta | — | A auditoria registra mudanças e acessos negados, não quem leu cada achado. |
 | V8.3.6 | Memória sobrescrita após o uso | Falta | — | O Python não garante apagar segredos da memória. |

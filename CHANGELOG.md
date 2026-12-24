@@ -6,6 +6,14 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Privacy** page: what is kept, why, who sees it and for how long, open before signing in and linked from
+  every page.
+- **Minha conta**: download everything the server keeps about you, as a JSON file.
+- **Usuários**: remove a disabled account for good. Its name, password, authenticator, corporate link,
+  addresses and sessions are erased; the audit log keeps the old name. Until now accounts could only be
+  disabled, although the ASVS page said otherwise.
+
 ### Changed
 - The demo stack (`deploy/docker-compose.yml`) is now the Docker project `audidash-demo`. It shared the name
   and the volumes of a real install, so deleting the demo could delete real data. **If you use that stack

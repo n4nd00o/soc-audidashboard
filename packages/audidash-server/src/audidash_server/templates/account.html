@@ -63,5 +63,15 @@
     <div class="form-actions"><button type="submit">Encerrar todos os outros acessos</button></div>
   </form>
 </section>
+<section class="card">
+  <div class="page-head"><h2>Os meus dados</h2></div>
+  {% include "partials/_confirm_hint.html" %}
+  <p>Um arquivo com o que o painel guarda sobre você: conta, acessos, dispositivos, execuções, decisões e atividades. Ele não traz senhas nem códigos. Guarde-o em um lugar seguro.</p>
+  <form class="asset-form" method="post" action="/account/data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-actions"><button type="submit">Baixar os meus dados</button></div>
+  </form>
+  <p class="hint">Veja o que é guardado e por quanto tempo em <a href="/privacy">Privacidade</a>. Para remover a conta, fale com um administrador.</p>
+</section>
 {% endif %}
 {% endblock %}
