@@ -564,6 +564,9 @@ def test_an_address_the_server_changed_is_shown_before_the_run(
     assert not second.address_banner.isHidden()
     assert "10.0.0.5" in second.address_banner.text() and "10.9.9.9" in second.address_banner.text()
     second.reject()
+    third = confirm(qtbot, page)  # saying no does not accept the new address
+    assert not third.address_banner.isHidden()
+    third.reject()
 
 
 def test_asset_without_address_uses_name_as_target(
