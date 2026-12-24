@@ -351,6 +351,9 @@ def test_listening_without_root_checks_every_port_so_it_is_not_partial(tmp_path:
         ("ana ALL=(ALL) NOPASSWD: /bin/ls, ALL", True),
         ("ana ALL=(ALL) NOPASSWD: /bin/ls, PASSWD: ALL", False),
         ("ana ALL=(ALL) NOPASSWD: /opt/ALL-tools", False),
+        ("ana ALL=(ALL) NOPASSWD: /usr/sbin/apachectl -k ALL", False),
+        ("ana ALL=(ALL) NOPASSWD: /bin/a, PASSWD: /bin/b, NOPASSWD: ALL", True),
+        ("ana ALL=(root,www-data) NOPASSWD: ALL", True),
     ],
 )
 def test_accounts_sudo_rules_that_give_root_without_a_password(
@@ -359,3 +362,9 @@ def test_accounts_sudo_rules_that_give_root_without_a_password(
     files = {"/etc/passwd": "root:x:0:0:root:/root:/bin/bash\n", "/etc/sudoers": f"{rule}\n"}
     out = run_bash_plugin(tmp_path, "linux-accounts-sudoers", uid=0, files=files)
     assert ("LNX-ACC-SUDO-NOPASSWD-ALL" in by_id(out)) is flagged
+
+
+@requires_bash
+def test_updates_with_an_empty_package_index_are_unknown_not_zero(tmp_path: Path) -> None:
+    out = run_bash_plugin(tmp_path, UPD, uid=1000, commands={"apt-get": [Cmd("")]})
+    assert "LNX-UPD-PARTIAL-CHECK" in by_id(out) and out.warnings

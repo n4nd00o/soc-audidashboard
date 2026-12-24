@@ -110,11 +110,20 @@ if [ -n "$SUDO_FILES" ]; then
   # shellcheck disable=SC2086
   RULES=$(awk '
     /^[ \t]*#/ || /^[ \t]*$/ { next }
-    match($0, /NOPASSWD:/) {
-      # Everything granted without a password: up to a PASSWD: tag, if there is one.
-      granted = substr($0, RSTART + RLENGTH)
-      sub(/[ \t,]PASSWD:.*/, "", granted)
-      if (granted ~ /(^|[ \t,:])ALL[ \t]*(,|$)/) { gsub(/[ \t]+/, " "); print }
+    /NOPASSWD:/ {
+      # Tags apply to every command after them, until the opposite tag.
+      line = $0; sub(/^[^=]*=/, "", line); gsub(/\([^)]*\)/, "", line)
+      count = split(line, items, ","); free = 0; root = 0
+      for (i = 1; i <= count; i++) {
+        item = items[i]; gsub(/^[ \t]+|[ \t]+$/, "", item)
+        while (match(item, /^[A-Z_]+:[ \t]*/)) {
+          tag = substr(item, 1, RLENGTH); item = substr(item, RLENGTH + 1)
+          if (tag ~ /^NOPASSWD:/) free = 1
+          if (tag ~ /^PASSWD:/) free = 0
+        }
+        if (free && item == "ALL") root = 1
+      }
+      if (root) { gsub(/[ \t]+/, " "); print }
     }
   ' $SUDO_FILES | head -n "$MAX_ITEMS")
   for rule in $RULES; do

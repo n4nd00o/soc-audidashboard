@@ -8,7 +8,7 @@ runtime: python
 execution: local
 entrypoint: run.py
 files:
-  run.py: "4fd6195067d65ecfa780fcd3ee0f54b7312b4f226592fa95e1ecd3fcd096d049"
+  run.py: "50475363c2c0ec8ebf04f061e57e6b28e7d666e3012ba6c570e621c39729798c"
 targets: [web, network]
 connection: network
 permissions:

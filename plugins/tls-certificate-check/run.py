@@ -121,7 +121,7 @@ def _verify_code(host: str, port: int, context: ssl.SSLContext) -> int | None:
 
 
 # The local OpenSSL could not even offer the version, so nothing is known about the server.
-_NOT_OFFERED = ("NO_PROTOCOLS_AVAILABLE", "NO_CIPHERS_AVAILABLE", "UNSUPPORTED_PROTOCOL")
+_NOT_OFFERED = ("NO_PROTOCOLS_AVAILABLE", "NO_CIPHERS_AVAILABLE")
 
 
 def accepts_legacy(host: str, port: int, version_name: str) -> bool | None:
@@ -163,7 +163,7 @@ def _add_partial(report: Reporter, where: str, skipped: list[str]) -> None:
         severity="info",
         category="compliance",
         evidence=f"Not checked on {where}: {'; '.join(skipped)}.",
-        recommendation="Run the plugin again; if it persists, check the server from another machine.",
+        recommendation="Run the plugin again; if it persists, check from another machine.",
         references=REFERENCES,
     )
 

@@ -160,6 +160,7 @@ def _module() -> Any:
     [
         (ConnectionResetError(), False),
         (ssl.SSLError(1, "[SSL: TLSV1_ALERT_PROTOCOL_VERSION] alert"), False),
+        (ssl.SSLError(1, "[SSL: UNSUPPORTED_PROTOCOL] unsupported protocol"), False),
         (TimeoutError(), None),
         (ssl.SSLError(1, "[SSL: NO_PROTOCOLS_AVAILABLE] no protocols"), None),
     ],

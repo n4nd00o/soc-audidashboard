@@ -284,7 +284,13 @@ def test_updates_dnf_uses_cache_and_security_listing(tmp_path: Path) -> None:
 
 @requires_bash
 def test_updates_up_to_date_and_unprivileged(tmp_path: Path) -> None:
-    out = run_bash_plugin(tmp_path, UPD, uid=1000, commands={"apt-get": [Cmd("")]})
+    out = run_bash_plugin(
+        tmp_path,
+        UPD,
+        uid=1000,
+        commands={"apt-get": [Cmd("")]},
+        files={"/var/lib/apt/lists/deb.debian.org_dists_stable_main_binary-amd64_Packages": "x\n"},
+    )
     assert ids(out) == ["LNX-UPD-LOCAL-CACHE"]
 
 

@@ -79,6 +79,11 @@ if ad_has apt-get; then
   APT_RC=$?
   if [ "$APT_RC" != 0 ]; then FAILURE="apt-get -s dist-upgrade exited with status $APT_RC"; fi
   SIM=$(printf '%s\n' "$SIM" | grep '^Inst ')
+  if [ -z "$SIM" ] && [ -z "$FAILURE" ]; then
+    # Nothing to do is only good news if the target has a package index to compare with.
+    set -- "$AD_ROOT"/var/lib/apt/lists/*Packages*
+    if [ ! -e "$1" ]; then FAILURE="the local package index is empty (apt-get update never ran)"; fi
+  fi
   TOTAL_LIST=$(printf '%s\n' "$SIM" | awk 'NF { print $2 }')
   # Security = the origin segment (the last parenthesis of the Inst line), never the package name.
   SECURITY_LIST=$(printf '%s\n' "$SIM" | awk '
@@ -120,7 +125,7 @@ SECURITY=$(count "$SECURITY_LIST")
 if [ "$SECURITY" -gt 0 ]; then
   ad_finding LNX-UPD-SECURITY medium vulnerability "Há atualizações de segurança pendentes" \
     "$SECURITY security update(s) pending ($MANAGER): $(names "$SECURITY_LIST")" \
-    "Aplique as atualizações de segurança (por exemplo apt-get upgrade ou dnf upgrade --security)." "$REFS"
+    "Aplique as atualizações de segurança (por exemplo apt-get dist-upgrade ou dnf upgrade --security)." "$REFS"
 fi
 OTHER=$((TOTAL - SECURITY))
 if [ "$OTHER" -gt 0 ]; then
