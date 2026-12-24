@@ -39,6 +39,7 @@ from audidash_core.remote.target import RemoteTarget
 _KEY_CLASSES = (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey)
 _MAX_KEY_BYTES = 1024 * 1024
 _KEY_SNIFF_BYTES = 4096
+_DRAIN_S = 5.0
 _POLL_S = 0.02
 _CHUNK = 65536
 _MAX_CONNECT_S = 30.0
@@ -279,7 +280,9 @@ def _watch(
     while True:
         progressed = _pump(channel, got, caps)
         cancelled = cancel_event is not None and cancel_event.is_set()
-        timed_out = time.monotonic() >= deadline and not channel.exit_status_ready()
+        # A finished command may still have output to read, but not without end.
+        limit = deadline + _DRAIN_S if channel.exit_status_ready() else deadline
+        timed_out = time.monotonic() >= limit
         if got.stdout_truncated or cancelled or timed_out:
             return cancelled, timed_out and not cancelled
         if not progressed:
@@ -344,6 +347,10 @@ def _execute(
                 b"", b"", None, cancelled=watchdog.cancelled, timed_out=watchdog.timed_out
             )
         raise RemoteConnectError(f"ssh session failed: {type(exc).__name__}") from None
+    if watchdog.cancelled or watchdog.timed_out:  # it fired just as the answer arrived
+        return RemoteOutput(
+            b"", b"", None, cancelled=watchdog.cancelled, timed_out=watchdog.timed_out
+        )
     writer = threading.Thread(target=_send_stdin, args=(channel, request.stdin), daemon=True)
     writer.start()
     got = _Collected(bytearray(), bytearray())

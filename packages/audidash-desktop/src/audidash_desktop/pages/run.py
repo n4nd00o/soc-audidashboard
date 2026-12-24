@@ -342,7 +342,7 @@ class RunPage(QWidget):
     def _address_before(self, asset: AssetInfo | None, target: str) -> str | None:
         if asset is None:
             return None
-        return local_targets.changed_from(self._dir, asset.id, target)
+        return local_targets.changed_from(self._dir, asset.id, asset.name, target)
 
     def _accepted(
         self,
@@ -354,7 +354,9 @@ class RunPage(QWidget):
     ) -> None:
         if pinned_here is not None:
             try:
-                local_targets.remember(self._dir, pinned_here.id, run_input.target)
+                local_targets.remember(
+                    self._dir, pinned_here.id, pinned_here.name, run_input.target
+                )
             except ClientError as exc:
                 self._fail(clean_line(str(exc)))
                 return

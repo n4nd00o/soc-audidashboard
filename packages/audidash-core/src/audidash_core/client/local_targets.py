@@ -29,17 +29,27 @@ def _load(directory: Path) -> dict[str, str]:
     return targets
 
 
-def changed_from(directory: Path, asset_id: str, address: str) -> str | None:
+def _keys(asset_id: str, name: str) -> tuple[str, str]:
+    """The server chooses the id and the name, so the address is held under both."""
+    return f"id:{asset_id}", f"name:{name}"
+
+
+def changed_from(directory: Path, asset_id: str, name: str, address: str) -> str | None:
     """The remembered address when ``address`` is another one; None when it is new or the same."""
-    known = _load(directory).get(asset_id)
-    return known if known is not None and known != address else None
+    known = _load(directory)
+    for key in _keys(asset_id, name):
+        before = known.get(key)
+        if before is not None and before != address:
+            return before
+    return None
 
 
-def remember(directory: Path, asset_id: str, address: str) -> None:
+def remember(directory: Path, asset_id: str, name: str, address: str) -> None:
+    """Call it only after the person agreed to run against ``address``."""
     if not credentials.is_valid_asset_id(asset_id):
         raise ClientError("invalid asset id")
     with locked(directory):
-        targets = {**_load(directory), asset_id: address}
+        targets = {**_load(directory), **dict.fromkeys(_keys(asset_id, name), address)}
         ensure_private_dir(directory)
         body = json.dumps({"targets": dict(sorted(targets.items()))}, indent=2)
         write_private(directory / FILE, body.encode("utf-8"))

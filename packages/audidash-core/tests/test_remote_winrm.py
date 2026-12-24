@@ -418,7 +418,11 @@ def test_a_target_that_never_finishes_opening_cannot_hold_the_run(
 ) -> None:
     monkeypatch.setattr(winrm_module, "_ABANDON_GRACE_S", 0.3)
     release, cancel = threading.Event(), threading.Event()
-    session.on_open = lambda: release.wait(20) and None
+
+    def never_opens() -> None:
+        release.wait(20)
+
+    session.on_open = never_opens
     if cancelled:
         threading.Timer(0.3, cancel.set).start()
     started = time.monotonic()
