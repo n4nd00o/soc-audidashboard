@@ -42,38 +42,8 @@ reason = "Scorecard 3.3: the only maintained PowerShell Remoting client for Pyth
 until = "2027-06-30"
 waives = ["scorecard"]
 
-[exceptions.fastapi]
-reason = "No OpenSSF Scorecard in the public dataset yet (server web framework); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
-until = "2027-03-31"
-waives = ["scorecard"]
-
-[exceptions.joserfc]
-reason = "No OpenSSF Scorecard in the public dataset yet (ID token validation (authlib author)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
-until = "2027-03-31"
-waives = ["scorecard"]
-
-[exceptions.pydantic-settings]
-reason = "No OpenSSF Scorecard in the public dataset yet (server settings (pydantic org)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
-until = "2027-03-31"
-waives = ["scorecard"]
-
 [exceptions.pyside6-essentials]
-reason = "No OpenSSF Scorecard in the public dataset yet (Qt for Python, desktop UI (Qt Company)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
-until = "2027-03-31"
-waives = ["scorecard"]
-
-[exceptions.python-multipart]
-reason = "No OpenSSF Scorecard in the public dataset yet (form parsing for FastAPI (Kludex/encode)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
-until = "2027-03-31"
-waives = ["scorecard"]
-
-[exceptions.ruff]
-reason = "No OpenSSF Scorecard in the public dataset yet (linter, dev only (Astral)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
-until = "2027-03-31"
-waives = ["scorecard"]
-
-[exceptions.uvicorn]
-reason = "No OpenSSF Scorecard in the public dataset yet (ASGI server (encode)); still gated on known advisories and licence, pinned by hash. To be scored with the Scorecard CLI in milestone 11."
+reason = "Qt for Python, the desktop UI, by the Qt Company. Its source is on code.qt.io, not on GitHub, so OpenSSF Scorecard cannot evaluate it; still gated on known advisories and licence, pinned by hash."
 until = "2027-03-31"
 waives = ["scorecard"]
 
@@ -81,3 +51,51 @@ waives = ["scorecard"]
 reason = "Scorecard 8.4 on 2026-12-22, then dropped by the Scorecard API (HTTP 404), and deps.dev keeps no copy; development tool of the PyPA, never shipped. Short date: check whether the score is back"
 until = "2027-02-28"
 waives = ["scorecard"]
+
+# Projects the public Scorecard dataset does not cover, measured by us with the official tool in
+# .github/workflows/dependency-scores.yml. Used only while there is no public score, for a year.
+# joserfc and pydantic-settings: branch protection could not be read and does not count.
+# ruff and pydantic-settings: the tool lists advisories in what they use to develop and test; the
+# published packages have none, which the audit checks on its own and never waives.
+
+[measured_scorecards.fastapi]
+repo = "github.com/fastapi/fastapi"
+score = 7.4
+date = "2026-12-24"
+commit = "97927677d3b28e659a4cd007646132088f0f8a29"
+tool = "scorecard v5.7.0"
+
+[measured_scorecards.joserfc]
+repo = "github.com/authlib/joserfc"
+score = 7.2
+date = "2026-12-24"
+commit = "61efcd64867ebaaee8536b7a430cfd0dde669221"
+tool = "scorecard v5.7.0"
+
+[measured_scorecards.pydantic-settings]
+repo = "github.com/pydantic/pydantic-settings"
+score = 7.8
+date = "2026-12-24"
+commit = "22c76710eeaa2e4777d1ddf2afc0074a0bfdc8c6"
+tool = "scorecard v5.7.0"
+
+[measured_scorecards.python-multipart]
+repo = "github.com/Kludex/python-multipart"
+score = 7.9
+date = "2026-12-24"
+commit = "ccae070e8b9cf2aeaa19c2c5f7b8ff1c8ffe3d66"
+tool = "scorecard v5.7.0"
+
+[measured_scorecards.ruff]
+repo = "github.com/astral-sh/ruff"
+score = 6.6
+date = "2026-12-24"
+commit = "c43b2afd786a3169a2dae50238f41932bfa81474"
+tool = "scorecard v5.7.0"
+
+[measured_scorecards.uvicorn]
+repo = "github.com/Kludex/uvicorn"
+score = 7.7
+date = "2026-12-24"
+commit = "2a9369d442e16d565f51f70d3520dfd7cfcbc87b"
+tool = "scorecard v5.7.0"

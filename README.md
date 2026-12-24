@@ -67,7 +67,7 @@ Mais telas em [docs/img](docs/img/README.md).
    Alvos auditados: locais (web, TLS, portas, ...) e remotos (SSH/WinRM: o script roda no alvo)
 ```
 
-O que existe hoje (`0.7.0-alpha.1`):
+O que existe hoje (`0.8.0-rc.1`):
 
 - **Servidor** (`packages/audidash-server`): API de ingestão (`/api/v1`, com deduplicação e
   resolução automática de achados) e **dashboard** FastAPI + HTMX: visão geral (medidor e
@@ -314,6 +314,14 @@ Plugins são scripts em qualquer linguagem com um manifesto e saída JSON. Veja 
 - **Marco 8**: instalação fácil. O servidor sobe com um arquivo e um comando, o primeiro
   administrador é criado no navegador, o computador entra colando um convite e o app tem
   instalador com Python embutido ([Instalar em 10 minutos](docs/install.md)).
+- **Marco 9**: segurança comprovada. Dependências conferidas em bases públicas, ataques
+  automáticos a cada mudança (ZAP, fuzzing, vazamento de dados), releases com SBOM e assinatura,
+  e segurança da conta: trocar a senha, recuperar o acesso, confirmar ações críticas e auditoria
+  protegida por chave.
+- **Marco 10**: laboratório gratuito ([docs/lab.md](docs/lab.md)). SSO, alertas, nuvens simuladas e
+  um Windows descartável, com um roteiro para testar tudo sozinho.
+- **Marco 11** (`0.8.0-rc.1`): auditoria final, privacidade (ver, baixar e remover os próprios
+  dados) e aviso quando o próprio painel parece atacado. Não é uma auditoria externa.
 
 ## Contribuindo e segurança
 

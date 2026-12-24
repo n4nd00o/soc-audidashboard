@@ -1,6 +1,6 @@
 # Guia do app desktop
 
-> Projeto estudantil, versão `0.3.0-alpha.1`. Use apenas em sistemas que você possui ou que tem
+> Projeto estudantil, versão `0.8.0-rc.1`. Use apenas em sistemas que você possui ou que tem
 > autorização explícita para auditar. English: [desktop.en.md](desktop.en.md).
 
 O app desktop (PySide6) faz o mesmo que a CLI `audidash`, com interface gráfica, e compartilha o

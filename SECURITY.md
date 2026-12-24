@@ -24,8 +24,8 @@ This tool must only be used against systems you own or are explicitly authorized
 
 ## Server threat model / Modelo de ameaças do servidor
 
-> Scope: `packages/audidash-server` and `deploy/` at `0.2.0-alpha.1`. Student project, not
-> audited by third parties. / Escopo: servidor e `deploy/` em `0.2.0-alpha.1`; projeto estudantil,
+> Scope: `packages/audidash-server` and `deploy/` at `0.8.0-rc.1`. Student project, not
+> audited by third parties. / Escopo: servidor e `deploy/` em `0.8.0-rc.1`; projeto estudantil,
 > sem auditoria externa.
 
 The whole project's threat model is in [docs/security/threat-model.md](docs/security/threat-model.md)
@@ -262,7 +262,8 @@ auditoria nem a estrutura, e não recebe a senha da conta dona.
   packages in `uv.lock` on deps.dev (licences and known advisories from OSV and the GitHub
   Advisory Database) and the OpenSSF Scorecard of its source repository; the policy in
   `security/dependency-policy.toml` fails on any advisory, a licence outside the allowed list or
-  a direct dependency without a Scorecard or below 4.0. An exception waives only a licence or a
+  a direct dependency without a Scorecard or below 4.0. A project outside the public Scorecard
+  dataset is measured by us with the official tool, and the report says so. An exception waives only a licence or a
   Scorecard check (never an advisory) and carries a reason and an expiry date; a licence checked
   by hand fills in only what deps.dev cannot classify. The
   current report is `docs/security/dependencies.md`. / Cada dependência conferida em fontes
@@ -342,8 +343,8 @@ auditoria nem a estrutura, e não recebe a senha da conta dona.
 
 ## Desktop app / App desktop
 
-> Scope: `packages/audidash-desktop` at `0.5.0-alpha.1`. Student project, not audited by third
-> parties. / Escopo: app desktop em `0.5.0-alpha.1`; projeto estudantil, sem auditoria externa.
+> Scope: `packages/audidash-desktop` at `0.8.0-rc.1`. Student project, not audited by third
+> parties. / Escopo: app desktop em `0.8.0-rc.1`; projeto estudantil, sem auditoria externa.
 
 - **Same enrolment trust model as the CLI.** The wizard reuses `audidash_core.client.service`:
   with a CA fingerprint the CA is verified **before** the token is sent and the token only goes
@@ -390,9 +391,9 @@ auditoria nem a estrutura, e não recebe a senha da conta dona.
 
 ## Remote execution / Execução remota
 
-> Scope: remote transports, credentials and host keys (`packages/audidash-core`) at `0.4.0-alpha.1`.
+> Scope: remote transports, credentials and host keys (`packages/audidash-core`) at `0.8.0-rc.1`.
 > Student project, not audited by third parties. / Escopo: transportes remotos, credenciais e
-> chaves de host em `0.4.0-alpha.1`; projeto estudantil, sem auditoria externa.
+> chaves de host em `0.8.0-rc.1`; projeto estudantil, sem auditoria externa.
 
 The analyst's machine is trusted. The **target** is not: it may be compromised or impersonate
 its service. The **server** is trusted only for an asset's name and address, and the local
@@ -524,10 +525,10 @@ sistema que limita o que ele pode **ler e escrever**; rede, CPU e memória ficam
 
 ## Cloud audits / Auditoria de nuvem
 
-> Scope: cloud connections, the token broker and the 13 `cloud_api` plugins at `0.5.0-alpha.1`.
+> Scope: cloud connections, the token broker and the 13 `cloud_api` plugins at `0.8.0-rc.1`.
 > Student project, not audited by third parties, **not tested against real cloud accounts**
 > (AWS with `moto`, Azure and GCP with recorded answers). / Escopo: conexões de nuvem, broker de
-> tokens e plugins de nuvem em `0.5.0-alpha.1`; sem teste em contas reais.
+> tokens e plugins de nuvem em `0.8.0-rc.1`; sem teste em contas reais.
 
 The analyst's machine is trusted. The **server** is trusted only for an asset's name, type and
 address. A **plugin** is trusted according to its tier, which comes from the signed catalog.
