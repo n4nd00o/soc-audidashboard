@@ -32,17 +32,22 @@ def view_limiter() -> LoginRateLimiter:
 def record_view(request: Request, db: DbSession, user: User, finding_id: uuid.UUID) -> None:
     """Record (and commit) that `user` opened the evidence of a finding."""
     limiter: LoginRateLimiter = request.app.state.view_limiter
-    if not limiter.hit(f"{user.id} {finding_id}"):
+    key = f"{user.id} {finding_id}"
+    if not limiter.hit(key):
         return
-    audit.record(
-        db,
-        action="finding.view",
-        actor_user_id=user.id,
-        actor_device_id=None,
-        target=str(finding_id),
-        details={"ip": client_ip(request) or "unknown"},
-    )
-    db.commit()
+    try:
+        audit.record(
+            db,
+            action="finding.view",
+            actor_user_id=user.id,
+            actor_device_id=None,
+            target=str(finding_id),
+            details={"ip": client_ip(request) or "unknown"},
+        )
+        db.commit()
+    except Exception:
+        limiter.forget(key)  # not on record: the next try must not find the way open
+        raise
 
 
 def forbidden(

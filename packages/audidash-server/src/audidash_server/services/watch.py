@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.orm import sessionmaker
 
@@ -26,6 +26,14 @@ WINDOW = timedelta(minutes=15)
 QUIET = timedelta(hours=1)
 AUDIT_QUIET = timedelta(days=1)  # stays broken until someone looks into it
 FAILED_CHECKS = 15  # wrong passwords or codes; one address is cut at 20 per window
+FAILURE_ACTIONS = (
+    "login.failure",
+    "login.code.failure",
+    "login.sso.failure",
+    "identity.confirm_failure",
+    "user.password_change_failure",
+    "session.end_failure",
+)
 REFUSALS = 5  # different routes refused to people signed in; repeated ones count once
 _LOCK_KEY = 0x41554457  # "AUDW"
 _NOWHERE = str(uuid.UUID(int=0))
@@ -45,17 +53,19 @@ def build_payload(title: str) -> dict[str, Any]:
     }
 
 
-def _told(db: DbSession, kind: str, since: datetime) -> bool:
-    query = select(AuditEntry.seq).where(
-        AuditEntry.action == ACTION, AuditEntry.at > since, AuditEntry.target == kind
+def _last_told(db: DbSession, kind: str) -> datetime | None:
+    """When this kind was last told; a forged entry in the future must not silence it."""
+    query = select(func.max(AuditEntry.at)).where(
+        AuditEntry.action == ACTION, AuditEntry.target == kind, AuditEntry.at <= clock.now()
     )
-    return db.scalars(query.limit(1)).first() is not None
+    return db.scalar(query)
 
 
 def report(db: DbSession, kind: str, title: str, count: int, quiet: timedelta = QUIET) -> int:
     """Queue `title` for every enabled channel, unless told lately (0). Does not commit."""
     now = clock.now()
-    if _told(db, kind, now - quiet):
+    last = _last_told(db, kind)
+    if last is not None and last > now - quiet:
         return 0
     channels = db.scalars(select(AlertChannel.id).where(AlertChannel.enabled.is_(True))).all()
     for channel_id in channels:
@@ -77,24 +87,32 @@ def report_broken_audit_log(db: DbSession) -> int:
     return report(db, "audit-log", title, 1, AUDIT_QUIET)
 
 
-def _count(db: DbSession, *conditions: Any) -> int:
-    recent = AuditEntry.at > clock.now() - WINDOW
-    return db.scalar(select(func.count()).select_from(AuditEntry).where(recent, *conditions)) or 0
+def _count(db: DbSession, kind: str, actions: tuple[str, ...]) -> tuple[int, str]:
+    """How many of these happened lately, and since when, in words.
+
+    Right after the quiet hour it counts from the last message, so that an attack made inside that
+    hour is not lost.
+    """
+    now, last = clock.now(), _last_told(db, kind)
+    after_quiet = last is not None and last > now - 2 * QUIET
+    since = last if last is not None and after_quiet else now - WINDOW
+    query = select(func.count()).select_from(AuditEntry)
+    query = query.where(AuditEntry.action.in_(actions), AuditEntry.at > since)
+    return db.scalar(query) or 0, "desde o último aviso" if after_quiet else "em 15 minutos"
 
 
 def _failed_checks(db: DbSession) -> int:
-    failures = AuditEntry.action.endswith("_failure", autoescape=True)
-    count = _count(db, or_(AuditEntry.action == "login.failure", failures))
+    count, period = _count(db, "sign-in", FAILURE_ACTIONS)
     if count < FAILED_CHECKS:
         return 0
-    return report(db, "sign-in", f"{count} tentativas de entrada com falha em 15 minutos", count)
+    return report(db, "sign-in", f"{count} tentativas de entrada com falha {period}", count)
 
 
 def _refusals(db: DbSession) -> int:
-    count = _count(db, AuditEntry.action == "access.denied")
+    count, period = _count(db, "access", ("access.denied",))
     if count < REFUSALS:
         return 0
-    return report(db, "access", f"{count} acessos negados a contas do painel em 15 minutos", count)
+    return report(db, "access", f"{count} acessos negados a contas do painel {period}", count)
 
 
 def _locked_accounts(db: DbSession) -> int:

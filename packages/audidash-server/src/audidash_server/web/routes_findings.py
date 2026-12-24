@@ -164,6 +164,7 @@ def _error_response(
     message: str,
     justification: str,
 ) -> Response:
+    record_view(request, db, user, rec.id)  # the whole page comes back, with the evidence
     context = _detail_context(db, rec, user, sess, error=message, justification_value=justification)
     template = "findings/_lifecycle.html" if _is_htmx(request) else "findings/detail.html"
     return render(request, template, context, status_code=status_code)

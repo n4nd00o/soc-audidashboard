@@ -174,7 +174,7 @@ Quando uma execução abre achados no limite ou acima, o servidor avisa por webh
 - **Attacks on the dashboard.** Once a minute the server reads its audit log and tells the channels about 15 or
   more wrong passwords or codes, or 5 or more refused routes, in 15 minutes, and about locked accounts; an audit
   log that fails its daily check is told too. Messages carry counts only. Each kind is told at most once an hour
-  (the audit log once a day) and is written to the audit log even without channels. Limits: fixed thresholds;
+  (the audit log once a day), with what happened meanwhile, and is written to the audit log even without channels. Limits: fixed thresholds;
   a slow attack below them is not told; it needs a running server and `AUDIDASH_ALERTS_POLL_SECONDS` above 0.
   / Ataques ao próprio painel geram aviso, só com quantidades. Um ataque lento, abaixo dos limites, não avisa.
 - **Channel secrets.** A webhook URL usually embeds a token: it is encrypted at rest with a
