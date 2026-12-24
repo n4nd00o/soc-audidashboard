@@ -11,20 +11,16 @@ existe.
 
 | Atende | Parcial | Falta | Não se aplica | Total |
 |---|---|---|---|---|
-| 180 | 39 | 10 | 30 | 259 |
+| 183 | 40 | 6 | 30 | 259 |
 
 ## O que falta
 
 - **V1.7.2** Logs enviados a um sistema remoto: A auditoria fica só no banco; não há exportação para um SIEM ou syslog.
 - **V2.4.5** Segredo adicional do servidor no hash (pepper): O hash usa só o salt; falta combinar uma chave guardada fora do banco.
 - **V6.4.2** Chaves isoladas da aplicação: As chaves são usadas na memória do processo; não há HSM nem serviço de assinatura separado.
-- **V8.3.5** Leitura de dados sensíveis registrada: A auditoria registra mudanças e acessos negados, não quem leu cada achado.
 - **V8.3.6** Memória sobrescrita após o uso: O Python não garante apagar segredos da memória.
 - **V9.2.4** Revogação de certificados (OCSP): A CA privada não publica CRL nem OCSP; dispositivos revogados são recusados pelo próprio servidor.
 - **V11.1.2** Etapas em tempo humano: Não há verificação de velocidade das ações.
-- **V11.1.7** Monitorar atividade incomum: Tudo fica na auditoria, mas nada a analisa.
-- **V11.1.8** Alerta de ataque ou atividade incomum: Os alertas cobrem achados críticos, não ataques ao próprio painel.
-- **V14.4.2** API com Content-Disposition: As respostas da API são JSON com nosniff, mas sem esse cabeçalho.
 
 ## V1. Arquitetura e modelagem de ameaças
 
@@ -249,7 +245,7 @@ existe.
 | V8.3.2 | Remover ou exportar os próprios dados | Atende | [own_data.py](../../packages/audidash-server/src/audidash_server/services/own_data.py)<br>[removal.py](../../packages/audidash-server/src/audidash_server/auth/removal.py)<br>[test_privacy.py](../../packages/audidash-server/tests/test_privacy.py) `test_the_own_data_is_downloaded_without_secrets_or_other_people`<br>[test_privacy.py](../../packages/audidash-server/tests/test_privacy.py) `test_removing_an_account_erases_who_it_was` | A pessoa baixa os próprios dados; quem remove a conta é o administrador. A auditoria mantém o nome antigo. |
 | V8.3.3 | Aviso claro sobre o uso de dados pessoais | Atende | [privacy.html](../../packages/audidash-server/src/audidash_server/templates/privacy.html)<br>[test_privacy.py](../../packages/audidash-server/tests/test_privacy.py) `test_the_privacy_notice_is_open_and_linked_from_every_page` |  |
 | V8.3.4 | Dados sensíveis mapeados e com política | Atende | [lgpd.md](../../docs/compliance/lgpd.md)<br>[threat-model.md](../../docs/security/threat-model.md) `Dados e classificação` |  |
-| V8.3.5 | Leitura de dados sensíveis registrada | Falta | — | A auditoria registra mudanças e acessos negados, não quem leu cada achado. |
+| V8.3.5 | Leitura de dados sensíveis registrada | Atende | [denied.py](../../packages/audidash-server/src/audidash_server/auth/denied.py) `record_view`<br>[test_watch.py](../../packages/audidash-server/tests/test_watch.py) `test_opening_a_finding_is_on_record_once_in_a_while` | Um registro por pessoa e achado a cada 12 horas; a lista de achados, que não mostra a evidência, não é registrada. |
 | V8.3.6 | Memória sobrescrita após o uso | Falta | — | O Python não garante apagar segredos da memória. |
 | V8.3.7 | Cifragem com integridade | Atende | [totp.py](../../packages/audidash-server/src/audidash_server/auth/totp.py) `Fernet`<br>[test_alerts_web.py](../../packages/audidash-server/tests/test_alerts_web.py) `test_a_channel_is_stored_encrypted_and_shown_masked` |  |
 | V8.3.8 | Dados antigos apagados automaticamente | Atende | [maintenance.py](../../packages/audidash-server/src/audidash_server/services/maintenance.py)<br>[test_maintenance.py](../../packages/audidash-server/tests/test_maintenance.py) `test_old_data_leaves_once_a_day` | Uma vez por dia, dentro do servidor; a auditoria é mantida. |
@@ -286,8 +282,8 @@ existe.
 | V11.1.4 | Proteção contra automação e excesso | Parcial | [ingest.py](../../packages/audidash-server/src/audidash_server/api/ingest.py) `MAX_BODY_BYTES`<br>[paging.py](../../packages/audidash-server/src/audidash_server/web/paging.py) `PAGE_SIZE` | Tamanho e páginas limitados; não há limite de envios por dispositivo. |
 | V11.1.5 | Limites de negócio contra riscos conhecidos | Atende | [test_admin_web.py](../../packages/audidash-server/tests/test_admin_web.py) `test_last_active_admin_guard` |  |
 | V11.1.6 | Condições de corrida | Atende | [test_auth.py](../../packages/audidash-server/tests/test_auth.py) `test_concurrent_enrolment_completion_is_not_a_500`<br>[first_admin.py](../../packages/audidash-server/src/audidash_server/auth/first_admin.py) `pg_advisory_xact_lock` |  |
-| V11.1.7 | Monitorar atividade incomum | Falta | — | Tudo fica na auditoria, mas nada a analisa. |
-| V11.1.8 | Alerta de ataque ou atividade incomum | Falta | — | Os alertas cobrem achados críticos, não ataques ao próprio painel. |
+| V11.1.7 | Monitorar atividade incomum | Atende | [watch.py](../../packages/audidash-server/src/audidash_server/services/watch.py)<br>[test_watch.py](../../packages/audidash-server/tests/test_watch.py) `test_an_attack_is_told_once_without_names_or_addresses` | Senhas e códigos errados, acessos negados, contas bloqueadas e auditoria adulterada. |
+| V11.1.8 | Alerta de ataque ou atividade incomum | Parcial | [watch.py](../../packages/audidash-server/src/audidash_server/services/watch.py)<br>[test_watch.py](../../packages/audidash-server/tests/test_watch.py) `test_a_locked_account_is_told_without_saying_which`<br>[test_watch.py](../../packages/audidash-server/tests/test_watch.py) `test_a_broken_audit_log_is_told_once_a_day` | Vai para os canais configurados. Os limites (quantas falhas em 15 minutos) são fixos. |
 
 ## V12. Arquivos e recursos
 
@@ -344,7 +340,7 @@ existe.
 | V14.3.2 | Modo de depuração desligado | Atende | [test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_docs_disabled_in_production`<br>[test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_create_app_fails_fast_in_production_without_secrets` |  |
 | V14.3.3 | Versões não expostas | Atende | [security_headers.py](../../packages/audidash-server/src/audidash_server/security_headers.py) `del headers["server"]`<br>[Caddyfile](../../deploy/Caddyfile) `header -Server` |  |
 | V14.4.1 | Content-Type correto | Atende | [security_headers.py](../../packages/audidash-server/src/audidash_server/security_headers.py) `nosniff` |  |
-| V14.4.2 | API com Content-Disposition | Falta | — | As respostas da API são JSON com nosniff, mas sem esse cabeçalho. |
+| V14.4.2 | API com Content-Disposition | Atende | [security_headers.py](../../packages/audidash-server/src/audidash_server/security_headers.py) `API_DISPOSITION`<br>[test_watch.py](../../packages/audidash-server/tests/test_watch.py) `test_api_answers_are_never_shown_as_a_page` |  |
 | V14.4.3 | Content Security Policy | Atende | [test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_security_headers` |  |
 | V14.4.4 | nosniff em toda resposta | Atende | [test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_security_headers_on_404` |  |
 | V14.4.5 | HSTS | Atende | [security_headers.py](../../packages/audidash-server/src/audidash_server/security_headers.py) `max-age=31536000`<br>[test_headers.py](../../packages/audidash-server/tests/test_headers.py) `test_security_headers` |  |

@@ -23,6 +23,9 @@ SECURITY_HEADERS: dict[str, str] = {
 
 # Pages and API answers carry findings: neither the disk cache nor the Back button may keep them.
 CACHEABLE_PREFIX = "/static/"
+# Opened in a browser by mistake, an API answer is saved as a file, never shown as a page.
+API_PREFIX = "/api/"
+API_DISPOSITION = 'attachment; filename="api.json"'
 
 
 class SecurityHeadersMiddleware:
@@ -41,6 +44,8 @@ class SecurityHeadersMiddleware:
                     headers[name] = value
                 if not scope["path"].startswith(CACHEABLE_PREFIX):
                     headers["Cache-Control"] = "no-store"
+                if scope["path"].startswith(API_PREFIX):
+                    headers["Content-Disposition"] = API_DISPOSITION
                 if "server" in headers:
                     del headers["server"]
             await send(message)

@@ -146,7 +146,9 @@ def test_the_message_points_to_the_audit_page() -> None:
 
 
 def test_opening_a_finding_is_on_record_once_in_a_while(
-    api: Any, login: Any, frozen_clock: Any
+    api: Any,  # noqa: F811
+    login: Any,
+    frozen_clock: Any,
 ) -> None:
     _upload(api, _result([_finding("F-1")]))
     frozen_clock.advance(minutes=1)
