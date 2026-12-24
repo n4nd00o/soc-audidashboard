@@ -119,11 +119,18 @@ junto com o `SHA256SUMS.txt`:
 - **Binários sem assinatura.** Este é um projeto estudantil: os binários **não** são assinados
   digitalmente, então o sistema vai avisar.
   - Windows (SmartScreen): "Mais informações" › **Executar assim mesmo**.
-  - macOS: clique com o botão direito no app › **Abrir** (ou, no Terminal,
-    `xattr -dr com.apple.quarantine <pasta>` na pasta extraída). O build para macOS é apenas
-    Apple Silicon (arm64).
+  - macOS (só Apple Silicon): confira o hash, abra o `.dmg` e rode no Terminal, uma linha por vez:
+
+    ```bash
+    cp -R "/Volumes/SOC AudiDashboard" ~/AudiDashboard
+    xattr -dr com.apple.quarantine ~/AudiDashboard
+    ~/AudiDashboard/audidash-desktop
+    ```
+
+    A segunda linha retira o bloqueio do macOS para apps não assinados. Para abrir de novo, use só a
+    terceira. Para atualizar, apague antes a pasta `~/AudiDashboard`.
 - **Confira o hash antes de abrir.** Baixe também o `SHA256SUMS.txt` e compare:
-  `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 -c SHA256SUMS.txt`
+  `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 --ignore-missing -c SHA256SUMS.txt`
   (macOS) ou `Get-FileHash <arquivo>` no PowerShell (Windows) contra a linha do seu arquivo.
 - **Não precisa instalar Python.** O app traz um Python 3.12 portátil (fixado e conferido por
   SHA-256 no build) e o usa para os plugins em Python. Um Python escolhido em
@@ -177,7 +184,7 @@ docker compose -f deploy/docker-compose.yml exec server audidash-server create-e
 
 # 5. no host: inscreva este computador, faça login e rode a demo contra os alvos de laboratório
 uv run audidash enroll --server https://localhost:8443 --api https://localhost:9443 \
-    --name meu-notebook --token=<TOKEN> --ca-fingerprint <SHA-256>
+    --name meu-notebook --ca-fingerprint <SHA-256>   # pede o token do passo 4
 uv run audidash login
 uv run audidash demo
 ```

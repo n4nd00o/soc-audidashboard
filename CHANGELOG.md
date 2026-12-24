@@ -6,6 +6,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The demo stack (`deploy/docker-compose.yml`) is now the Docker project `audidash-demo`. It shared the name
+  and the volumes of a real install, so deleting the demo could delete real data. **If you use that stack
+  with data you want to keep,** put `COMPOSE_PROJECT_NAME=audidash` in `deploy/.env`.
+- Windows: uninstalling only deletes the app's own folders. macOS: the guide has steps that work.
+
 ### Security
 - Final audit, CLI and desktop app: if the server gives an asset another address, local plugins no longer
   follow it silently (the CLI stops and says so, the app shows both addresses before the run); an SSH target

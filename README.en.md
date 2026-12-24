@@ -118,11 +118,18 @@ The desktop app is on the repository's [Releases](../../releases) page, with
 - **Unsigned binaries.** This is a student project: the binaries are **not** code-signed, so the
   operating system will warn you.
   - Windows (SmartScreen): "More info" › **Run anyway**.
-  - macOS: right-click the app › **Open** (or, in Terminal,
-    `xattr -dr com.apple.quarantine <folder>` on the extracted folder). The macOS build is
-    Apple Silicon (arm64) only.
+  - macOS (Apple Silicon only): check the hash, open the `.dmg` and run in Terminal, line by line:
+
+    ```bash
+    cp -R "/Volumes/SOC AudiDashboard" ~/AudiDashboard
+    xattr -dr com.apple.quarantine ~/AudiDashboard
+    ~/AudiDashboard/audidash-desktop
+    ```
+
+    The second line lifts the macOS block on unsigned apps. To open it again, use only the third. To
+    upgrade, delete the `~/AudiDashboard` folder first.
 - **Verify the hash before opening.** Also download `SHA256SUMS.txt` and compare:
-  `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 -c SHA256SUMS.txt`
+  `sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), `shasum -a 256 --ignore-missing -c SHA256SUMS.txt`
   (macOS) or `Get-FileHash <file>` in PowerShell (Windows) against the line for your file.
 - **No Python to install.** The app ships a portable Python 3.12 (pinned and checked by
   SHA-256 at build time) and uses it for Python plugins. A Python chosen in Account › Settings
@@ -174,7 +181,7 @@ docker compose -f deploy/docker-compose.yml exec server audidash-server create-e
 
 # 5. on the host: enrol this machine, log in and run the demo against the lab targets
 uv run audidash enroll --server https://localhost:8443 --api https://localhost:9443 \
-    --name my-laptop --token=<TOKEN> --ca-fingerprint <SHA-256>
+    --name my-laptop --ca-fingerprint <SHA-256>   # asks for the token of step 4
 uv run audidash login
 uv run audidash demo
 ```
