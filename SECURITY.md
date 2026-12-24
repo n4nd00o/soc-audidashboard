@@ -590,6 +590,7 @@ address. A **plugin** is trusted according to its tier, which comes from the sig
 - **Official trust requires the maintainer's key.** The Ed25519 public key must be placed at
   `packages/audidash-core/src/audidash_core/keys/catalog.pub` by the maintainer (done for the bundled plugins). The matching private key is kept offline by
   the maintainer; if it is lost, a new key must be issued and the catalog re-signed (done in
-  `0.5.0-alpha.1`, when the first key could not be found; older releases still trust it). See
+  `0.5.0-alpha.1` and again after `0.7.0-alpha.1`, because the key could not be found; older releases
+  still trust the key they were built with). See
   [docs/plugins.md](docs/plugins.md#níveis-de-confiança). / A chave privada fica offline com o
   mantenedor.

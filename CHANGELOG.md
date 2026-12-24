@@ -13,6 +13,10 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - Windows: uninstalling only deletes the app's own folders. macOS: the guide has steps that work.
 
 ### Security
+- **New catalog signing key.** The private key issued for `0.5.0-alpha.1` could not be found, so a new one was
+  created and the catalog re-signed; `keys/catalog.pub` changed. Releases `0.5.0-alpha.1` to
+  `0.7.0-alpha.1` show plugins signed with it as `community`: update the app. This release no longer trusts
+  the old keys. There is no sign that they were misused.
 - Final audit, plugins (10 plugins at 0.1.1): pending updates on Debian and Ubuntu now include the ones that
   need new packages, such as a kernel; a failing `ss`, Remote Desktop keys that cannot be read and a TLS
   check that could not be done are reported instead of looking clean; more sudo rules that give root
