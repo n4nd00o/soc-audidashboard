@@ -1,0 +1,154 @@
+name: Release check
+
+# Tries a published release the way a user would: downloads its files, checks hashes and origin,
+# installs the server from scratch and over the previous release, and opens the desktop app.
+# Nothing is built here and nothing is published.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to check (such as v0.8.0-rc.1)
+        required: true
+  pull_request:
+    paths: [.github/workflows/release-check.yml]
+
+permissions:
+  contents: read
+  attestations: read
+
+env:
+  TAG: ${{ inputs.tag || 'v0.8.0-rc.1' }}
+  GH_TOKEN: ${{ github.token }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  files:
+    name: hashes and origin
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Every file matches its hash and was built by the release workflow
+        run: |
+          mkdir release && cd release
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"
+          sha256sum -c SHA256SUMS.txt
+          for file in *; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-ref "refs/tags/$TAG" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          done
+
+      - name: The three images are public, pinned and built by the release workflow
+        run: |
+          cd release
+          grep -oE "ghcr\.io/n4nd00o/audidash-(server|postgres|proxy):[^@ ]+@sha256:[0-9a-f]{64}" \
+            docker-compose.yml | sort -u > images.txt
+          test "$(wc -l < images.txt)" -eq 3
+          while read -r image; do
+            docker pull -q "$image"
+            gh attestation verify "oci://$image" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          done < images.txt
+
+  server:
+    name: server / ${{ matrix.from }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [new install, over v0.7.0-alpha.1]
+    env:
+      FIRST: ${{ matrix.from == 'new install' && (inputs.tag || 'v0.8.0-rc.1') || 'v0.7.0-alpha.1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install, as the guide says
+        run: |
+          mkdir ../site && cd ../site
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$FIRST/docker-compose.yml" \
+            -o docker-compose.yml
+          docker compose up -d
+          for _ in $(seq 1 90); do
+            docker compose cp server:/data/proxy/ca.crt ca.crt 2>/dev/null && break
+            sleep 2
+          done
+          curl -fsS --cacert ca.crt --retry 60 --retry-all-errors --retry-delay 2 \
+            https://localhost:8443/healthz
+          code=$(docker compose exec -T server audidash-server setup-code \
+            | sed -n 's/^Código de instalação: //p')
+          python3 "$GITHUB_WORKSPACE/tools/ci/upgrade_check.py" before \
+            --url https://localhost:8443 --ca ca.crt --state state.json --code "$code"
+
+      - name: Upgrade with the published file and sign in with the same account
+        if: matrix.from != 'new install'
+        run: |
+          cd ../site
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/docker-compose.yml" \
+            -o docker-compose.yml
+          docker compose up -d
+          curl -fsS --cacert ca.crt --retry 60 --retry-all-errors --retry-delay 2 \
+            https://localhost:8443/healthz
+          python3 "$GITHUB_WORKSPACE/tools/ci/upgrade_check.py" after \
+            --url https://localhost:8443 --ca ca.crt --state state.json
+
+      - name: The published images run and the audit log passes its check
+        run: |
+          cd ../site
+          docker compose images
+          docker compose images server | grep -F "${TAG#v}"
+          docker compose exec -T server audidash-server audit verify
+
+      - name: Logs on failure
+        if: failure()
+        run: cd ../site && docker compose ps -a && docker compose logs --no-color
+
+  desktop:
+    name: desktop / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Windows, install, open and uninstall
+        if: runner.os == 'Windows'
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*windows-setup.exe"
+          export MSYS2_ARG_CONV_EXCL="*"  # keep /FLAGS as they are
+          app="$RUNNER_TEMP/app"
+          timeout 300 ./audidash-desktop-*-windows-setup.exe /SP- /VERYSILENT /SUPPRESSMSGBOXES \
+            /NORESTART /CURRENTUSER "/DIR=$(cygpath -w "$app")"
+          "$app/audidash-desktop.exe" --version
+          "$app/audidash-desktop.exe" --self-test
+          "$app/runtime/python/python.exe" -I -c "import ssl, sqlite3"
+          timeout 300 "$app/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          for _ in $(seq 1 30); do [ -e "$app/audidash-desktop.exe" ] || exit 0; sleep 2; done
+          echo "the app is still there after uninstalling"; exit 1
+
+      - name: macOS, the steps of the guide
+        if: runner.os == 'macOS'
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*macos.dmg"
+          hdiutil attach ./*macos.dmg
+          cp -R "/Volumes/SOC AudiDashboard" ~/AudiDashboard
+          xattr -dr com.apple.quarantine ~/AudiDashboard
+          ~/AudiDashboard/audidash-desktop --self-test | tee out.txt
+          grep -q "self-test ok" out.txt
+
+      - name: Linux, extract and open
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq libegl1 libgl1 \
+            libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "*linux.tar.gz"
+          tar -xzf ./*linux.tar.gz
+          ./audidash-desktop/audidash-desktop --self-test | tee out.txt
+          grep -q "self-test ok" out.txt
