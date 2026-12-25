@@ -188,3 +188,13 @@ def test_scorecards_we_measure_run_the_pinned_official_tool_with_a_read_only_tok
     assert re.search(r"ghcr\.io/ossf/scorecard:v[\d.]+@sha256:[0-9a-f]{64}", text)
     assert "contents: read" in text and "write" not in text
     assert "secrets." not in text
+
+
+def test_the_release_check_only_reads_and_uses_published_files() -> None:
+    wf = _load("release-check.yml")
+    assert wf["permissions"] == {"contents": "read", "attestations": "read"}
+    assert set(wf["jobs"]) == {"files", "server", "desktop"}
+    text = (WORKFLOWS / "release-check.yml").read_text(encoding="utf-8")
+    assert "docker build" not in text and "secrets." not in text
+    # inputs reach the shell through the environment only
+    assert "${{" not in "".join(_runs(job) for job in wf["jobs"].values())
