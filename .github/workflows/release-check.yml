@@ -99,8 +99,11 @@ jobs:
       - name: The published images run and the audit log passes its check
         run: |
           cd ../site
-          docker compose images
-          docker compose images server | grep -F "${TAG#v}"
+          expected=$(echo "${TAG#v}" | sed 's/-alpha\./a/; s/-beta\./b/; s/-rc\./rc/')
+          running=$(docker compose exec -T server \
+            python -c "import audidash_server; print(audidash_server.__version__)")
+          echo "running $running, expected $expected"
+          test "$running" = "$expected"
           docker compose exec -T server audidash-server audit verify
 
       - name: Logs on failure
